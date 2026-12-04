@@ -16,11 +16,120 @@ function parseAllowedOrigins(raw?: string): string[] {
     .filter(Boolean);
 }
 
+const SAFE_PROXY_KEYWORDS = new Set(['loopback', 'linklocal', 'uniquelocal']);
+const IP_OR_CIDR_REGEX =
+  /^(?:(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?|[0-9a-fA-F:]+(?:\/\d{1,3})?)$/;
+
+export type TrustProxyConfig = false | number | string | string[];
+
+const BODY_LIMIT_REGEX = /^\d+(?:\.\d+)?(?:b|kb|mb|gb)?$/i;
+
+function isUnsetEnvPlaceholder(raw: string | undefined, varName: string): boolean {
+  if (raw === undefined || raw === null) return true;
+  const trimmed = String(raw).trim();
+  return (
+    trimmed === '' ||
+    trimmed === varName ||
+    trimmed === 'undefined' ||
+    trimmed === 'null'
+  );
+}
+
+export function parseBodyLimit(
+  raw: string | undefined,
+  fallback: string,
+  varName: string
+): string {
+  if (isUnsetEnvPlaceholder(raw, varName)) {
+    return fallback;
+  }
+  const trimmed = String(raw).trim();
+  return BODY_LIMIT_REGEX.test(trimmed) ? trimmed : fallback;
+}
+
+/**
+ * Parses Express `trust proxy` configuration explicitly and safely.
+ *
+ * Allowed values:
+ * - Unset / empty / placeholder / 'false' / '0' -> `false` (direct connections; ignore X-Forwarded-For)
+ * - Positive integer hop count '1'..'10' -> number (e.g. `1` behind a single reverse proxy)
+ * - Comma-separated trusted proxy keywords ('loopback', 'linklocal', 'uniquelocal') or IP/CIDR entries
+ *
+ * Explicitly REJECTS blindly trusting all proxies ('true', '*', 'all') so clients cannot
+ * spoof X-Forwarded-For to bypass IP-based authentication rate limiting.
+ */
+export function parseTrustProxyConfig(raw?: string): TrustProxyConfig {
+  if (isUnsetEnvPlaceholder(raw, 'TRUST_PROXY')) {
+    return false;
+  }
+
+  const trimmed = String(raw).trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === 'false' || lower === '0' || lower === 'off' || lower === 'no') {
+    return false;
+  }
+
+  if (lower === 'true' || lower === '*' || lower === 'all' || lower === 'yes') {
+    throw new Error(
+      `Unsafe TRUST_PROXY value "${trimmed}". Blindly trusting all forwarded IP headers is disabled. ` +
+        `Configure an explicit hop count (e.g. "1"), "false", or explicit trusted subnets/IPs (e.g. "loopback").`
+    );
+  }
+
+  if (/^\d+$/.test(trimmed)) {
+    const hops = Number(trimmed);
+    if (!Number.isInteger(hops) || hops < 1 || hops > 10) {
+      throw new Error(
+        `Invalid TRUST_PROXY hop count "${trimmed}". Expected an integer between 1 and 10, or "false".`
+      );
+    }
+    return hops;
+  }
+
+  const entries = trimmed
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+
+  if (entries.length === 0) {
+    return false;
+  }
+
+  for (const entry of entries) {
+    const entryLower = entry.toLowerCase();
+    if (entryLower === 'true' || entryLower === '*' || entryLower === 'all') {
+      throw new Error(
+        `Unsafe TRUST_PROXY entry "${entry}". Blindly trusting all proxies is not permitted.`
+      );
+    }
+    if (!SAFE_PROXY_KEYWORDS.has(entryLower) && !IP_OR_CIDR_REGEX.test(entry)) {
+      throw new Error(
+        `Invalid TRUST_PROXY entry "${entry}". Expected "false", an integer hop count (1-10), ` +
+          `"loopback", "linklocal", "uniquelocal", or valid IP/CIDR addresses.`
+      );
+    }
+  }
+
+  return entries.length === 1 ? entries[0] : entries;
+}
+
+const resolvedDefaultBodyLimit = parseBodyLimit(process.env.API_BODY_LIMIT, '1mb', 'API_BODY_LIMIT');
+const resolvedImportBodyLimit = parseBodyLimit(process.env.IMPORT_BODY_LIMIT, '50mb', 'IMPORT_BODY_LIMIT');
+
 export const env = {
   port: Number(process.env.PORT) || 3000,
   nodeEnv: process.env.NODE_ENV || 'development',
   isProduction: process.env.NODE_ENV === 'production',
-  bodyLimit: '50mb',
+
+  // Conservative default body limit for standard API requests;
+  // larger limit is applied ONLY to documented import/backup preview routes.
+  defaultBodyLimit: resolvedDefaultBodyLimit,
+  importBodyLimit: resolvedImportBodyLimit,
+  bodyLimit: resolvedDefaultBodyLimit,
+
+  // Explicit trusted reverse-proxy policy (default false for safe local/direct usage)
+  trustProxy: parseTrustProxyConfig(process.env.TRUST_PROXY),
+
   viteConfigPath: path.resolve(process.cwd(), 'vite.config.ts'),
   distPath: path.resolve(process.cwd(), 'dist'),
 
