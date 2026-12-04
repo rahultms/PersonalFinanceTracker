@@ -13,8 +13,12 @@ import {
   sanitizeSensitiveText,
   formatSafeServerLog,
 } from '../backend/src/middleware/error.middleware.ts';
-import { OtpSecurityError } from '../backend/src/services/password-reset.service.ts';
+import { OtpSecurityError, PasswordResetService } from '../backend/src/services/password-reset.service.ts';
+import { ImportExportService } from '../backend/src/services/import-export.service.ts';
 import { createApp } from '../backend/src/app.ts';
+import { generateToken } from '../backend/src/utils/auth.ts';
+import { getRawPgClient } from '../backend/src/db/index.ts';
+import { runMigrations } from '../backend/src/db/migrate.ts';
 
 interface HttpResult {
   status: number;
@@ -176,6 +180,29 @@ function buildTestErrorApp() {
       `Upstream failure for postgresql://finuser:DbPass123!@pg.local:5432/pft ` +
         `Bearer ${fakeJwt} hash=${fakeHash} password=MyPlainPassword99! otp=482910 resetToken=rst_secret_token_xyz`
     );
+    return forwardRouteError(err, next, { defaultStatus: 500 });
+  });
+
+  // 10. Unknown/arbitrary internal errors passed with defaultStatus 400 and 404
+  api.post('/unknown-internal-400', (_req, _res, next) => {
+    const err = new Error('Worker pool shard-07 panicked while acquiring mutex lock');
+    return forwardRouteError(err, next, { defaultStatus: 400 });
+  });
+
+  api.get('/unknown-internal-404', (_req, _res, next) => {
+    const err = new Error('Cache cluster node-12 closed transport stream unexpectedly');
+    return forwardRouteError(err, next, { defaultStatus: 404 });
+  });
+
+  // 11. Safe resource not-found passed with defaultStatus 404
+  api.get('/known-not-found-404', (_req, _res, next) => {
+    const err = new Error('User not found.');
+    return forwardRouteError(err, next, { defaultStatus: 404 });
+  });
+
+  // 12. OtpSecurityError carrying an unsafe unexpected internal message
+  api.post('/otp-unsafe-message', (_req, _res, next) => {
+    const err = new OtpSecurityError('SMTP gateway internal relay host 10.0.1.9 rejected auth', 400);
     return forwardRouteError(err, next, { defaultStatus: 500 });
   });
 
@@ -525,5 +552,275 @@ describe('Phase 11B.1.5 — API Error Handling & Information Leakage Hardening',
       });
       assert.doesNotMatch(oversized.rawBody, /PayloadTooLargeError|raw-body|<html|at\s+/i);
     });
+  });
+
+  it('12. unknown internal errors passed with defaultStatus 400 or 404 become safe HTTP 500 in production', async () => {
+    process.env.NODE_ENV = 'production';
+    console.error = () => {};
+
+    await withServer(buildTestErrorApp(), async (baseUrl) => {
+      const res400 = await rawRequest(baseUrl, '/api/unknown-internal-400', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(res400.status, 500);
+      assert.deepEqual(res400.json, {
+        success: false,
+        error: 'Internal server error.',
+      });
+      assert.doesNotMatch(res400.rawBody, /Worker pool|shard-07|mutex/i);
+
+      const res404 = await rawRequest(baseUrl, '/api/unknown-internal-404');
+      assert.equal(res404.status, 500);
+      assert.deepEqual(res404.json, {
+        success: false,
+        error: 'Internal server error.',
+      });
+      assert.doesNotMatch(res404.rawBody, /Cache cluster|node-12|transport stream/i);
+
+      // Contrast: explicitly recognized resource-not-found error still returns 404
+      const knownNotFound = await rawRequest(baseUrl, '/api/known-not-found-404');
+      assert.equal(knownNotFound.status, 404);
+      assert.deepEqual(knownNotFound.json, {
+        success: false,
+        error: 'User not found.',
+      });
+    });
+  });
+
+  it('13. OtpSecurityError only exposes safe curated messages and preserves 429 Retry-After on password-reset routes', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.AUTH_SECRET = 'phase11b15_test_production_auth_secret_minimum_48_chars_ok';
+    console.error = () => {};
+
+    // First verify unsafe OtpSecurityError message is replaced with generic safe OTP error
+    await withServer(buildTestErrorApp(), async (baseUrl) => {
+      const unsafeOtp = await rawRequest(baseUrl, '/api/otp-unsafe-message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(unsafeOtp.status, 400);
+      assert.deepEqual(unsafeOtp.json, {
+        success: false,
+        error: 'Verification failed.',
+      });
+      assert.doesNotMatch(unsafeOtp.rawBody, /SMTP|10\.0\.1\.9|relay/i);
+    });
+
+    // Now test real /api/auth/password-reset/* routes forwarding through centralized error handler
+    const origRequest = PasswordResetService.requestPasswordResetOtp;
+    const origVerify = PasswordResetService.verifyPasswordResetOtp;
+    const origConfirm = PasswordResetService.confirmPasswordReset;
+
+    try {
+      const app = createApp({
+        getReadinessState: () => ({
+          databaseConnected: true,
+          migrationsCompleted: true,
+          applicationReady: true,
+        }),
+      });
+
+      await withServer(app, async (baseUrl) => {
+        // 13a. /password-reset/request -> OtpSecurityError 429 preserves Retry-After + retryAfterSeconds
+        PasswordResetService.requestPasswordResetOtp = async () => {
+          throw new OtpSecurityError(
+            'Please wait 52 seconds before requesting another verification code.',
+            429,
+            52
+          );
+        };
+        const req429 = await rawRequest(baseUrl, '/api/auth/password-reset/request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'remediation11b15@example.com' }),
+        });
+        assert.equal(req429.status, 429);
+        assert.equal(req429.headers['retry-after'], '52');
+        assert.deepEqual(req429.json, {
+          success: false,
+          error: 'Please wait 52 seconds before requesting another verification code.',
+          retryAfterSeconds: 52,
+        });
+
+        // 13b. /password-reset/request -> unexpected internal error becomes safe 500
+        PasswordResetService.requestPasswordResetOtp = async () => {
+          throw new Error('Internal mail queue broker unreachable at 10.2.0.55');
+        };
+        const req500 = await rawRequest(baseUrl, '/api/auth/password-reset/request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'remediation11b15b@example.com' }),
+        });
+        assert.equal(req500.status, 500);
+        assert.deepEqual(req500.json, {
+          success: false,
+          error: 'Internal server error.',
+        });
+        assert.doesNotMatch(req500.rawBody, /mail queue|10\.2\.0\.55/i);
+
+        // 13c. /password-reset/verify-otp -> OtpSecurityError 400 safe curated message
+        PasswordResetService.verifyPasswordResetOtp = async () => {
+          throw new OtpSecurityError('Invalid or expired verification code.', 400);
+        };
+        const ver400 = await rawRequest(baseUrl, '/api/auth/password-reset/verify-otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'remediation11b15@example.com', otp: '123456' }),
+        });
+        assert.equal(ver400.status, 400);
+        assert.deepEqual(ver400.json, {
+          success: false,
+          error: 'Invalid or expired verification code.',
+        });
+
+        // 13d. /password-reset/verify-otp -> unexpected error becomes safe 500 (never leaks raw message)
+        PasswordResetService.verifyPasswordResetOtp = async () => {
+          throw new Error('Unexpected crypto key derivation panic in worker 2');
+        };
+        const ver500 = await rawRequest(baseUrl, '/api/auth/password-reset/verify-otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'remediation11b15@example.com', otp: '123456' }),
+        });
+        assert.equal(ver500.status, 500);
+        assert.deepEqual(ver500.json, {
+          success: false,
+          error: 'Internal server error.',
+        });
+        assert.doesNotMatch(ver500.rawBody, /crypto key derivation|worker 2/i);
+
+        // 13e. /password-reset/confirm -> OtpSecurityError 400 safe message + unexpected -> safe 500
+        PasswordResetService.confirmPasswordReset = async () => {
+          throw new OtpSecurityError('Password reset session has expired. Please start over.', 400);
+        };
+        const conf400 = await rawRequest(baseUrl, '/api/auth/password-reset/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: 'remediation11b15@example.com',
+            resetToken: 'valid_format_reset_token_1234567890',
+            newPassword: 'NewStrongPassword123!',
+          }),
+        });
+        assert.equal(conf400.status, 400);
+        assert.deepEqual(conf400.json, {
+          success: false,
+          error: 'Password reset session has expired. Please start over.',
+        });
+
+        PasswordResetService.confirmPasswordReset = async () => {
+          throw new Error('Unexpected transaction coordinator deadlock on shard-2');
+        };
+        const conf500 = await rawRequest(baseUrl, '/api/auth/password-reset/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: 'remediation11b15@example.com',
+            resetToken: 'valid_format_reset_token_1234567890',
+            newPassword: 'NewStrongPassword123!',
+          }),
+        });
+        assert.equal(conf500.status, 500);
+        assert.deepEqual(conf500.json, {
+          success: false,
+          error: 'Internal server error.',
+        });
+        assert.doesNotMatch(conf500.rawBody, /transaction coordinator|shard-2/i);
+      });
+    } finally {
+      PasswordResetService.requestPasswordResetOtp = origRequest;
+      PasswordResetService.verifyPasswordResetOtp = origVerify;
+      PasswordResetService.confirmPasswordReset = origConfirm;
+    }
+  });
+
+  it('14. POST /api/import/commit strictly classifies known 400 validation, known 403 authorization, and safe 500 internal errors', async () => {
+    process.env.NODE_ENV = 'development';
+    process.env.AUTH_SECRET = 'phase11b15_test_production_auth_secret_minimum_48_chars_ok';
+    console.error = () => {};
+
+    await runMigrations();
+    const client = await getRawPgClient();
+    const userId = crypto.randomUUID();
+    const email = `import-err-11b15-${Date.now()}@example.com`;
+    await client.query(
+      `INSERT INTO users (id, name, email, password_hash, token_version)
+       VALUES ($1, $2, $3, $4, 1)`,
+      [userId, 'Import Test User', email, '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy']
+    );
+
+    // Switch to production mode for the actual API request verification
+    process.env.NODE_ENV = 'production';
+    const token = generateToken({ userId, email, tokenVersion: 1 });
+    const origCommit = ImportExportService.commitImport;
+
+    try {
+      const app = createApp({
+        getReadinessState: () => ({
+          databaseConnected: true,
+          migrationsCompleted: true,
+          applicationReady: true,
+        }),
+      });
+
+      await withServer(app, async (baseUrl) => {
+        const headers = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        };
+
+        // 14a. Known validation error -> 400
+        ImportExportService.commitImport = async () => {
+          throw new Error('This preview has already been committed.');
+        };
+        const valRes = await rawRequest(baseUrl, '/api/import/commit', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ previewId: 'preview-1' }),
+        });
+        assert.equal(valRes.status, 400);
+        assert.deepEqual(valRes.json, {
+          success: false,
+          error: 'This preview has already been committed.',
+        });
+
+        // 14b. Known authorization error -> 403
+        ImportExportService.commitImport = async () => {
+          throw new Error('Unauthorized import session: preview belongs to a different user.');
+        };
+        const authzRes = await rawRequest(baseUrl, '/api/import/commit', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ previewId: 'preview-2' }),
+        });
+        assert.equal(authzRes.status, 403);
+        assert.deepEqual(authzRes.json, {
+          success: false,
+          error: 'Unauthorized import session: preview belongs to a different user.',
+        });
+
+        // 14c. Unknown internal/DB/filesystem error (even containing words like "expired" or "Unauthorized") -> safe 500
+        ImportExportService.commitImport = async () => {
+          throw new Error('Storage engine write failed: Unauthorized volume handle expired at /var/lib/pg/data');
+        };
+        const intRes = await rawRequest(baseUrl, '/api/import/commit', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ previewId: 'preview-3' }),
+        });
+        assert.equal(intRes.status, 500);
+        assert.deepEqual(intRes.json, {
+          success: false,
+          error: 'Internal server error.',
+        });
+        assert.doesNotMatch(intRes.rawBody, /Storage engine|volume handle|\/var\/lib/i);
+      });
+    } finally {
+      ImportExportService.commitImport = origCommit;
+      await client.query(`DELETE FROM users WHERE id = $1`, [userId]);
+    }
   });
 });

@@ -1,7 +1,19 @@
 import { Router, Response, NextFunction } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
 import { ImportExportService } from '../services/import-export.service.ts';
-import { forwardRouteError, isInternalOrSensitiveError } from '../middleware/error.middleware.ts';
+import {
+  ApiError,
+  forwardRouteError,
+  isInternalOrSensitiveError,
+} from '../middleware/error.middleware.ts';
+
+const KNOWN_IMPORT_COMMIT_VALIDATION_PATTERNS: RegExp[] = [
+  /^A valid previewId is required before import can be committed\.?$/i,
+  /^Import preview session has expired(?: or is invalid)?\. Please preview your file again\.?$/i,
+  /^This preview has already been committed\.?$/i,
+  /^Import preview data integrity check failed: payload was tampered with\.?$/i,
+  /^Import cannot be committed due to \d+ validation errors\.?$/i,
+];
 
 const router = Router();
 router.use(requireAuth);
@@ -144,19 +156,30 @@ router.post('/commit', async (req: AuthRequest, res: Response, next: NextFunctio
       });
     }
 
-    const msg = err instanceof Error ? err.message : '';
-    const isValidationErr =
-      msg.includes('previewId') ||
-      msg.includes('preview session') ||
-      msg.includes('expired') ||
-      msg.includes('tampered') ||
-      msg.includes('already been committed') ||
-      msg.includes('validation errors');
+    const msg = err instanceof Error ? err.message.trim() : '';
 
-    const statusCode = msg.includes('Unauthorized') ? 403 : isValidationErr ? 400 : 500;
+    if (/^Unauthorized import session\b/i.test(msg)) {
+      return next(
+        new ApiError(403, 'Unauthorized import session: preview belongs to a different user.', {
+          code: 'FORBIDDEN',
+          expose: true,
+          cause: err,
+        })
+      );
+    }
+
+    if (KNOWN_IMPORT_COMMIT_VALIDATION_PATTERNS.some((pattern) => pattern.test(msg))) {
+      return next(
+        new ApiError(400, msg, {
+          code: 'IMPORT_VALIDATION_ERROR',
+          expose: true,
+          cause: err,
+        })
+      );
+    }
 
     return forwardRouteError(err, next, {
-      defaultStatus: statusCode,
+      defaultStatus: 500,
       fallbackMessage: 'Import commit failed and was rolled back.',
     });
   }

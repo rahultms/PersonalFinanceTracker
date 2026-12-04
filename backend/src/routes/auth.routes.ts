@@ -1,6 +1,6 @@
 import { Router, Response, NextFunction } from 'express';
 import { AuthService } from '../services/auth.service.ts';
-import { PasswordResetService, OtpSecurityError } from '../services/password-reset.service.ts';
+import { PasswordResetService } from '../services/password-reset.service.ts';
 import {
   registerSchema,
   loginSchema,
@@ -211,7 +211,7 @@ router.post('/logout-all', requireAuth, async (req: AuthRequest, res: Response) 
 });
 
 // POST /api/auth/password-reset/request
-router.post('/password-reset/request', otpRequestRateLimiter, async (req, res: Response) => {
+router.post('/password-reset/request', otpRequestRateLimiter, async (req, res: Response, next: NextFunction) => {
   try {
     const parseResult = passwordResetRequestSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -231,31 +231,16 @@ router.post('/password-reset/request', otpRequestRateLimiter, async (req, res: R
         deliveryConfigured: result.deliveryConfigured,
       },
     });
-  } catch (err: any) {
-    if (err instanceof OtpSecurityError) {
-      if (err.retryAfterSeconds) {
-        res.setHeader('Retry-After', String(err.retryAfterSeconds));
-      }
-      return res.status(err.statusCode).json({
-        success: false,
-        error: err.message,
-        ...(err.retryAfterSeconds ? { retryAfterSeconds: err.retryAfterSeconds } : {}),
-      });
-    }
-    logSafeServerError('Password reset request error', err, {
-      method: req.method,
-      path: req.originalUrl || req.path,
-      statusCode: 500,
-    });
-    return res.status(500).json({
-      success: false,
-      error: 'Unable to process password reset request.',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Unable to process password reset request.',
     });
   }
 });
 
 // POST /api/auth/password-reset/verify-otp
-router.post('/password-reset/verify-otp', otpVerifyRateLimiter, async (req, res: Response) => {
+router.post('/password-reset/verify-otp', otpVerifyRateLimiter, async (req, res: Response, next: NextFunction) => {
   try {
     const parseResult = passwordResetVerifyOtpSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -274,27 +259,16 @@ router.post('/password-reset/verify-otp', otpVerifyRateLimiter, async (req, res:
       message: 'Verification code confirmed.',
       data: result,
     });
-  } catch (err: any) {
-    if (err instanceof OtpSecurityError) {
-      return res.status(err.statusCode).json({
-        success: false,
-        error: err.message,
-      });
-    }
-    logSafeServerError('Password reset verify error', err, {
-      method: req.method,
-      path: req.originalUrl || req.path,
-      statusCode: 400,
-    });
-    return res.status(400).json({
-      success: false,
-      error: 'Invalid or expired verification code.',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Unable to verify password reset code.',
     });
   }
 });
 
 // POST /api/auth/password-reset/confirm
-router.post('/password-reset/confirm', otpVerifyRateLimiter, async (req, res: Response) => {
+router.post('/password-reset/confirm', otpVerifyRateLimiter, async (req, res: Response, next: NextFunction) => {
   try {
     const parseResult = passwordResetConfirmSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -313,21 +287,10 @@ router.post('/password-reset/confirm', otpVerifyRateLimiter, async (req, res: Re
       success: true,
       message: result.message,
     });
-  } catch (err: any) {
-    if (err instanceof OtpSecurityError) {
-      return res.status(err.statusCode).json({
-        success: false,
-        error: err.message,
-      });
-    }
-    logSafeServerError('Password reset confirm error', err, {
-      method: req.method,
-      path: req.originalUrl || req.path,
-      statusCode: 400,
-    });
-    return res.status(400).json({
-      success: false,
-      error: 'Invalid or expired password reset session.',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Unable to confirm password reset.',
     });
   }
 });

@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { getRawPgClient } from './index.ts';
 import { runMigrations } from './migrate.ts';
 import { env, isStrongDemoUserPassword } from '../config/env.ts';
+import { logSafeServerError } from '../middleware/error.middleware.ts';
 
 export function getDemoCredentials(): { email: string; password: string } {
   const email = 'demo@financetracker.dev';
@@ -343,7 +344,7 @@ if (process.argv[1] && process.argv[1].endsWith('seed.ts')) {
       process.exit(0);
     })
     .catch((err) => {
-      console.error('Seed failed:', err);
+      logSafeServerError('CLI:Seed', err);
       process.exit(1);
     });
 }

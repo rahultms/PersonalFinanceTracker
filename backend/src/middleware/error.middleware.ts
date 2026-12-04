@@ -193,6 +193,74 @@ function extractZodMessage(err: any): string {
   return typeof firstMsg === 'string' && firstMsg.trim() ? firstMsg.trim() : 'Invalid request data.';
 }
 
+const SAFE_OTP_MESSAGE_PATTERNS: RegExp[] = [
+  /^Please wait \d+ seconds? before requesting another verification code\.$/i,
+  /^Please wait before requesting another code\.$/i,
+  /^Invalid or expired verification code\.$/i,
+  /^Verification code has expired\. Please request a new code\.$/i,
+  /^Maximum verification attempts exceeded\. Please request a new code\.$/i,
+  /^Invalid or expired password reset session\.$/i,
+  /^Password reset session has expired\. Please start over\.$/i,
+  /^Verification failed\.$/i,
+];
+
+function getSafeOtpClientMessage(rawMessage: unknown, statusCode: number): string {
+  const trimmed = typeof rawMessage === 'string' ? rawMessage.trim() : '';
+  if (
+    trimmed &&
+    !/[\r\n]/.test(trimmed) &&
+    !isInternalOrSensitiveError(trimmed) &&
+    SAFE_OTP_MESSAGE_PATTERNS.some((pattern) => pattern.test(trimmed))
+  ) {
+    return trimmed;
+  }
+  return statusCode === 429
+    ? 'Too many requests. Please try again later.'
+    : 'Verification failed.';
+}
+
+const RECOGNIZED_NOT_FOUND_PATTERNS: RegExp[] = [
+  /\bnot found(?:\s+or\s+(?:access denied|unauthorized|does not belong to user))?\.?$/i,
+  /^(?:user|account|asset|liability|category|transaction|holding|sip plan|investment account|investment instrument|investment transaction|investment goal|corporate action|notification|source (?:bank\/cash |cash )?account|destination account|selected (?:account|destination account|category)|target instrument|source instrument|linked investment account)\s+not found\b/i,
+];
+
+const RECOGNIZED_AUTHORIZATION_PATTERNS: RegExp[] = [
+  /^Unauthorized import session\b/i,
+  /^(?:Access denied|Forbidden)\.?$/i,
+];
+
+const RECOGNIZED_DOMAIN_VALIDATION_PATTERNS: RegExp[] = [
+  /\balready exists\.?$/i,
+  /^This preview has already been committed\.?$/i,
+  /\b(?:cannot be modified|cannot be deleted|cannot be archived|cannot be added|cannot be empty|cannot be negative|cannot be in the past|cannot be after|cannot be later than|cannot be the same|cannot set goal status|cannot revoke|cannot be committed)\b/i,
+  /\b(?:is required|are required|required for|requires quantity|requires a valid)\b/i,
+  /\b(?:must be different|must be greater than|must be a valid|must be an integer|must be positive|must be non-negative|must be strictly after|must be one of|must be valid finite numbers|must be a 12-character)\b/i,
+  /^(?:Invalid|Malformed|Unsupported|Insufficient)\b/i,
+  /\b(?:exceeds entitlement|fractional share entitlement|instrument identity conflict|identical to the current active|validation failed|validation errors|outside valid range)\b/i,
+  /^(?:Current password is incorrect\.|Credit cards are tracked as accounts|Import data is empty|CSV file does not contain|A valid previewId is required|Import preview session has expired|Import preview data integrity check failed|Changing symbol or ISIN requires|Effective date \(|Corporate action validation failed|Corporate action ratio|Target instrument|Source (?:account|cash account)|Subscription price|Subscribed quantity|Transaction parameters|Transaction quantity|SELL transaction requires|Market price|New symbol is required|SIP amount|day_of_month|Target date|Contribution amount)/i,
+];
+
+export function isRecognizedNotFoundError(message: string): boolean {
+  const trimmed = message.trim();
+  if (!trimmed || trimmed.length > 220 || /[\r\n]/.test(trimmed)) return false;
+  if (isInternalOrSensitiveError(trimmed)) return false;
+  return RECOGNIZED_NOT_FOUND_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+export function isRecognizedAuthorizationError(message: string): boolean {
+  const trimmed = message.trim();
+  if (!trimmed || trimmed.length > 220 || /[\r\n]/.test(trimmed)) return false;
+  if (isInternalOrSensitiveError(trimmed)) return false;
+  return RECOGNIZED_AUTHORIZATION_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+export function isRecognizedDomainValidationError(message: string): boolean {
+  const trimmed = message.trim();
+  if (!trimmed || trimmed.length > 320 || /[\r\n]/.test(trimmed)) return false;
+  if (isInternalOrSensitiveError(trimmed)) return false;
+  return RECOGNIZED_DOMAIN_VALIDATION_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
 /**
  * Formats and writes an actionable, redacted diagnostic error entry to server logs.
  * Never logs raw request bodies, Authorization headers, passwords, OTPs, JWTs, or reset tokens.
@@ -244,17 +312,23 @@ export function asyncHandler<TReq extends Request = Request>(
 }
 
 export interface RouteErrorForwardOptions {
-  /** Expected HTTP status code for clean business/domain errors caught by this route. */
+  /** Expected HTTP status code for explicitly recognized business/domain errors caught by this route. */
   defaultStatus?: number;
   /** Safe user-facing fallback message when the underlying error has no safe message. */
   fallbackMessage?: string;
-  /** If true, clean domain errors mentioning "not found" or "access denied" map to 404. */
+  /** If true, explicitly recognized resource not-found errors map to HTTP 404. */
   detectNotFound?: boolean;
+  /** Optional route-specific allowlist predicate for known safe client errors. */
+  isKnownClientError?: (err: unknown) => boolean;
 }
 
 /**
  * Classifies a caught route error into an `ApiError` and delegates it to Express's
- * centralized error handler while preventing SQL/DB/runtime/secret leakage.
+ * centralized error handler using fail-closed classification:
+ * - Preserves ApiError, OtpSecurityError (curated messages only), ZodError, and PG 22P02.
+ * - Preserves explicitly recognized domain validation, authorization, and not-found errors.
+ * - Treats all unknown runtime, database, and infrastructure errors as internal HTTP 500
+ *   even if the route supplied `defaultStatus: 400` or `404`.
  */
 export function forwardRouteError(
   err: unknown,
@@ -267,18 +341,25 @@ export function forwardRouteError(
 
   const anyErr = err as any;
 
-  // Preserve OtpSecurityError status codes and Retry-After semantics
+  // 1. Preserve OtpSecurityError status codes, Retry-After semantics, and safe curated messages only
   if (anyErr?.name === 'OtpSecurityError' && typeof anyErr.statusCode === 'number') {
+    const statusCode =
+      anyErr.statusCode >= 400 && anyErr.statusCode < 600 ? anyErr.statusCode : 400;
+    const safeOtpMessage = getSafeOtpClientMessage(anyErr.message, statusCode);
     return next(
-      new ApiError(anyErr.statusCode, anyErr.message || 'Verification failed.', {
+      new ApiError(statusCode, safeOtpMessage, {
         code: 'OTP_SECURITY_ERROR',
         expose: true,
-        retryAfterSeconds: anyErr.retryAfterSeconds,
+        retryAfterSeconds:
+          typeof anyErr.retryAfterSeconds === 'number' && anyErr.retryAfterSeconds > 0
+            ? anyErr.retryAfterSeconds
+            : undefined,
+        cause: err,
       })
     );
   }
 
-  // Preserve Zod validation errors cleanly as HTTP 400 (supports Zod v3 and v4)
+  // 2. Preserve Zod validation errors cleanly as HTTP 400 (supports Zod v3 and v4)
   if (anyErr?.name === 'ZodError') {
     return next(
       new ApiError(400, extractZodMessage(anyErr), {
@@ -288,7 +369,7 @@ export function forwardRouteError(
     );
   }
 
-  // PostgreSQL invalid text representation (e.g., malformed UUID parameter) -> safe 400/404
+  // 3. PostgreSQL invalid text representation (e.g., malformed UUID parameter) -> safe 400/404
   if (anyErr?.code === '22P02') {
     const status = options.defaultStatus === 404 ? 404 : 400;
     const msg =
@@ -298,10 +379,10 @@ export function forwardRouteError(
     return next(new ApiError(status, msg, { code: 'INVALID_INPUT_FORMAT', expose: true, cause: err }));
   }
 
-  // Internal DB, filesystem, runtime, or sensitive errors MUST NEVER leak as 400/404 raw messages
+  // 4. Internal DB, filesystem, runtime, or sensitive errors MUST NEVER leak as 400/404 raw messages
   if (isInternalOrSensitiveError(err)) {
     return next(
-      new ApiError(500, options.fallbackMessage || 'Internal server error.', {
+      new ApiError(500, 'Internal server error.', {
         code: 'INTERNAL_ERROR',
         expose: false,
         cause: err,
@@ -310,28 +391,64 @@ export function forwardRouteError(
   }
 
   const rawMsg = typeof anyErr?.message === 'string' ? anyErr.message.trim() : '';
-  let status =
-    typeof anyErr?.statusCode === 'number' && anyErr.statusCode >= 400 && anyErr.statusCode < 600
-      ? anyErr.statusCode
-      : options.defaultStatus ?? 500;
+  const defaultStatus = options.defaultStatus ?? 500;
 
-  if (options.detectNotFound && /not found|access denied/i.test(rawMsg)) {
-    status = 404;
-  }
-
-  // Any 5xx error is treated as non-exposed in production
-  if (status >= 500) {
+  // 5. Explicitly recognized authorization errors (403)
+  if (defaultStatus === 403 && isRecognizedAuthorizationError(rawMsg)) {
     return next(
-      new ApiError(status, options.fallbackMessage || 'Internal server error.', {
-        code: 'INTERNAL_ERROR',
-        expose: false,
+      new ApiError(403, rawMsg, {
+        code: 'FORBIDDEN',
+        expose: true,
         cause: err,
       })
     );
   }
 
-  const safeClientMessage = rawMsg || options.fallbackMessage || getSafeDefaultMessageForStatus(status);
-  return next(new ApiError(status, safeClientMessage, { expose: true, cause: err }));
+  // 6. Explicitly recognized resource not-found errors (404, or 400 on legacy delete routes)
+  if (isRecognizedNotFoundError(rawMsg)) {
+    if (options.detectNotFound || defaultStatus === 404) {
+      return next(
+        new ApiError(404, rawMsg, {
+          code: 'NOT_FOUND',
+          expose: true,
+          cause: err,
+        })
+      );
+    }
+    if (defaultStatus === 400) {
+      return next(
+        new ApiError(400, rawMsg, {
+          code: 'VALIDATION_ERROR',
+          expose: true,
+          cause: err,
+        })
+      );
+    }
+  }
+
+  // 7. Explicitly recognized domain business/validation errors (400)
+  if (
+    defaultStatus === 400 &&
+    rawMsg &&
+    (isRecognizedDomainValidationError(rawMsg) || options.isKnownClientError?.(err) === true)
+  ) {
+    return next(
+      new ApiError(400, rawMsg, {
+        code: 'VALIDATION_ERROR',
+        expose: true,
+        cause: err,
+      })
+    );
+  }
+
+  // 8. Fail-closed: any unrecognized Error is treated as an unexpected internal error (HTTP 500)
+  return next(
+    new ApiError(500, 'Internal server error.', {
+      code: 'INTERNAL_ERROR',
+      expose: false,
+      cause: err,
+    })
+  );
 }
 
 /**
@@ -394,13 +511,19 @@ export function centralizedErrorHandler(
 
   // 4. Uncaught OtpSecurityError reaching centralized handler directly
   if (err?.name === 'OtpSecurityError' && typeof err.statusCode === 'number') {
-    if (err.retryAfterSeconds) {
-      res.setHeader('Retry-After', String(err.retryAfterSeconds));
+    const statusCode = err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 400;
+    const safeMessage = getSafeOtpClientMessage(err.message, statusCode);
+    const retryAfter =
+      typeof err.retryAfterSeconds === 'number' && err.retryAfterSeconds > 0
+        ? err.retryAfterSeconds
+        : undefined;
+    if (retryAfter) {
+      res.setHeader('Retry-After', String(retryAfter));
     }
-    return res.status(err.statusCode).json({
+    return res.status(statusCode).json({
       success: false,
-      error: err.message,
-      ...(err.retryAfterSeconds ? { retryAfterSeconds: err.retryAfterSeconds } : {}),
+      error: safeMessage,
+      ...(retryAfter ? { retryAfterSeconds: retryAfter } : {}),
     });
   }
 

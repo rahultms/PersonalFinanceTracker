@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { getRawPgClient } from './index.ts';
+import { logSafeServerError } from '../middleware/error.middleware.ts';
 
 export async function runMigrations() {
   console.log('Running PostgreSQL database migrations...');
@@ -940,7 +941,7 @@ if (process.argv[1] && process.argv[1].endsWith('migrate.ts')) {
       process.exit(0);
     })
     .catch((err) => {
-      console.error('Migration failed:', err);
+      logSafeServerError('CLI:Migrate', err);
       process.exit(1);
     });
 }
