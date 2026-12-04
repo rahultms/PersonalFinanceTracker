@@ -2,8 +2,13 @@ import express, { Request, Response, NextFunction } from 'express';
 import helmet from 'helmet';
 import {
   env,
+  originsMatchStrictly,
+  parseAllowedOrigins,
+  parseOptionalAppOrigin,
+  parseStrictOrigin,
   parseTrustProxyConfig,
   validateProductionSecurityEnv,
+  type ParsedOrigin,
   type TrustProxyConfig,
 } from './config/env.ts';
 import { apiRouter } from './routes/index.ts';
@@ -24,6 +29,12 @@ export interface CreateAppOptions {
   getReadinessState?: () => HealthReadinessState;
   /** Explicit trusted reverse-proxy policy override (never permits blind `true` wildcard trust). */
   trustProxy?: TrustProxyConfig;
+  /** Explicit CORS allowed origins override (validated strictly; defaults to CORS_ALLOWED_ORIGINS env). */
+  corsAllowedOrigins?: string | string[];
+  /** Optional explicit credentialed CORS flag (defaults to false; never combined with wildcard '*'). */
+  corsAllowCredentials?: boolean;
+  /** Whether to include platform-supplied APP_URL as an exact canonical origin (default: true when corsAllowedOrigins is not explicitly overridden). */
+  includeAppUrlOrigin?: boolean;
   /** Override conservative default body limit for standard API requests. */
   defaultBodyLimit?: string;
   /** Override explicit larger body limit for documented import/backup routes. */
@@ -60,52 +71,149 @@ function resolveTrustProxy(override?: TrustProxyConfig): TrustProxyConfig {
   return override;
 }
 
-function isAllowedCorsOrigin(origin: string, req: Request): boolean {
-  // Always allow exact same-origin requests.
-  // Only honor X-Forwarded-Host when an explicit trusted proxy policy is configured.
-  const proxyTrusted = Boolean(req.app.get('trust proxy'));
-  const rawHost = proxyTrusted
-    ? req.headers['x-forwarded-host'] || req.headers.host || ''
-    : req.headers.host || '';
-  const host = rawHost.toString().split(',')[0].trim();
-
-  if (host) {
-    try {
-      const parsed = new URL(origin);
-      if (parsed.host === host) {
-        return true;
-      }
-    } catch {
-      return false;
-    }
+/**
+ * Checks whether the immediate connecting peer is trusted under Express's explicit `trust proxy` policy.
+ */
+function isTrustedProxyRequest(req: Request): boolean {
+  const trustProxySetting = req.app.get('trust proxy');
+  if (!trustProxySetting) {
+    return false;
   }
 
-  // Allow explicitly configured origins from CORS_ALLOWED_ORIGINS
-  const configuredOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
-    .split(',')
-    .map((o) => o.trim())
-    .filter(Boolean);
-  if (configuredOrigins.includes(origin)) {
-    return true;
-  }
-
-  // In non-production, allow local development origins
-  if (process.env.NODE_ENV !== 'production') {
-    try {
-      const parsed = new URL(origin);
-      if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
-        return true;
-      }
-    } catch {
-      return false;
-    }
+  const trustProxyFn = req.app.get('trust proxy fn');
+  const remoteAddr = req.socket?.remoteAddress || '';
+  if (typeof trustProxyFn === 'function' && remoteAddr) {
+    return Boolean(trustProxyFn(remoteAddr, 0));
   }
 
   return false;
 }
 
+/**
+ * Resolves the effective request target origin (`protocol://hostname[:port]`) using `Host`
+ * and socket TLS state by default, honoring `X-Forwarded-Host` and `X-Forwarded-Proto`
+ * ONLY when an explicitly configured trusted proxy policy trusts the connecting peer.
+ */
+export function resolveTargetRequestOrigin(req: Request): ParsedOrigin | null {
+  const proxyTrusted = isTrustedProxyRequest(req);
+
+  const socketProtocol = (req.socket as any)?.encrypted ? 'https' : 'http';
+  let protocol = socketProtocol;
+
+  if (proxyTrusted) {
+    const rawForwardedProto = req.headers['x-forwarded-proto'];
+    if (typeof rawForwardedProto === 'string' && rawForwardedProto.trim()) {
+      const candidateProto = rawForwardedProto.split(',')[0].trim().toLowerCase();
+      if (candidateProto === 'http' || candidateProto === 'https') {
+        protocol = candidateProto;
+      } else {
+        return null;
+      }
+    }
+  }
+
+  const rawHostHeader = proxyTrusted
+    ? req.headers['x-forwarded-host'] || req.headers.host || ''
+    : req.headers.host || '';
+
+  if (Array.isArray(rawHostHeader)) {
+    return null;
+  }
+
+  const host = String(rawHostHeader).split(',')[0].trim();
+  if (!host || /[\s/?#@]/.test(host)) {
+    return null;
+  }
+
+  return parseStrictOrigin(`${protocol}://${host}`);
+}
+
+function isLocalDevelopmentOrigin(parsedOrigin: ParsedOrigin, nodeEnv?: string): boolean {
+  if ((nodeEnv ?? process.env.NODE_ENV) === 'production') {
+    return false;
+  }
+  return (
+    parsedOrigin.hostname === 'localhost' ||
+    parsedOrigin.hostname === '127.0.0.1' ||
+    parsedOrigin.hostname === '[::1]'
+  );
+}
+
+export interface CorsEvaluationResult {
+  hasOriginHeader: boolean;
+  allowed: boolean;
+  canonicalOrigin: string | null;
+}
+
+export function evaluateCorsOrigin(
+  rawOriginHeader: string | string[] | undefined,
+  req: Request,
+  config: {
+    allowedOrigins: ParsedOrigin[];
+    appOrigin: ParsedOrigin | null;
+    nodeEnv?: string;
+  }
+): CorsEvaluationResult {
+  if (rawOriginHeader === undefined) {
+    return { hasOriginHeader: false, allowed: true, canonicalOrigin: null };
+  }
+
+  // Reject duplicate or non-string Origin headers
+  if (Array.isArray(rawOriginHeader) || typeof rawOriginHeader !== 'string') {
+    return { hasOriginHeader: true, allowed: false, canonicalOrigin: null };
+  }
+
+  const incoming = parseStrictOrigin(rawOriginHeader);
+  if (!incoming) {
+    return { hasOriginHeader: true, allowed: false, canonicalOrigin: null };
+  }
+
+  // 1. Strict same-origin match (protocol + hostname + effective port)
+  const targetOrigin = resolveTargetRequestOrigin(req);
+  if (targetOrigin && originsMatchStrictly(incoming, targetOrigin)) {
+    return { hasOriginHeader: true, allowed: true, canonicalOrigin: incoming.origin };
+  }
+
+  // 2. Exact match against validated configured CORS_ALLOWED_ORIGINS
+  if (config.allowedOrigins.some((allowed) => originsMatchStrictly(incoming, allowed))) {
+    return { hasOriginHeader: true, allowed: true, canonicalOrigin: incoming.origin };
+  }
+
+  // 3. Exact match against platform-configured canonical APP_URL (when enabled)
+  if (config.appOrigin && originsMatchStrictly(incoming, config.appOrigin)) {
+    return { hasOriginHeader: true, allowed: true, canonicalOrigin: incoming.origin };
+  }
+
+  // 4. Localhost development origins ONLY outside production
+  if (isLocalDevelopmentOrigin(incoming, config.nodeEnv)) {
+    return { hasOriginHeader: true, allowed: true, canonicalOrigin: incoming.origin };
+  }
+
+  return { hasOriginHeader: true, allowed: false, canonicalOrigin: null };
+}
+
 export function createApp(options: CreateAppOptions) {
   validateProductionSecurityEnv(process.env);
+
+  // Validate and normalize configured CORS origins at startup (fails fast on malformed config)
+  const configuredOriginStrings = parseAllowedOrigins(
+    options.corsAllowedOrigins !== undefined
+      ? options.corsAllowedOrigins
+      : process.env.CORS_ALLOWED_ORIGINS
+  );
+  const parsedConfiguredOrigins: ParsedOrigin[] = configuredOriginStrings
+    .map((originStr) => parseStrictOrigin(originStr))
+    .filter((parsed): parsed is ParsedOrigin => parsed !== null);
+
+  const shouldIncludeAppUrl =
+    options.includeAppUrlOrigin !== undefined
+      ? options.includeAppUrlOrigin
+      : options.corsAllowedOrigins === undefined;
+  const resolvedAppOrigin = shouldIncludeAppUrl
+    ? parseOptionalAppOrigin(process.env.APP_URL)
+    : null;
+
+  const corsAllowCredentials = options.corsAllowCredentials === true;
 
   const app = express();
 
@@ -129,26 +237,36 @@ export function createApp(options: CreateAppOptions) {
     })
   );
 
-  // Restrictive CORS policy (never wildcard '*' on authenticated API routes)
+  // Strict CORS policy:
+  // - Exact protocol + hostname + port validation via URL API
+  // - Never emits wildcard '*' (with or without credentials)
+  // - Rejected origins receive HTTP 403 and zero permissive Access-Control-* headers
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
-    const origin = req.headers.origin;
-    if (origin) {
-      if (isAllowedCorsOrigin(origin, req)) {
-        res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Vary', 'Origin');
-        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-      } else {
-        if (req.method === 'OPTIONS') {
-          return res.status(403).json({
-            success: false,
-            error: 'Cross-origin request blocked by CORS policy.',
-          });
-        }
+    const evaluation = evaluateCorsOrigin(req.headers.origin, req, {
+      allowedOrigins: parsedConfiguredOrigins,
+      appOrigin: resolvedAppOrigin,
+      nodeEnv: process.env.NODE_ENV,
+    });
+
+    if (evaluation.hasOriginHeader) {
+      res.setHeader('Vary', 'Origin');
+
+      if (!evaluation.allowed || !evaluation.canonicalOrigin || evaluation.canonicalOrigin === '*') {
         return res.status(403).json({
           success: false,
           error: 'Cross-origin request blocked by CORS policy.',
         });
+      }
+
+      // Echo ONLY the validated canonical origin; never wildcard '*'
+      res.setHeader('Access-Control-Allow-Origin', evaluation.canonicalOrigin);
+      if (corsAllowCredentials) {
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+      }
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      if (req.method === 'OPTIONS') {
+        res.setHeader('Access-Control-Max-Age', '600');
       }
     }
 

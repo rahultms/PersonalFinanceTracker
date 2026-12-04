@@ -8,19 +8,14 @@ const PLACEHOLDER_SECRETS = new Set([
   'default',
 ]);
 
-function parseAllowedOrigins(raw?: string): string[] {
-  if (!raw) return [];
-  return raw
-    .split(',')
-    .map((o) => o.trim())
-    .filter(Boolean);
+export interface ParsedOrigin {
+  /** Canonical serialized origin (e.g. "https://app.example.com" or "http://localhost:3000") */
+  origin: string;
+  protocol: 'http:' | 'https:';
+  hostname: string;
+  /** Effective normalized port ("80", "443", or explicit non-default port) */
+  port: string;
 }
-
-const SAFE_PROXY_KEYWORDS = new Set(['loopback', 'linklocal', 'uniquelocal']);
-const IP_OR_CIDR_REGEX =
-  /^(?:(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?|[0-9a-fA-F:]+(?:\/\d{1,3})?)$/;
-
-export type TrustProxyConfig = false | number | string | string[];
 
 const BODY_LIMIT_REGEX = /^\d+(?:\.\d+)?(?:b|kb|mb|gb)?$/i;
 
@@ -34,6 +29,153 @@ function isUnsetEnvPlaceholder(raw: string | undefined, varName: string): boolea
     trimmed === 'null'
   );
 }
+
+/**
+ * Strictly parses an HTTP(S) origin using the URL API.
+ * Validates protocol (`http:` or `https:`), hostname, and effective port together.
+ * Rejects malformed strings, `null`, wildcards (`*`), userinfo (`user:pass@`),
+ * paths, query strings, and hash fragments.
+ */
+export function parseStrictOrigin(
+  rawOrigin: string,
+  options?: { allowTrailingSlash?: boolean }
+): ParsedOrigin | null {
+  if (typeof rawOrigin !== 'string') return null;
+
+  // Reject leading/trailing whitespace or embedded whitespace in raw origin strings
+  if (rawOrigin.length === 0 || rawOrigin !== rawOrigin.trim() || /\s/.test(rawOrigin)) {
+    return null;
+  }
+
+  const lower = rawOrigin.toLowerCase();
+  if (lower === 'null' || rawOrigin.includes('*') || rawOrigin.includes('?') || rawOrigin.includes('#')) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawOrigin);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return null;
+  }
+
+  if (!parsed.hostname || parsed.origin === 'null') {
+    return null;
+  }
+
+  // Reject userinfo (username/password), query params, hash fragments, or non-root paths
+  if (parsed.username !== '' || parsed.password !== '') {
+    return null;
+  }
+  if (parsed.search !== '' || parsed.hash !== '' || parsed.pathname !== '/') {
+    return null;
+  }
+
+  // Reject any path/slash after `scheme://authority` (optionally allow a single trailing slash for config normalization)
+  const schemePrefix = `${parsed.protocol}//`;
+  if (!lower.startsWith(schemePrefix)) {
+    return null;
+  }
+  const authorityPart = rawOrigin.slice(schemePrefix.length);
+  if (options?.allowTrailingSlash) {
+    const withoutTrailingSlash = authorityPart.endsWith('/')
+      ? authorityPart.slice(0, -1)
+      : authorityPart;
+    if (!withoutTrailingSlash || withoutTrailingSlash.includes('/')) {
+      return null;
+    }
+  } else if (!authorityPart || authorityPart.includes('/')) {
+    return null;
+  }
+
+  const effectivePort = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+
+  return {
+    origin: parsed.origin,
+    protocol: parsed.protocol,
+    hostname: parsed.hostname.toLowerCase(),
+    port: effectivePort,
+  };
+}
+
+/**
+ * Exact origin comparison checking protocol, hostname, effective port, and canonical origin.
+ */
+export function originsMatchStrictly(a: ParsedOrigin, b: ParsedOrigin): boolean {
+  return (
+    a.protocol === b.protocol &&
+    a.hostname === b.hostname &&
+    a.port === b.port &&
+    a.origin === b.origin
+  );
+}
+
+/**
+ * Parses, normalizes, and strictly validates comma-separated CORS_ALLOWED_ORIGINS.
+ * Throws on any malformed entry (wildcards, `null`, missing scheme, paths, non-http(s) schemes, etc.).
+ */
+export function parseAllowedOrigins(raw?: string | string[]): string[] {
+  if (Array.isArray(raw)) {
+    const normalized: string[] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+      const trimmed = String(item ?? '').trim();
+      if (!trimmed) continue;
+      const parsed = parseStrictOrigin(trimmed, { allowTrailingSlash: true });
+      if (!parsed) {
+        throw new Error(
+          `Invalid CORS_ALLOWED_ORIGINS entry "${trimmed}". Expected exact http(s) origins ` +
+            `(e.g. "https://app.example.com" or "https://app.example.com:8443") without wildcards, paths, query strings, or credentials.`
+        );
+      }
+      if (!seen.has(parsed.origin)) {
+        seen.add(parsed.origin);
+        normalized.push(parsed.origin);
+      }
+    }
+    return normalized;
+  }
+
+  if (raw === undefined || raw === null) {
+    return [];
+  }
+
+  const trimmedRaw = String(raw).trim();
+  if (
+    trimmedRaw === '' ||
+    trimmedRaw === 'CORS_ALLOWED_ORIGINS' ||
+    trimmedRaw === 'undefined'
+  ) {
+    return [];
+  }
+
+  const entries = trimmedRaw
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  return parseAllowedOrigins(entries);
+}
+
+/**
+ * Parses optional platform-supplied APP_URL into a strict canonical origin, or null if unset.
+ */
+export function parseOptionalAppOrigin(raw?: string): ParsedOrigin | null {
+  if (isUnsetEnvPlaceholder(raw, 'APP_URL')) {
+    return null;
+  }
+  return parseStrictOrigin(String(raw).trim(), { allowTrailingSlash: true });
+}
+
+const SAFE_PROXY_KEYWORDS = new Set(['loopback', 'linklocal', 'uniquelocal']);
+const IP_OR_CIDR_REGEX =
+  /^(?:(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?|[0-9a-fA-F:]+(?:\/\d{1,3})?)$/;
+
+export type TrustProxyConfig = false | number | string | string[];
 
 export function parseBodyLimit(
   raw: string | undefined,
@@ -184,6 +326,9 @@ export function isStrongDemoUserPassword(password: string): boolean {
  * Fails fast if AUTH_SECRET / JWT_SECRET is missing or weak when NODE_ENV === 'production'.
  */
 export function validateProductionSecurityEnv(envMap: NodeJS.ProcessEnv = process.env): void {
+  // Always reject malformed CORS_ALLOWED_ORIGINS configuration at startup
+  parseAllowedOrigins(envMap.CORS_ALLOWED_ORIGINS);
+
   if (envMap.NODE_ENV !== 'production') return;
 
   const secret = (envMap.AUTH_SECRET || envMap.JWT_SECRET || '').trim();
