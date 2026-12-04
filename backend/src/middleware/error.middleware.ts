@@ -220,8 +220,7 @@ function getSafeOtpClientMessage(rawMessage: unknown, statusCode: number): strin
 }
 
 const RECOGNIZED_NOT_FOUND_PATTERNS: RegExp[] = [
-  /\bnot found(?:\s+or\s+(?:access denied|unauthorized|does not belong to user))?\.?$/i,
-  /^(?:user|account|asset|liability|category|transaction|holding|sip plan|investment account|investment instrument|investment transaction|investment goal|corporate action|notification|source (?:bank\/cash |cash )?account|destination account|selected (?:account|destination account|category)|target instrument|source instrument|linked investment account)\s+not found\b/i,
+  /^(?:user|account|asset|liability|category|transaction|holding|sip plan|investment account|investment instrument|investment transaction|investment goal|corporate action|notification|source (?:bank\/cash |bank |cash )?account|destination account|selected (?:account|destination account|category)|target instrument|source instrument|linked investment account)\s+not found(?:\s+or\s+(?:access denied|unauthorized|does not belong to user))?\.?$/i,
 ];
 
 const RECOGNIZED_AUTHORIZATION_PATTERNS: RegExp[] = [

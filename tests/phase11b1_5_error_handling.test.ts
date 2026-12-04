@@ -200,6 +200,23 @@ function buildTestErrorApp() {
     return forwardRouteError(err, next, { defaultStatus: 404 });
   });
 
+  api.get('/known-investment-account-not-found-404', (_req, _res, next) => {
+    const err = new Error('Investment account not found.');
+    return forwardRouteError(err, next, { defaultStatus: 404 });
+  });
+
+  // 11b. Infrastructure errors containing "not found" passed with defaultStatus 404 / detectNotFound
+  api.get('/infra-not-found', (req, _res, next) => {
+    const kind = String(req.query.kind || 'redis');
+    const messages: Record<string, string> = {
+      redis: 'Redis cache cluster node not found',
+      dbpool: 'Database connection pool resource not found',
+      storage: 'Internal storage service not found',
+    };
+    const err = new Error(messages[kind] || messages.redis);
+    return forwardRouteError(err, next, { defaultStatus: 404, detectNotFound: true });
+  });
+
   // 12. OtpSecurityError carrying an unsafe unexpected internal message
   api.post('/otp-unsafe-message', (_req, _res, next) => {
     const err = new OtpSecurityError('SMTP gateway internal relay host 10.0.1.9 rejected auth', 400);
@@ -822,5 +839,48 @@ describe('Phase 11B.1.5 — API Error Handling & Information Leakage Hardening',
       ImportExportService.commitImport = origCommit;
       await client.query(`DELETE FROM users WHERE id = $1`, [userId]);
     }
+  });
+
+  it('15. strict not-found allowlist preserves domain 404s and maps infrastructure not-found errors to safe HTTP 500', async () => {
+    process.env.NODE_ENV = 'production';
+    console.error = () => {};
+
+    await withServer(buildTestErrorApp(), async (baseUrl) => {
+      // Domain resources -> 404
+      const userNotFound = await rawRequest(baseUrl, '/api/known-not-found-404');
+      assert.equal(userNotFound.status, 404);
+      assert.deepEqual(userNotFound.json, {
+        success: false,
+        error: 'User not found.',
+      });
+
+      const invAccountNotFound = await rawRequest(
+        baseUrl,
+        '/api/known-investment-account-not-found-404'
+      );
+      assert.equal(invAccountNotFound.status, 404);
+      assert.deepEqual(invAccountNotFound.json, {
+        success: false,
+        error: 'Investment account not found.',
+      });
+
+      // Infrastructure / cache / DB pool / internal service "not found" -> safe 500
+      for (const kind of ['redis', 'dbpool', 'storage']) {
+        const infraRes = await rawRequest(baseUrl, `/api/infra-not-found?kind=${kind}`);
+        assert.equal(
+          infraRes.status,
+          500,
+          `Expected infrastructure not-found (${kind}) to fail closed with HTTP 500`
+        );
+        assert.deepEqual(infraRes.json, {
+          success: false,
+          error: 'Internal server error.',
+        });
+        assert.doesNotMatch(
+          infraRes.rawBody,
+          /Redis|cache cluster|Database connection pool|Internal storage service/i
+        );
+      }
+    });
   });
 });
