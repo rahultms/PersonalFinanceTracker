@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyToken } from '../utils/auth.ts';
 import { getRawPgClient } from '../db/index.ts';
+import { logSafeServerError } from './error.middleware.ts';
 
 export interface AuthenticatedUser {
   id: string;
@@ -109,7 +110,11 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
 
     return next();
   } catch (err: unknown) {
-    console.error('Auth middleware database error:', err);
+    logSafeServerError('Auth middleware database error', err, {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      statusCode: 500,
+    });
     return res.status(500).json({
       success: false,
       error: 'Internal authentication error.',

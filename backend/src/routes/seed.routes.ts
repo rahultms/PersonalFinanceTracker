@@ -7,6 +7,7 @@ import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
 import { seedRateLimiter } from '../middleware/rate-limit.middleware.ts';
 import { isStrongDemoSeedSecret, isStrongDemoUserPassword } from '../config/env.ts';
 import { constantTimeEqualSecret } from '../utils/auth.ts';
+import { logSafeServerError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 
@@ -73,7 +74,7 @@ router.use(requireDemoSeedAllowed);
 router.use(seedRateLimiter);
 
 // POST /api/seed/demo
-router.post('/demo', requireProductionSeedSecret, async (_req: Request, res: Response) => {
+router.post('/demo', requireProductionSeedSecret, async (req: Request, res: Response) => {
   try {
     const seeded = await seedDemoData();
 
@@ -100,7 +101,11 @@ router.post('/demo', requireProductionSeedSecret, async (_req: Request, res: Res
       data: { user, token },
     });
   } catch (err: any) {
-    console.error('Seed error:', err?.message || 'Unexpected error');
+    logSafeServerError('Seed error', err, {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      statusCode: 500,
+    });
     return res.status(500).json({
       success: false,
       error: 'Failed to seed demo data',
@@ -126,7 +131,11 @@ router.post('/demo-investments', requireAuth, async (req: AuthRequest, res: Resp
       data: result,
     });
   } catch (err: any) {
-    console.error('Demo investment seed error:', err?.message || 'Unexpected error');
+    logSafeServerError('Demo investment seed error', err, {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      statusCode: 500,
+    });
     return res.status(500).json({
       success: false,
       error: 'Failed to seed demo investments',
@@ -152,7 +161,11 @@ router.post('/reset-demo-investments', requireAuth, async (req: AuthRequest, res
       data: result,
     });
   } catch (err: any) {
-    console.error('Demo investment reset error:', err?.message || 'Unexpected error');
+    logSafeServerError('Demo investment reset error', err, {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      statusCode: 500,
+    });
     return res.status(500).json({
       success: false,
       error: 'Failed to reset demo investments',

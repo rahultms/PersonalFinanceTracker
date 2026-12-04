@@ -1,13 +1,14 @@
-import { Router, Response } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import { TransactionsService } from '../services/transactions.service.ts';
 import { transactionSchema, updateTransactionSchema } from '../utils/validation.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 router.use(requireAuth);
 
 // GET /api/transactions
-router.get('/', async (req: AuthRequest, res: Response) => {
+router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { type, accountId, categoryId, startDate, endDate, search, sortBy, limit, offset, page } = req.query;
     const limitNum = limit ? parseInt(limit as string, 10) : 25;
@@ -39,32 +40,32 @@ router.get('/', async (req: AuthRequest, res: Response) => {
         totalPages,
       },
     });
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err.message || 'Failed to fetch transactions',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to fetch transactions',
     });
   }
 });
 
 // GET /api/transactions/:id
-router.get('/:id', async (req: AuthRequest, res: Response) => {
+router.get('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const transaction = await TransactionsService.getTransactionById(req.user!.id, req.params.id);
     return res.json({
       success: true,
       data: transaction,
     });
-  } catch (err: any) {
-    return res.status(404).json({
-      success: false,
-      error: err.message || 'Transaction not found',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 404,
+      fallbackMessage: 'Transaction not found',
     });
   }
 });
 
 // POST /api/transactions
-router.post('/', async (req: AuthRequest, res: Response) => {
+router.post('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const parseResult = transactionSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -80,16 +81,16 @@ router.post('/', async (req: AuthRequest, res: Response) => {
       message: 'Transaction recorded successfully',
       data: created,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to create transaction',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to create transaction',
     });
   }
 });
 
 // PUT /api/transactions/:id
-router.put('/:id', async (req: AuthRequest, res: Response) => {
+router.put('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const parseResult = updateTransactionSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -109,26 +110,26 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
       message: 'Transaction updated successfully',
       data: updated,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to update transaction',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to update transaction',
     });
   }
 });
 
 // DELETE /api/transactions/:id
-router.delete('/:id', async (req: AuthRequest, res: Response) => {
+router.delete('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const result = await TransactionsService.deleteTransaction(req.user!.id, req.params.id);
     return res.json({
       success: true,
       message: result.message,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to delete transaction',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to delete transaction',
     });
   }
 });

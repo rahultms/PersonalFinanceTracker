@@ -1,4 +1,4 @@
-import { Router, Response } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import { AuthService } from '../services/auth.service.ts';
 import { PasswordResetService, OtpSecurityError } from '../services/password-reset.service.ts';
 import {
@@ -17,11 +17,12 @@ import {
   otpRequestRateLimiter,
   otpVerifyRateLimiter,
 } from '../middleware/rate-limit.middleware.ts';
+import { forwardRouteError, logSafeServerError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 
 // POST /api/auth/register
-router.post('/register', registerRateLimiter, async (req, res: Response) => {
+router.post('/register', registerRateLimiter, async (req, res: Response, next: NextFunction) => {
   try {
     const parseResult = registerSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -40,14 +41,15 @@ router.post('/register', registerRateLimiter, async (req, res: Response) => {
   } catch (err: any) {
     const isExpectedClientError =
       typeof err?.message === 'string' && err.message.includes('already exists');
-    if (!isExpectedClientError) {
-      console.error('Registration error:', err?.message || 'Unexpected error');
+    if (isExpectedClientError) {
+      return res.status(400).json({
+        success: false,
+        error: 'Unable to register with the provided details.',
+      });
     }
-    return res.status(400).json({
-      success: false,
-      error: isExpectedClientError
-        ? 'Unable to register with the provided details.'
-        : err.message || 'Registration failed',
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Registration failed',
     });
   }
 });
@@ -73,7 +75,11 @@ router.post('/login', loginRateLimiter, async (req, res: Response) => {
     const isExpectedAuthError =
       typeof err?.message === 'string' && err.message === 'Invalid email or password.';
     if (!isExpectedAuthError) {
-      console.error('Login error:', err?.message || 'Unexpected error');
+      logSafeServerError('Login error', err, {
+        method: req.method,
+        path: req.originalUrl || req.path,
+        statusCode: 401,
+      });
     }
     return res.status(401).json({
       success: false,
@@ -83,7 +89,7 @@ router.post('/login', loginRateLimiter, async (req, res: Response) => {
 });
 
 // GET /api/auth/me
-router.get('/me', requireAuth, async (req: AuthRequest, res: Response) => {
+router.get('/me', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const profile = await AuthService.getProfile(req.user!.id);
     return res.json({
@@ -91,15 +97,15 @@ router.get('/me', requireAuth, async (req: AuthRequest, res: Response) => {
       data: profile,
     });
   } catch (err: any) {
-    return res.status(404).json({
-      success: false,
-      error: err.message || 'User not found',
+    return forwardRouteError(err, next, {
+      defaultStatus: 404,
+      fallbackMessage: 'User not found',
     });
   }
 });
 
 // PUT /api/auth/profile
-router.put('/profile', requireAuth, async (req: AuthRequest, res: Response) => {
+router.put('/profile', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const parseResult = updateProfileSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -116,15 +122,15 @@ router.put('/profile', requireAuth, async (req: AuthRequest, res: Response) => {
       data: updated,
     });
   } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to update profile',
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to update profile',
     });
   }
 });
 
 // POST /api/auth/change-password
-router.post('/change-password', requireAuth, async (req: AuthRequest, res: Response) => {
+router.post('/change-password', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const parseResult = changePasswordSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -145,10 +151,15 @@ router.post('/change-password', requireAuth, async (req: AuthRequest, res: Respo
       data: result,
     });
   } catch (err: any) {
-    const status = err?.message === 'Current password is incorrect.' ? 401 : 400;
-    return res.status(status).json({
-      success: false,
-      error: err.message || 'Failed to update password',
+    if (err?.message === 'Current password is incorrect.') {
+      return res.status(401).json({
+        success: false,
+        error: 'Current password is incorrect.',
+      });
+    }
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to update password',
     });
   }
 });
@@ -166,6 +177,11 @@ router.post('/logout', requireAuth, async (req: AuthRequest, res: Response) => {
       message: 'Logged out successfully',
     });
   } catch (err: any) {
+    logSafeServerError('Logout error', err, {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      statusCode: 500,
+    });
     return res.status(500).json({
       success: false,
       error: 'Failed to revoke session token.',
@@ -182,6 +198,11 @@ router.post('/logout-all', requireAuth, async (req: AuthRequest, res: Response) 
       message: 'All active sessions have been revoked.',
     });
   } catch (err: any) {
+    logSafeServerError('Logout-all error', err, {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      statusCode: 500,
+    });
     return res.status(500).json({
       success: false,
       error: 'Failed to revoke all sessions.',
@@ -221,6 +242,11 @@ router.post('/password-reset/request', otpRequestRateLimiter, async (req, res: R
         ...(err.retryAfterSeconds ? { retryAfterSeconds: err.retryAfterSeconds } : {}),
       });
     }
+    logSafeServerError('Password reset request error', err, {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      statusCode: 500,
+    });
     return res.status(500).json({
       success: false,
       error: 'Unable to process password reset request.',
@@ -255,6 +281,11 @@ router.post('/password-reset/verify-otp', otpVerifyRateLimiter, async (req, res:
         error: err.message,
       });
     }
+    logSafeServerError('Password reset verify error', err, {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      statusCode: 400,
+    });
     return res.status(400).json({
       success: false,
       error: 'Invalid or expired verification code.',
@@ -289,6 +320,11 @@ router.post('/password-reset/confirm', otpVerifyRateLimiter, async (req, res: Re
         error: err.message,
       });
     }
+    logSafeServerError('Password reset confirm error', err, {
+      method: req.method,
+      path: req.originalUrl || req.path,
+      statusCode: 400,
+    });
     return res.status(400).json({
       success: false,
       error: 'Invalid or expired password reset session.',

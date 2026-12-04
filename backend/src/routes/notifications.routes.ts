@@ -1,6 +1,7 @@
-import { Router, Response } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
 import { NotificationService } from '../services/notification.service.ts';
+import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 
@@ -14,7 +15,7 @@ router.use(requireAuth);
  *  - offset: number (default 0)
  *  - unreadOnly: boolean (optional)
  */
-router.get('/', async (req: AuthRequest, res: Response) => {
+router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     if (!req.user) {
       return res.status(401).json({ success: false, error: 'Unauthorized' });
@@ -29,26 +30,30 @@ router.get('/', async (req: AuthRequest, res: Response) => {
       unreadOnly,
     });
 
-    res.json({ success: true, data: result });
+    return res.json({ success: true, data: result });
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : 'Failed to retrieve notifications';
-    res.status(500).json({ success: false, error: errorMsg });
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to retrieve notifications.',
+    });
   }
 });
 
 /**
  * GET /api/notifications/unread-count
  */
-router.get('/unread-count', async (req: AuthRequest, res: Response) => {
+router.get('/unread-count', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     if (!req.user) {
       return res.status(401).json({ success: false, error: 'Unauthorized' });
     }
     const unreadCount = await NotificationService.getUnreadCount(req.user.id);
-    res.json({ success: true, data: { unreadCount } });
+    return res.json({ success: true, data: { unreadCount } });
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : 'Failed to retrieve unread count';
-    res.status(500).json({ success: false, error: errorMsg });
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to retrieve unread count.',
+    });
   }
 });
 
@@ -56,7 +61,7 @@ router.get('/unread-count', async (req: AuthRequest, res: Response) => {
  * PATCH or POST /api/notifications/:id/read
  * Marks individual notification as read or unread
  */
-const markReadHandler = async (req: AuthRequest, res: Response) => {
+const markReadHandler = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     if (!req.user) {
       return res.status(401).json({ success: false, error: 'Unauthorized' });
@@ -68,10 +73,12 @@ const markReadHandler = async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ success: false, error: 'Notification not found or access denied' });
     }
 
-    res.json({ success: true, data: updated });
+    return res.json({ success: true, data: updated });
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : 'Failed to update notification';
-    res.status(500).json({ success: false, error: errorMsg });
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to update notification.',
+    });
   }
 };
 
@@ -82,16 +89,18 @@ router.post('/:id/read', markReadHandler);
  * PATCH or POST /api/notifications/read-all (and /mark-all-read)
  * Marks all unread notifications as read for the authenticated user
  */
-const markAllReadHandler = async (req: AuthRequest, res: Response) => {
+const markAllReadHandler = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     if (!req.user) {
       return res.status(401).json({ success: false, error: 'Unauthorized' });
     }
     const updatedCount = await NotificationService.markAllAsRead(req.user.id);
-    res.json({ success: true, data: { updatedCount } });
+    return res.json({ success: true, data: { updatedCount } });
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : 'Failed to mark all as read';
-    res.status(500).json({ success: false, error: errorMsg });
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to mark all notifications as read.',
+    });
   }
 };
 

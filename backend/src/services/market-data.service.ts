@@ -5,6 +5,12 @@ import {
   VALID_PRICE_SOURCES,
   ValidPriceSource,
 } from '../utils/instrument-utils.ts';
+import {
+  isInternalOrSensitiveError,
+  isProductionMode,
+  logSafeServerError,
+  sanitizeSensitiveText,
+} from '../middleware/error.middleware.ts';
 
 export interface MarketPriceRecord {
   id: string;
@@ -359,15 +365,20 @@ export class MarketDataService {
             source: refreshRes.source,
           });
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         failed++;
+        logSafeServerError('MarketDataService:RefreshInstrument', err);
+        const safeMessage =
+          isProductionMode() && isInternalOrSensitiveError(err)
+            ? 'Price refresh temporarily unavailable.'
+            : sanitizeSensitiveText(err) || 'Refresh error';
         results.push({
           instrumentId: inst.id,
           instrumentName: inst.name,
           symbol: inst.symbol,
           isin: inst.isin,
           status: 'ERROR',
-          message: err.message || 'Refresh error',
+          message: safeMessage,
         });
       }
     }

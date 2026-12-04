@@ -1,4 +1,5 @@
 import { SIPService } from './sip.service.ts';
+import { logSafeServerError, sanitizeSensitiveText } from '../middleware/error.middleware.ts';
 
 export interface SIPSchedulerExecutionDetail {
   sipPlanId: string;
@@ -92,7 +93,7 @@ export class SIPSchedulerService {
 
     this.timer = setInterval(() => {
       this.runCycle().catch((err) => {
-        console.error('[SIPScheduler] Error during periodic cycle tick:', err);
+        logSafeServerError('SIPScheduler:PeriodicTick', err);
       });
     }, intervalMs);
 
@@ -104,7 +105,7 @@ export class SIPSchedulerService {
     // Trigger an immediate initial check asynchronously after boot
     setImmediate(() => {
       this.runCycle().catch((err) => {
-        console.error('[SIPScheduler] Error during startup due-SIP check:', err);
+        logSafeServerError('SIPScheduler:StartupCheck', err);
       });
     });
 
@@ -246,8 +247,8 @@ export class SIPSchedulerService {
             });
           } else {
             result.failed++;
-            const errMsg = itemErr?.message || String(itemErr);
-            console.error(`[SIPScheduler] [Cycle ${cycleId}] Error executing SIP ${sip.id}:`, errMsg);
+            const errMsg = sanitizeSensitiveText(itemErr) || 'Unexpected SIP execution error.';
+            logSafeServerError(`SIPScheduler:Cycle:${cycleId}:SIP:${sip.id}`, itemErr);
             result.details.push({
               sipPlanId: sip.id,
               userId: sip.userId,
@@ -258,7 +259,7 @@ export class SIPSchedulerService {
         }
       }
     } catch (cycleErr: any) {
-      console.error(`[SIPScheduler] [Cycle ${cycleId}] Fatal error in due SIP discovery:`, cycleErr);
+      logSafeServerError(`SIPScheduler:Cycle:${cycleId}:Discovery`, cycleErr);
     } finally {
       const endTime = Date.now();
       result.durationMs = endTime - startTime;

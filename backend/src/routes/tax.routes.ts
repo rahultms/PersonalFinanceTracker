@@ -1,8 +1,9 @@
-import { Router } from 'express';
+import { Router, NextFunction } from 'express';
 import { requireAuth } from '../middleware/auth.middleware.ts';
 import { TaxReportingService } from '../services/tax-reporting.service.ts';
 import { TaxEngineService } from '../services/tax-engine.service.ts';
 import { MANDATORY_TAX_DISCLAIMER } from '../utils/tax-rules.ts';
+import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 
@@ -13,7 +14,7 @@ router.use(requireAuth);
  * GET /api/tax/years
  * Returns all financial years for which the user has transactions/realizations.
  */
-router.get('/years', async (req: any, res) => {
+router.get('/years', async (req: any, res, next: NextFunction) => {
   try {
     const years = await TaxReportingService.getAvailableFinancialYears(req.user.id);
     res.json({
@@ -23,8 +24,11 @@ router.get('/years', async (req: any, res) => {
         disclaimer: MANDATORY_TAX_DISCLAIMER,
       },
     });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to retrieve tax years.',
+    });
   }
 });
 
@@ -33,7 +37,7 @@ router.get('/years', async (req: any, res) => {
  * Returns aggregated capital gains summary for the requested financial year.
  * Query: financialYear (e.g. "FY 2024-25")
  */
-router.get('/summary', async (req: any, res) => {
+router.get('/summary', async (req: any, res, next: NextFunction) => {
   try {
     const financialYear = req.query.financialYear as string | undefined;
     const summary = await TaxReportingService.getTaxSummary(req.user.id, financialYear);
@@ -41,8 +45,11 @@ router.get('/summary', async (req: any, res) => {
       success: true,
       data: summary,
     });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to fetch tax summary.',
+    });
   }
 });
 
@@ -50,7 +57,7 @@ router.get('/summary', async (req: any, res) => {
  * GET /api/tax/lots
  * Returns individual FIFO matched lots for audit and schedule preparation.
  */
-router.get('/lots', async (req: any, res) => {
+router.get('/lots', async (req: any, res, next: NextFunction) => {
   try {
     const financialYear = req.query.financialYear as string | undefined;
     const classification = req.query.classification as 'SHORT_TERM' | 'LONG_TERM' | undefined;
@@ -76,8 +83,11 @@ router.get('/lots', async (req: any, res) => {
         disclaimer: MANDATORY_TAX_DISCLAIMER,
       },
     });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to fetch tax lots.',
+    });
   }
 });
 
@@ -85,7 +95,7 @@ router.get('/lots', async (req: any, res) => {
  * POST /api/tax/recalculate
  * Replays all user investment transactions through deterministic FIFO engine.
  */
-router.post('/recalculate', async (req: any, res) => {
+router.post('/recalculate', async (req: any, res, next: NextFunction) => {
   try {
     const financialYear = (req.body?.financialYear || req.query.financialYear) as string | undefined;
     const summary = await TaxReportingService.recalculateAndGetSummary(req.user.id, financialYear);
@@ -94,8 +104,11 @@ router.post('/recalculate', async (req: any, res) => {
       message: 'Tax realizations recalculated successfully.',
       data: summary,
     });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to recalculate tax realizations.',
+    });
   }
 });
 
@@ -103,7 +116,7 @@ router.post('/recalculate', async (req: any, res) => {
  * GET /api/tax/export
  * Exports tax lots as CSV or JSON formatted report.
  */
-router.get('/export', async (req: any, res) => {
+router.get('/export', async (req: any, res, next: NextFunction) => {
   try {
     const financialYear = req.query.financialYear as string | undefined;
     const format = (req.query.format as string || 'csv').toLowerCase();
@@ -223,8 +236,11 @@ router.get('/export', async (req: any, res) => {
       `attachment; filename="tax_capital_gains_${(financialYear || 'all').replace(/\s+/g, '_')}.csv"`
     );
     return res.send(csvContent);
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to export tax report.',
+    });
   }
 });
 

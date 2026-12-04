@@ -1,60 +1,61 @@
-import { Router, Response } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import { NetWorthService } from '../services/networth.service.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 router.use(requireAuth);
 
 // GET /api/net-worth/summary
-router.get('/summary', async (req: AuthRequest, res: Response) => {
+router.get('/summary', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const summary = await NetWorthService.calculateNetWorth(req.user!.id);
     return res.json({
       success: true,
       data: summary,
     });
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err.message || 'Failed to calculate net worth',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to calculate net worth.',
     });
   }
 });
 
 // GET /api/net-worth/asset-allocation
-router.get('/asset-allocation', async (req: AuthRequest, res: Response) => {
+router.get('/asset-allocation', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const allocation = await NetWorthService.getAssetAllocation(req.user!.id);
     return res.json({
       success: true,
       data: allocation,
     });
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err.message || 'Failed to calculate asset allocation',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to calculate asset allocation.',
     });
   }
 });
 
 // GET /api/net-worth/liability-breakdown
-router.get('/liability-breakdown', async (req: AuthRequest, res: Response) => {
+router.get('/liability-breakdown', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const breakdown = await NetWorthService.getLiabilityBreakdown(req.user!.id);
     return res.json({
       success: true,
       data: breakdown,
     });
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err.message || 'Failed to calculate liability breakdown',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to calculate liability breakdown.',
     });
   }
 });
 
 // GET /api/net-worth/trend
-router.get('/trend', async (req: AuthRequest, res: Response) => {
+router.get('/trend', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const period = (req.query.period as '6M' | '1Y') || '6M';
     const trend = await NetWorthService.getNetWorthTrend(req.user!.id, period);
@@ -62,16 +63,16 @@ router.get('/trend', async (req: AuthRequest, res: Response) => {
       success: true,
       data: trend,
     });
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err.message || 'Failed to fetch net worth trend',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to fetch net worth trend.',
     });
   }
 });
 
 // POST /api/net-worth/snapshot
-router.post('/snapshot', async (req: AuthRequest, res: Response) => {
+router.post('/snapshot', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const snapshot = await NetWorthService.recordSnapshot(req.user!.id, req.body?.date);
     return res.status(201).json({
@@ -79,10 +80,10 @@ router.post('/snapshot', async (req: AuthRequest, res: Response) => {
       message: 'Net worth snapshot recorded successfully',
       data: snapshot,
     });
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err.message || 'Failed to record snapshot',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to record snapshot.',
     });
   }
 });

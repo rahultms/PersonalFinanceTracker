@@ -1,13 +1,14 @@
-import { Router, Response } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import { CategoriesService } from '../services/categories.service.ts';
 import { categorySchema, updateCategorySchema } from '../utils/validation.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 router.use(requireAuth);
 
 // GET /api/categories
-router.get('/', async (req: AuthRequest, res: Response) => {
+router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const includeInactive = req.query.includeInactive !== 'false';
     const categories = await CategoriesService.getCategories(req.user!.id, { includeInactive });
@@ -15,16 +16,16 @@ router.get('/', async (req: AuthRequest, res: Response) => {
       success: true,
       data: categories,
     });
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err.message || 'Failed to fetch categories',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to fetch categories',
     });
   }
 });
 
 // POST /api/categories
-router.post('/', async (req: AuthRequest, res: Response) => {
+router.post('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const parseResult = categorySchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -40,16 +41,16 @@ router.post('/', async (req: AuthRequest, res: Response) => {
       message: 'Category created successfully',
       data: created,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to create category',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to create category',
     });
   }
 });
 
 // PUT /api/categories/:id
-router.put('/:id', async (req: AuthRequest, res: Response) => {
+router.put('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const parseResult = updateCategorySchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -65,16 +66,16 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
       message: 'Category updated successfully',
       data: updated,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to update category',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to update category',
     });
   }
 });
 
 // POST /api/categories/:id/reactivate
-router.post('/:id/reactivate', async (req: AuthRequest, res: Response) => {
+router.post('/:id/reactivate', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const result = await CategoriesService.reactivateCategory(req.user!.id, req.params.id);
     return res.json({
@@ -82,16 +83,16 @@ router.post('/:id/reactivate', async (req: AuthRequest, res: Response) => {
       message: result.message,
       data: result.data,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to reactivate category',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to reactivate category',
     });
   }
 });
 
 // DELETE /api/categories/:id
-router.delete('/:id', async (req: AuthRequest, res: Response) => {
+router.delete('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const result = await CategoriesService.deleteCategory(req.user!.id, req.params.id);
     return res.json({
@@ -99,10 +100,10 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
       message: result.message,
       action: result.action,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to delete category',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to delete category',
     });
   }
 });

@@ -12,7 +12,7 @@ import {
   type TrustProxyConfig,
 } from './config/env.ts';
 import { apiRouter } from './routes/index.ts';
-import { sanitizeDatabaseErrorMessage } from './db/index.ts';
+import { apiNotFoundHandler, centralizedErrorHandler } from './middleware/error.middleware.ts';
 
 export interface HealthReadinessState {
   databaseConnected: boolean;
@@ -357,30 +357,11 @@ export function createApp(options: CreateAppOptions) {
   // Mount REST API routes
   app.use('/api', apiRouter);
 
-  // Global safe API error handler (prevents leaking stack traces, credentials, or internal DB details)
-  app.use('/api', (err: any, _req: Request, res: Response, _next: NextFunction) => {
-    if (err?.type === 'entity.too.large' || err?.status === 413 || err?.statusCode === 413) {
-      return res.status(413).json({
-        success: false,
-        error: 'Request payload exceeds the allowed size limit.',
-      });
-    }
+  // Consistent JSON 404 for unmatched API endpoints
+  app.use('/api', apiNotFoundHandler);
 
-    if (err?.type === 'entity.parse.failed' || err instanceof SyntaxError) {
-      return res.status(400).json({
-        success: false,
-        error: 'Malformed JSON request body.',
-      });
-    }
-
-    const safeMessage = sanitizeDatabaseErrorMessage(err);
-    console.error('Unhandled API error:', safeMessage);
-    const statusCode = typeof err?.statusCode === 'number' ? err.statusCode : 500;
-    return res.status(statusCode).json({
-      success: false,
-      error: env.isProduction ? 'Internal server error.' : safeMessage || 'Internal server error.',
-    });
-  });
+  // Centralized safe API error handler (guards against duplicate responses, redacts secrets, hides internals in prod)
+  app.use('/api', centralizedErrorHandler);
 
   return app;
 }

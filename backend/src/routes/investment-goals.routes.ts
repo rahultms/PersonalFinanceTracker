@@ -1,4 +1,4 @@
-import { Router, Response } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
 import {
   investmentGoalSchema,
@@ -6,6 +6,7 @@ import {
   contributeGoalSchema,
 } from '../utils/validation.ts';
 import { InvestmentGoalsService } from '../services/investment-goals.service.ts';
+import { forwardRouteError, isInternalOrSensitiveError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 
@@ -14,24 +15,36 @@ router.use(requireAuth);
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function getErrorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : 'An unexpected error occurred';
-}
+function handleGoalError(next: NextFunction, err: unknown) {
+  if (isInternalOrSensitiveError(err)) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to process investment goal request.',
+    });
+  }
 
-function handleGoalError(res: Response, err: unknown) {
-  const message = getErrorMessage(err);
+  const message = err instanceof Error ? err.message : '';
   if (
     message.includes('Linked investment account not found') ||
     message.includes('Target date') ||
     message.includes('Cannot set goal status to COMPLETED') ||
     message.includes('Contribution amount must be')
   ) {
-    return res.status(400).json({ success: false, error: message });
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Invalid investment goal request.',
+    });
   }
   if (message.includes('not found') || message.includes('access denied')) {
-    return res.status(404).json({ success: false, error: message });
+    return forwardRouteError(err, next, {
+      defaultStatus: 404,
+      fallbackMessage: 'Investment goal not found.',
+    });
   }
-  return res.status(500).json({ success: false, error: message });
+  return forwardRouteError(err, next, {
+    defaultStatus: 500,
+    fallbackMessage: 'Failed to process investment goal request.',
+  });
 }
 
 // ============================================================================
@@ -42,12 +55,12 @@ function handleGoalError(res: Response, err: unknown) {
  * GET /api/investment-goals/summary
  * Aggregate user goals summary statistics
  */
-router.get('/summary', async (req: AuthRequest, res: Response) => {
+router.get('/summary', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const summary = await InvestmentGoalsService.getGoalsSummary(req.user!.id);
-    res.json({ success: true, data: summary });
+    return res.json({ success: true, data: summary });
   } catch (err: unknown) {
-    handleGoalError(res, err);
+    return handleGoalError(next, err);
   }
 });
 
@@ -55,16 +68,16 @@ router.get('/summary', async (req: AuthRequest, res: Response) => {
  * GET /api/investment-goals
  * List goals with optional filters (status, goalType)
  */
-router.get('/', async (req: AuthRequest, res: Response) => {
+router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const filters: { status?: string; goalType?: string } = {};
     if (req.query.status) filters.status = String(req.query.status).toUpperCase();
     if (req.query.goalType) filters.goalType = String(req.query.goalType).toUpperCase();
 
     const goals = await InvestmentGoalsService.listGoals(req.user!.id, filters);
-    res.json({ success: true, data: goals });
+    return res.json({ success: true, data: goals });
   } catch (err: unknown) {
-    handleGoalError(res, err);
+    return handleGoalError(next, err);
   }
 });
 
@@ -76,7 +89,7 @@ router.get('/', async (req: AuthRequest, res: Response) => {
  * GET /api/investment-goals/:id
  * Retrieve a specific goal with full metrics
  */
-router.get('/:id', async (req: AuthRequest, res: Response) => {
+router.get('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     if (!UUID_REGEX.test(id)) {
@@ -88,9 +101,9 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ success: false, error: 'Investment goal not found' });
     }
 
-    res.json({ success: true, data: goal });
+    return res.json({ success: true, data: goal });
   } catch (err: unknown) {
-    handleGoalError(res, err);
+    return handleGoalError(next, err);
   }
 });
 
@@ -98,7 +111,7 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
  * POST /api/investment-goals
  * Create a new goal
  */
-router.post('/', async (req: AuthRequest, res: Response) => {
+router.post('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const parsed = investmentGoalSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -110,9 +123,9 @@ router.post('/', async (req: AuthRequest, res: Response) => {
     }
 
     const newGoal = await InvestmentGoalsService.createGoal(req.user!.id, parsed.data);
-    res.status(201).json({ success: true, data: newGoal });
+    return res.status(201).json({ success: true, data: newGoal });
   } catch (err: unknown) {
-    handleGoalError(res, err);
+    return handleGoalError(next, err);
   }
 });
 
@@ -120,7 +133,7 @@ router.post('/', async (req: AuthRequest, res: Response) => {
  * PATCH /api/investment-goals/:id
  * Update an existing goal
  */
-router.patch('/:id', async (req: AuthRequest, res: Response) => {
+router.patch('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     if (!UUID_REGEX.test(id)) {
@@ -137,9 +150,9 @@ router.patch('/:id', async (req: AuthRequest, res: Response) => {
     }
 
     const updated = await InvestmentGoalsService.updateGoal(req.user!.id, id, parsed.data);
-    res.json({ success: true, data: updated });
+    return res.json({ success: true, data: updated });
   } catch (err: unknown) {
-    handleGoalError(res, err);
+    return handleGoalError(next, err);
   }
 });
 
@@ -147,7 +160,7 @@ router.patch('/:id', async (req: AuthRequest, res: Response) => {
  * PUT /api/investment-goals/:id
  * Alias for PATCH update
  */
-router.put('/:id', async (req: AuthRequest, res: Response) => {
+router.put('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     if (!UUID_REGEX.test(id)) {
@@ -164,9 +177,9 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
     }
 
     const updated = await InvestmentGoalsService.updateGoal(req.user!.id, id, parsed.data);
-    res.json({ success: true, data: updated });
+    return res.json({ success: true, data: updated });
   } catch (err: unknown) {
-    handleGoalError(res, err);
+    return handleGoalError(next, err);
   }
 });
 
@@ -174,7 +187,7 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
  * POST /api/investment-goals/:id/contribute
  * Quick balance addition or progress update
  */
-router.post('/:id/contribute', async (req: AuthRequest, res: Response) => {
+router.post('/:id/contribute', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     if (!UUID_REGEX.test(id)) {
@@ -195,9 +208,9 @@ router.post('/:id/contribute', async (req: AuthRequest, res: Response) => {
       parsed.data.amount,
       parsed.data.mode
     );
-    res.json({ success: true, data: updated });
+    return res.json({ success: true, data: updated });
   } catch (err: unknown) {
-    handleGoalError(res, err);
+    return handleGoalError(next, err);
   }
 });
 
@@ -205,7 +218,7 @@ router.post('/:id/contribute', async (req: AuthRequest, res: Response) => {
  * DELETE /api/investment-goals/:id
  * Delete a goal securely
  */
-router.delete('/:id', async (req: AuthRequest, res: Response) => {
+router.delete('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     if (!UUID_REGEX.test(id)) {
@@ -217,9 +230,9 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ success: false, error: 'Investment goal not found or access denied' });
     }
 
-    res.json({ success: true, message: 'Investment goal deleted successfully' });
+    return res.json({ success: true, message: 'Investment goal deleted successfully' });
   } catch (err: unknown) {
-    handleGoalError(res, err);
+    return handleGoalError(next, err);
   }
 });
 

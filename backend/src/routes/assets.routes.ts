@@ -1,13 +1,14 @@
-import { Router, Response } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import { AssetsService } from '../services/assets.service.ts';
 import { assetSchema, updateAssetSchema } from '../utils/validation.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 router.use(requireAuth);
 
 // GET /api/assets
-router.get('/', async (req: AuthRequest, res: Response) => {
+router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const includeInactive = req.query.includeInactive === 'true' || req.query.includeInactive === '1';
     const assets = await AssetsService.getUserAssets(req.user!.id, { includeInactive });
@@ -15,32 +16,32 @@ router.get('/', async (req: AuthRequest, res: Response) => {
       success: true,
       data: assets,
     });
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err.message || 'Failed to fetch assets',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to fetch assets',
     });
   }
 });
 
 // GET /api/assets/:id
-router.get('/:id', async (req: AuthRequest, res: Response) => {
+router.get('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const asset = await AssetsService.getAssetById(req.user!.id, req.params.id);
     return res.json({
       success: true,
       data: asset,
     });
-  } catch (err: any) {
-    return res.status(404).json({
-      success: false,
-      error: err.message || 'Asset not found',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 404,
+      fallbackMessage: 'Asset not found',
     });
   }
 });
 
 // POST /api/assets
-router.post('/', async (req: AuthRequest, res: Response) => {
+router.post('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const parseResult = assetSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -56,16 +57,16 @@ router.post('/', async (req: AuthRequest, res: Response) => {
       message: 'Asset recorded successfully',
       data: created,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to create asset',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to create asset',
     });
   }
 });
 
 // PUT /api/assets/:id
-router.put('/:id', async (req: AuthRequest, res: Response) => {
+router.put('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const parseResult = updateAssetSchema.safeParse(req.body);
     if (!parseResult.success) {
@@ -81,16 +82,16 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
       message: 'Asset updated successfully',
       data: updated,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to update asset',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to update asset',
     });
   }
 });
 
 // PATCH /api/assets/:id/toggle-active
-router.patch('/:id/toggle-active', async (req: AuthRequest, res: Response) => {
+router.patch('/:id/toggle-active', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const asset = await AssetsService.getAssetById(req.user!.id, req.params.id);
     const updated = await AssetsService.updateAsset(req.user!.id, req.params.id, {
@@ -101,26 +102,26 @@ router.patch('/:id/toggle-active', async (req: AuthRequest, res: Response) => {
       message: `Asset ${updated.isActive ? 'activated' : 'deactivated'} successfully`,
       data: updated,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to toggle asset status',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to toggle asset status',
     });
   }
 });
 
 // DELETE /api/assets/:id
-router.delete('/:id', async (req: AuthRequest, res: Response) => {
+router.delete('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const result = await AssetsService.deleteAsset(req.user!.id, req.params.id);
     return res.json({
       success: true,
       message: result.message,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to delete asset',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Failed to delete asset',
     });
   }
 });

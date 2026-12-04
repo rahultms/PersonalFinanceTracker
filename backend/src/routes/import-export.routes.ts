@@ -1,6 +1,7 @@
-import { Router, Response } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
 import { ImportExportService } from '../services/import-export.service.ts';
+import { forwardRouteError, isInternalOrSensitiveError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 router.use(requireAuth);
@@ -9,7 +10,7 @@ router.use(requireAuth);
  * GET /api/export/backup
  * Download full system JSON backup
  */
-router.get('/backup', async (req: AuthRequest, res: Response) => {
+router.get('/backup', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.id;
     const backup = await ImportExportService.exportFullBackup(userId);
@@ -18,10 +19,10 @@ router.get('/backup', async (req: AuthRequest, res: Response) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return res.status(200).send(JSON.stringify(backup, null, 2));
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err.message || 'Failed to export backup',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to export backup.',
     });
   }
 });
@@ -30,7 +31,7 @@ router.get('/backup', async (req: AuthRequest, res: Response) => {
  * GET /api/export/transactions.csv
  * Download standard transactions as CSV
  */
-router.get('/transactions.csv', async (req: AuthRequest, res: Response) => {
+router.get('/transactions.csv', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.id;
     const csv = await ImportExportService.exportTransactionsCsv(userId);
@@ -39,10 +40,10 @@ router.get('/transactions.csv', async (req: AuthRequest, res: Response) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return res.status(200).send(csv);
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err.message || 'Failed to export transactions CSV',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to export transactions CSV.',
     });
   }
 });
@@ -51,7 +52,7 @@ router.get('/transactions.csv', async (req: AuthRequest, res: Response) => {
  * GET /api/export/investments.csv
  * Download investment trades as CSV
  */
-router.get('/investments.csv', async (req: AuthRequest, res: Response) => {
+router.get('/investments.csv', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.id;
     const csv = await ImportExportService.exportInvestmentsCsv(userId);
@@ -60,10 +61,10 @@ router.get('/investments.csv', async (req: AuthRequest, res: Response) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return res.status(200).send(csv);
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err.message || 'Failed to export investments CSV',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 500,
+      fallbackMessage: 'Failed to export investments CSV.',
     });
   }
 });
@@ -72,7 +73,7 @@ router.get('/investments.csv', async (req: AuthRequest, res: Response) => {
  * POST /api/import/preview
  * Validate import file and return detailed pre-commit diff & preview
  */
-router.post('/preview', async (req: AuthRequest, res: Response) => {
+router.post('/preview', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.id;
     const { rawData, format } = req.body;
@@ -93,10 +94,10 @@ router.post('/preview', async (req: AuthRequest, res: Response) => {
       success: true,
       data: preview,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'Validation failed for the provided file.',
+  } catch (err: unknown) {
+    return forwardRouteError(err, next, {
+      defaultStatus: 400,
+      fallbackMessage: 'Validation failed for the provided file.',
     });
   }
 });
@@ -106,7 +107,7 @@ router.post('/preview', async (req: AuthRequest, res: Response) => {
  * Commit validated import atomically using previewId.
  * Direct payload/data submissions are strictly forbidden.
  */
-router.post('/commit', async (req: AuthRequest, res: Response) => {
+router.post('/commit', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.id;
     const { previewId, payload, data, skipDuplicates } = req.body;
@@ -135,8 +136,15 @@ router.post('/commit', async (req: AuthRequest, res: Response) => {
       success: true,
       data: result,
     });
-  } catch (err: any) {
-    const msg = err.message || '';
+  } catch (err: unknown) {
+    if (isInternalOrSensitiveError(err)) {
+      return forwardRouteError(err, next, {
+        defaultStatus: 500,
+        fallbackMessage: 'Import commit failed and was rolled back.',
+      });
+    }
+
+    const msg = err instanceof Error ? err.message : '';
     const isValidationErr =
       msg.includes('previewId') ||
       msg.includes('preview session') ||
@@ -147,9 +155,9 @@ router.post('/commit', async (req: AuthRequest, res: Response) => {
 
     const statusCode = msg.includes('Unauthorized') ? 403 : isValidationErr ? 400 : 500;
 
-    return res.status(statusCode).json({
-      success: false,
-      error: msg || 'Import commit failed and was rolled back.',
+    return forwardRouteError(err, next, {
+      defaultStatus: statusCode,
+      fallbackMessage: 'Import commit failed and was rolled back.',
     });
   }
 });
