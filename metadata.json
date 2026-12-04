@@ -1,0 +1,6 @@
+{
+  "name": "Personal Finance Tracker",
+  "description": "Personal Finance Tracker with comprehensive double-entry accounting, portfolio tracking, corporate actions engine (Stock Split, Reverse Split, Bonus Shares), XIRR returns, and Indian Capital Gains & Tax Engine (Finance (No. 2) Act, 2024).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

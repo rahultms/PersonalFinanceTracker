@@ -1,0 +1,157 @@
+import { Router, Response } from 'express';
+import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { ImportExportService } from '../services/import-export.service.ts';
+
+const router = Router();
+router.use(requireAuth);
+
+/**
+ * GET /api/export/backup
+ * Download full system JSON backup
+ */
+router.get('/backup', async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user!.id;
+    const backup = await ImportExportService.exportFullBackup(userId);
+    const filename = `wealth-os-backup-${new Date().toISOString().split('T')[0]}.json`;
+
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.status(200).send(JSON.stringify(backup, null, 2));
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err.message || 'Failed to export backup',
+    });
+  }
+});
+
+/**
+ * GET /api/export/transactions.csv
+ * Download standard transactions as CSV
+ */
+router.get('/transactions.csv', async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user!.id;
+    const csv = await ImportExportService.exportTransactionsCsv(userId);
+    const filename = `wealth-os-transactions-${new Date().toISOString().split('T')[0]}.csv`;
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.status(200).send(csv);
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err.message || 'Failed to export transactions CSV',
+    });
+  }
+});
+
+/**
+ * GET /api/export/investments.csv
+ * Download investment trades as CSV
+ */
+router.get('/investments.csv', async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user!.id;
+    const csv = await ImportExportService.exportInvestmentsCsv(userId);
+    const filename = `wealth-os-investments-${new Date().toISOString().split('T')[0]}.csv`;
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.status(200).send(csv);
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err.message || 'Failed to export investments CSV',
+    });
+  }
+});
+
+/**
+ * POST /api/import/preview
+ * Validate import file and return detailed pre-commit diff & preview
+ */
+router.post('/preview', async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user!.id;
+    const { rawData, format } = req.body;
+
+    if (!rawData || typeof rawData !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: 'File content (rawData) is required and must be a string.',
+      });
+    }
+
+    const preview = await ImportExportService.previewImport(userId, {
+      rawData,
+      format,
+    });
+
+    return res.json({
+      success: true,
+      data: preview,
+    });
+  } catch (err: any) {
+    return res.status(400).json({
+      success: false,
+      error: err.message || 'Validation failed for the provided file.',
+    });
+  }
+});
+
+/**
+ * POST /api/import/commit
+ * Commit validated import atomically using previewId.
+ * Direct payload/data submissions are strictly forbidden.
+ */
+router.post('/commit', async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user!.id;
+    const { previewId, payload, data, skipDuplicates } = req.body;
+
+    // Reject direct payload or data submissions
+    if (payload !== undefined || data !== undefined) {
+      return res.status(400).json({
+        success: false,
+        error: 'A valid previewId is required before import can be committed.',
+      });
+    }
+
+    if (!previewId || typeof previewId !== 'string' || !previewId.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'A valid previewId is required before import can be committed.',
+      });
+    }
+
+    const result = await ImportExportService.commitImport(userId, {
+      previewId: previewId.trim(),
+      skipDuplicates: skipDuplicates !== false,
+    });
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+  } catch (err: any) {
+    const msg = err.message || '';
+    const isValidationErr =
+      msg.includes('previewId') ||
+      msg.includes('preview session') ||
+      msg.includes('expired') ||
+      msg.includes('tampered') ||
+      msg.includes('already been committed') ||
+      msg.includes('validation errors');
+
+    const statusCode = msg.includes('Unauthorized') ? 403 : isValidationErr ? 400 : 500;
+
+    return res.status(statusCode).json({
+      success: false,
+      error: msg || 'Import commit failed and was rolled back.',
+    });
+  }
+});
+
+export default router;

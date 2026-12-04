@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Personal Finance Tracker</title>
+    <meta name="description" content="Personal Finance Tracker with comprehensive double-entry accounting, portfolio tracking, corporate actions engine (Stock Split, Reverse Split, Bonus Shares), XIRR returns, and Indian Capital Gains & Tax Engine (Finance (No. 2) Act, 2024)." />
+    <meta property="og:title" content="Personal Finance Tracker" />
+    <meta property="og:description" content="Personal Finance Tracker with comprehensive double-entry accounting, portfolio tracking, corporate actions engine (Stock Split, Reverse Split, Bonus Shares), XIRR returns, and Indian Capital Gains & Tax Engine (Finance (No. 2) Act, 2024)." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function() {
+        try {
+          var storageKey = 'pft-theme-preference';
+          var saved = localStorage.getItem(storageKey);
+          var preference = (saved === 'dark' || saved === 'light' || saved === 'system') ? saved : 'system';
+          var isDark = preference === 'dark' || (preference === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var resolved = isDark ? 'dark' : 'light';
+          var root = document.documentElement;
+          root.setAttribute('data-theme', resolved);
+          root.setAttribute('data-theme-preference', preference);
+          if (resolved === 'dark') {
+            root.classList.add('dark');
+            root.classList.remove('light');
+            root.style.colorScheme = 'dark';
+          } else {
+            root.classList.add('light');
+            root.classList.remove('dark');
+            root.style.colorScheme = 'light';
+          }
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = 'dark';
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

@@ -1,0 +1,450 @@
+@import "tailwindcss";
+
+@variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
+@variant light (&:where([data-theme="light"], [data-theme="light"] *, .light, .light *));
+
+:root,
+[data-theme="dark"],
+.dark {
+  /* App & Card Surfaces */
+  --bg-app: #07080d;
+  --bg-app-rgb: 7, 8, 13;
+  --bg-surface: #0f1118;
+  --bg-card: #0f1118;
+  --bg-card-elevated: #151824;
+  --bg-surface-elevated: #151824;
+  --bg-card-subtle: rgba(7, 8, 13, 0.72);
+  --bg-card-hover: #141724;
+  --bg-surface-card: rgba(15, 17, 24, 0.94);
+  --bg-sidebar: #0a0c13;
+  --bg-header: rgba(7, 8, 13, 0.9);
+  --bg-modal: #0f1118;
+  --bg-modal-header: rgba(20, 23, 36, 0.72);
+  --bg-input: #0f1118;
+  --bg-input-disabled: #141724;
+  --bg-tooltip: #151824;
+
+  /* Text Hierarchy */
+  --text-primary: #ffffff;
+  --text-body: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-subtle: #64748b;
+
+  /* Borders */
+  --border-default: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --border-hover: rgba(139, 92, 246, 0.35);
+  --border-input: rgba(255, 255, 255, 0.09);
+  --border-tooltip: rgba(255, 255, 255, 0.12);
+
+  /* Shadows */
+  --shadow-card: 0 10px 28px -12px rgba(0, 0, 0, 0.65);
+  --shadow-card-hover: 0 14px 32px -10px rgba(0, 0, 0, 0.78);
+  --shadow-elevated: 0 20px 40px -12px rgba(0, 0, 0, 0.8);
+
+  /* Brand & Semantic Accents */
+  --accent-violet: #8b5cf6;
+  --accent-cyan: #06b6d4;
+  --color-positive: #10b981;
+  --color-negative: #f43f5e;
+
+  /* Charts */
+  --chart-grid: #262a3b;
+  --chart-tooltip-bg: rgba(7, 8, 13, 0.96);
+  --chart-tooltip-border: rgba(255, 255, 255, 0.12);
+  --chart-text: #94a3b8;
+}
+
+[data-theme="light"],
+.light {
+  /* App & Card Surfaces */
+  --bg-app: #f8fafc;
+  --bg-app-rgb: 248, 250, 252;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-elevated: #ffffff;
+  --bg-surface-elevated: #f1f5f9;
+  --bg-card-subtle: #f8fafc;
+  --bg-card-hover: #f8fafc;
+  --bg-surface-card: #ffffff;
+  --bg-sidebar: #ffffff;
+  --bg-header: rgba(255, 255, 255, 0.92);
+  --bg-modal: #ffffff;
+  --bg-modal-header: #f8fafc;
+  --bg-input: #ffffff;
+  --bg-input-disabled: #f1f5f9;
+  --bg-tooltip: #ffffff;
+
+  /* Text Hierarchy */
+  --text-primary: #0f172a;
+  --text-body: #1e293b;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --text-subtle: #94a3b8;
+
+  /* Borders */
+  --border-default: rgba(15, 23, 42, 0.09);
+  --border-subtle: rgba(15, 23, 42, 0.06);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --border-hover: rgba(124, 58, 237, 0.32);
+  --border-input: #cbd5e1;
+  --border-tooltip: rgba(15, 23, 42, 0.12);
+
+  /* Shadows */
+  --shadow-card: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: 0 8px 20px -6px rgba(15, 23, 42, 0.09), 0 2px 6px -2px rgba(15, 23, 42, 0.05);
+  --shadow-elevated: 0 20px 30px -10px rgba(15, 23, 42, 0.12), 0 8px 12px -6px rgba(15, 23, 42, 0.05);
+
+  /* Brand & Semantic Accents */
+  --accent-violet: #7c3aed;
+  --accent-cyan: #0891b2;
+  --color-positive: #059669;
+  --color-negative: #e11d48;
+
+  /* Charts */
+  --chart-grid: #e2e8f0;
+  --chart-tooltip-bg: rgba(255, 255, 255, 0.98);
+  --chart-tooltip-border: rgba(15, 23, 42, 0.12);
+  --chart-text: #64748b;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--bg-app);
+  color: var(--text-body);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--bg-app);
+}
+
+/* Reusable Semantic Surface Utilities (Driven purely by Theme Tokens) */
+@layer components {
+  .surface-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-default);
+    box-shadow: var(--shadow-card);
+  }
+
+  .surface-card-elevated {
+    background-color: var(--bg-card-elevated);
+    border: 1px solid var(--border-default);
+    box-shadow: var(--shadow-elevated);
+  }
+
+  .surface-card-subtle {
+    background-color: var(--bg-card-subtle);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .surface-card-interactive {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-default);
+    box-shadow: var(--shadow-card);
+    transition: border-color 200ms ease, box-shadow 200ms ease, background-color 200ms ease;
+  }
+
+  .surface-card-interactive:hover {
+    border-color: var(--border-hover);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  .surface-card-interactive:focus-visible {
+    outline: 2px solid var(--accent-violet);
+    outline-offset: 2px;
+  }
+
+  .surface-tooltip {
+    background-color: var(--chart-tooltip-bg);
+    border: 1px solid var(--chart-tooltip-border);
+    box-shadow: var(--shadow-elevated);
+    color: var(--text-body);
+  }
+}
+
+/* Obsidian Aurora Background Glows & Surfaces */
+.bg-obsidian-gradient {
+  background: radial-gradient(circle at 50% 0%, rgba(139, 92, 246, 0.08) 0%, transparent 60%),
+              radial-gradient(circle at 100% 100%, rgba(6, 182, 212, 0.05) 0%, transparent 50%),
+              var(--bg-app);
+}
+
+.graphite-card {
+  background: var(--bg-surface-card);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-card);
+}
+
+.graphite-card:hover {
+  border-color: var(--border-hover);
+}
+
+.aurora-glow-violet {
+  box-shadow: 0 0 25px -5px rgba(139, 92, 246, 0.2);
+}
+
+.aurora-glow-cyan {
+  box-shadow: 0 0 25px -5px rgba(6, 182, 212, 0.15);
+}
+
+/* Light Mode Gradient Adaptation */
+[data-theme="light"] .bg-obsidian-gradient,
+.light .bg-obsidian-gradient {
+  background: radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.04) 0%, transparent 60%),
+              radial-gradient(circle at 100% 100%, rgba(8, 145, 178, 0.03) 0%, transparent 50%),
+              var(--bg-app);
+}
+
+/* Light mode custom scrollbars */
+[data-theme="light"] ::-webkit-scrollbar-thumb,
+.light ::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.25);
+}
+
+[data-theme="light"] ::-webkit-scrollbar-thumb:hover,
+.light ::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.45);
+}
+
+[data-theme="light"] .sidebar-scroll,
+.light .sidebar-scroll {
+  scrollbar-color: rgba(100, 116, 139, 0.25) transparent;
+}
+
+[data-theme="light"] .sidebar-scroll::-webkit-scrollbar-thumb,
+.light .sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.25);
+}
+
+[data-theme="light"] .sidebar-scroll::-webkit-scrollbar-thumb:hover,
+.light .sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(124, 58, 237, 0.4);
+}
+
+/* Modern slim scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.18);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.35);
+}
+
+/* Subtle custom scrollbar specifically for the sidebar */
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.18) transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.18);
+  border-radius: 9999px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(139, 92, 246, 0.4);
+}
+
+/* Subtle Dynamic Net Worth Financial Background Animations (Futuristic Fintech Aurora & Energy Flow) */
+@keyframes auroraOrbital1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.28;
+  }
+  33% {
+    transform: translate3d(24px, -18px, 0) scale(1.08);
+    opacity: 0.38;
+  }
+  66% {
+    transform: translate3d(-18px, 16px, 0) scale(0.96);
+    opacity: 0.24;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.28;
+  }
+}
+
+@keyframes auroraOrbital2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.22;
+  }
+  50% {
+    transform: translate3d(-28px, 20px, 0) scale(1.12);
+    opacity: 0.34;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.22;
+  }
+}
+
+@keyframes auroraOrbital3 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.16;
+  }
+  50% {
+    transform: translate3d(20px, -24px, 0) scale(1.05);
+    opacity: 0.26;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.16;
+  }
+}
+
+@keyframes financeWaveGlide1 {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-40px, -4px, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes financeWaveGlide2 {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(30px, -6px, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fintechBeamSweep {
+  0% {
+    transform: translate3d(-120%, -120%, 0) rotate(35deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.15;
+  }
+  30% {
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(220%, 220%, 0) rotate(35deg);
+    opacity: 0;
+  }
+}
+
+@keyframes fintechDotPulse {
+  0%, 100% {
+    opacity: 0.2;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.3);
+  }
+}
+
+.aurora-orb-1 {
+  animation: auroraOrbital1 16s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.aurora-orb-2 {
+  animation: auroraOrbital2 20s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.aurora-orb-3 {
+  animation: auroraOrbital3 18s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.networth-wave-1 {
+  animation: financeWaveGlide1 14s ease-in-out infinite;
+  will-change: transform;
+}
+
+.networth-wave-2 {
+  animation: financeWaveGlide2 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.networth-beam {
+  animation: fintechBeamSweep 14s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.fintech-dot-1 {
+  animation: fintechDotPulse 4s ease-in-out infinite;
+}
+
+.fintech-dot-2 {
+  animation: fintechDotPulse 5s ease-in-out 1.5s infinite;
+}
+
+.fintech-dot-3 {
+  animation: fintechDotPulse 4.5s ease-in-out 2.5s infinite;
+}
+
+/* Legacy aliases for backward compatibility */
+.networth-bg-wave {
+  animation: financeWaveGlide1 14s ease-in-out infinite;
+  will-change: transform;
+}
+
+.networth-bg-pulse {
+  animation: auroraOrbital1 16s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Strictly respect user's motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .aurora-orb-1,
+  .aurora-orb-2,
+  .aurora-orb-3,
+  .networth-wave-1,
+  .networth-wave-2,
+  .networth-beam,
+  .fintech-dot-1,
+  .fintech-dot-2,
+  .fintech-dot-3,
+  .networth-bg-wave,
+  .networth-bg-pulse {
+    animation: none !important;
+    transform: none !important;
+  }
+}

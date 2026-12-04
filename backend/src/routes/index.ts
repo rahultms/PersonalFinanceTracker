@@ -1,0 +1,40 @@
+import { Router } from 'express';
+import authRoutes from './auth.routes.ts';
+import accountsRoutes from './accounts.routes.ts';
+import categoriesRoutes from './categories.routes.ts';
+import transactionsRoutes from './transactions.routes.ts';
+import assetsRoutes from './assets.routes.ts';
+import liabilitiesRoutes from './liabilities.routes.ts';
+import networthRoutes from './networth.routes.ts';
+import dashboardRoutes from './dashboard.routes.ts';
+import investmentsRoutes from './investments.routes.ts';
+import investmentGoalsRoutes from './investment-goals.routes.ts';
+import notificationsRoutes from './notifications.routes.ts';
+import seedRoutes from './seed.routes.ts';
+import importExportRoutes from './import-export.routes.ts';
+import taxRoutes from './tax.routes.ts';
+import corporateActionsRoutes from './corporate-actions.routes.ts';
+
+export const apiRouter = Router();
+
+apiRouter.use('/auth', authRoutes);
+apiRouter.use('/accounts', accountsRoutes);
+apiRouter.use('/categories', categoriesRoutes);
+apiRouter.use('/transactions', transactionsRoutes);
+apiRouter.use('/assets', assetsRoutes);
+apiRouter.use('/liabilities', liabilitiesRoutes);
+apiRouter.use('/net-worth', networthRoutes);
+apiRouter.use('/dashboard', dashboardRoutes);
+apiRouter.use('/investments', investmentsRoutes);
+apiRouter.use('/investment-goals', investmentGoalsRoutes);
+apiRouter.use('/investments/goals', investmentGoalsRoutes);
+apiRouter.use('/notifications', notificationsRoutes);
+apiRouter.use('/seed', seedRoutes);
+apiRouter.use('/export', importExportRoutes);
+apiRouter.use('/import', importExportRoutes);
+apiRouter.use('/data', importExportRoutes);
+apiRouter.use('/tax', taxRoutes);
+apiRouter.use('/corporate-actions', corporateActionsRoutes);
+apiRouter.use('/investments/corporate-actions', corporateActionsRoutes);
+
+export default apiRouter;
