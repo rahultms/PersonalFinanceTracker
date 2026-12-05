@@ -1,7 +1,13 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt, { SignOptions } from 'jsonwebtoken';
-import { env, isUnsetEnvPlaceholder, validateProductionSecurityEnv } from '../config/env.ts';
+import {
+  DEFAULT_JWT_EXPIRES_IN,
+  env,
+  isUnsetEnvPlaceholder,
+  parseJwtExpiresIn,
+  validateProductionSecurityEnv,
+} from '../config/env.ts';
 
 let ephemeralRuntimeSecret: string | null = null;
 
@@ -74,9 +80,17 @@ export function generateToken(
     ver,
   };
 
+  const resolvedExpiresIn: SignOptions['expiresIn'] =
+    options?.expiresIn !== undefined
+      ? options.expiresIn
+      : (parseJwtExpiresIn(process.env.JWT_EXPIRES_IN, {
+          fallback: DEFAULT_JWT_EXPIRES_IN,
+          isProduction: process.env.NODE_ENV === 'production',
+        }) as SignOptions['expiresIn']);
+
   return jwt.sign(tokenClaims, getJwtSecret(), {
     algorithm: 'HS256',
-    expiresIn: options?.expiresIn ?? (env.jwtExpiresIn as SignOptions['expiresIn']),
+    expiresIn: resolvedExpiresIn,
     issuer: env.jwtIssuer,
     audience: env.jwtAudience,
     jwtid: jti,

@@ -18,8 +18,71 @@ export interface ParsedOrigin {
 }
 
 const BODY_LIMIT_REGEX = /^\d+(?:\.\d+)?(?:b|kb|mb|gb)?$/i;
-const JWT_TIMESPAN_REGEX =
-  /^\d+(?:\.\d+)?\s*(?:ms|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?|y|yrs?|years?)$/i;
+
+/**
+ * Default JWT access-token lifetime used when JWT_EXPIRES_IN is unset or a container placeholder.
+ */
+export const DEFAULT_JWT_EXPIRES_IN = '24h';
+
+/**
+ * Minimum allowed JWT access-token lifetime (1 second) so sub-second durations
+ * cannot silently produce immediately-expired tokens (delta = 0 in jsonwebtoken).
+ */
+export const MIN_JWT_EXPIRY_SECONDS = 1;
+
+/**
+ * Documented maximum approved JWT access-token lifetime in production: 7 days (604,800 seconds).
+ * Limits the exposure window of stateless bearer tokens in production deployments;
+ * any explicitly configured production JWT_EXPIRES_IN exceeding this cap fails fast at startup.
+ */
+export const MAX_PRODUCTION_JWT_EXPIRY_SECONDS = 7 * 24 * 60 * 60; // 604800 seconds (7d)
+
+const JWT_UNIT_SECONDS: Record<string, number> = {
+  ms: 0.001,
+  msec: 0.001,
+  msecs: 0.001,
+  millisecond: 0.001,
+  milliseconds: 0.001,
+  s: 1,
+  sec: 1,
+  secs: 1,
+  second: 1,
+  seconds: 1,
+  m: 60,
+  min: 60,
+  mins: 60,
+  minute: 60,
+  minutes: 60,
+  h: 3600,
+  hr: 3600,
+  hrs: 3600,
+  hour: 3600,
+  hours: 3600,
+  d: 86400,
+  day: 86400,
+  days: 86400,
+  w: 604800,
+  week: 604800,
+  weeks: 604800,
+  y: 31557600,
+  yr: 31557600,
+  yrs: 31557600,
+  year: 31557600,
+  years: 31557600,
+};
+
+// Matches positive integer/decimal magnitude + ASCII space(s) + valid ms/jsonwebtoken time unit.
+const JWT_TIMESPAN_WITH_UNIT_REGEX =
+  /^(\d+(?:\.\d+)?) *(ms|msecs?|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?|y|yrs?|years?)$/i;
+
+export interface ParseJwtExpiresInOptions {
+  /** Fallback value used when unset/placeholder (or invalid in non-production). Defaults to '24h'. */
+  fallback?: string;
+  /** When true, invalid values and values exceeding maxProductionSeconds throw instead of falling back. */
+  isProduction?: boolean;
+  /** Maximum approved duration in seconds when isProduction is true. Defaults to MAX_PRODUCTION_JWT_EXPIRY_SECONDS (7d). */
+  maxProductionSeconds?: number;
+}
 
 export function isUnsetEnvPlaceholder(raw: string | undefined, varName: string): boolean {
   if (raw === undefined || raw === null) return true;
@@ -33,19 +96,120 @@ export function isUnsetEnvPlaceholder(raw: string | undefined, varName: string):
 }
 
 /**
- * Safely parses JWT_EXPIRES_IN so container placeholder strings (e.g. "JWT_EXPIRES_IN")
- * or invalid timespans never crash jsonwebtoken.sign at runtime.
+ * Parses and validates JWT_EXPIRES_IN while preserving exact `jsonwebtoken` semantics:
+ * - Numeric inputs and positive integer strings (e.g. `3600` or `"3600"`) are returned as
+ *   a `number` representing **seconds** (not milliseconds).
+ * - String inputs with explicit time units (e.g. `"15m"`, `"24h"`, `"7d"`, `"1.5h"`) are
+ *   validated against supported `ms` units and must resolve to at least 1 second.
+ * - Unset, empty, or container placeholder values (`"JWT_EXPIRES_IN"`, `"undefined"`, `"null"`)
+ *   safely fall back to `DEFAULT_JWT_EXPIRES_IN` (`'24h'`).
+ * - In production (`isProduction: true`), any explicitly configured invalid format, zero/negative/
+ *   decimal numeric string without units, sub-second duration, unsafe integer, or duration exceeding
+ *   `MAX_PRODUCTION_JWT_EXPIRY_SECONDS` (7 days / 604800s) throws an Error (fail-fast).
  */
-export function parseJwtExpiresIn(raw: string | undefined, fallback = '24h'): string | number {
+export function parseJwtExpiresIn(
+  raw: string | number | undefined,
+  optionsOrFallback?: ParseJwtExpiresInOptions | string
+): string | number {
+  const opts: ParseJwtExpiresInOptions =
+    typeof optionsOrFallback === 'string'
+      ? { fallback: optionsOrFallback }
+      : optionsOrFallback ?? {};
+  const fallback = opts.fallback ?? DEFAULT_JWT_EXPIRES_IN;
+  const isProduction = opts.isProduction ?? false;
+  const maxProductionSeconds = opts.maxProductionSeconds ?? MAX_PRODUCTION_JWT_EXPIRY_SECONDS;
+
+  const failOrFallback = (reason: string): string => {
+    if (isProduction) {
+      throw new Error(`Invalid production JWT_EXPIRES_IN configuration: ${reason}`);
+    }
+    return fallback;
+  };
+
+  if (typeof raw === 'number') {
+    if (!Number.isSafeInteger(raw) || raw < MIN_JWT_EXPIRY_SECONDS) {
+      return failOrFallback(
+        `expected a positive safe integer number of seconds, received "${String(raw)}".`
+      );
+    }
+    if (isProduction && raw > maxProductionSeconds) {
+      throw new Error(
+        `Invalid production JWT_EXPIRES_IN configuration: ${raw}s exceeds the maximum allowed ` +
+          `production expiry of ${maxProductionSeconds}s (7d).`
+      );
+    }
+    return raw;
+  }
+
   if (isUnsetEnvPlaceholder(raw, 'JWT_EXPIRES_IN')) {
     return fallback;
   }
+
   const trimmed = String(raw).trim();
+
+  // Pure unsigned integer string -> interpret strictly as numeric seconds (never milliseconds)
   if (/^\d+$/.test(trimmed)) {
-    const seconds = Number(trimmed);
-    return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : fallback;
+    let asBigInt: bigint;
+    try {
+      asBigInt = BigInt(trimmed);
+    } catch {
+      return failOrFallback(`unable to parse numeric duration "${trimmed}".`);
+    }
+    if (
+      asBigInt < BigInt(MIN_JWT_EXPIRY_SECONDS) ||
+      asBigInt > BigInt(Number.MAX_SAFE_INTEGER)
+    ) {
+      return failOrFallback(
+        `numeric seconds value "${trimmed}" must be a positive safe integer (>= ${MIN_JWT_EXPIRY_SECONDS}).`
+      );
+    }
+    const seconds = Number(asBigInt);
+    if (!Number.isSafeInteger(seconds) || seconds < MIN_JWT_EXPIRY_SECONDS) {
+      return failOrFallback(`numeric seconds value "${trimmed}" is not a safe positive integer.`);
+    }
+    if (isProduction && seconds > maxProductionSeconds) {
+      throw new Error(
+        `Invalid production JWT_EXPIRES_IN configuration: "${trimmed}" (${seconds}s) exceeds the ` +
+          `maximum allowed production expiry of ${maxProductionSeconds}s (7d).`
+      );
+    }
+    return seconds;
   }
-  return JWT_TIMESPAN_REGEX.test(trimmed) ? trimmed : fallback;
+
+  // String with explicit time unit (rejects unitless decimals like "12.5", negatives, and invalid units)
+  const unitMatch = JWT_TIMESPAN_WITH_UNIT_REGEX.exec(trimmed);
+  if (!unitMatch) {
+    return failOrFallback(
+      `value "${trimmed}" must be a positive safe integer (seconds) or a positive duration with a valid time unit (e.g. "15m", "24h", "7d").`
+    );
+  }
+
+  const amount = Number(unitMatch[1]);
+  const unitKey = unitMatch[2].toLowerCase();
+  const unitSeconds = JWT_UNIT_SECONDS[unitKey];
+  if (!unitSeconds || !Number.isFinite(amount) || amount <= 0) {
+    return failOrFallback(`duration "${trimmed}" must be a positive finite timespan.`);
+  }
+
+  const totalSeconds = amount * unitSeconds;
+  if (
+    !Number.isFinite(totalSeconds) ||
+    totalSeconds < MIN_JWT_EXPIRY_SECONDS ||
+    totalSeconds > Number.MAX_SAFE_INTEGER
+  ) {
+    return failOrFallback(
+      `duration "${trimmed}" resolves to ${totalSeconds}s, which is outside the valid range (>= ${MIN_JWT_EXPIRY_SECONDS}s).`
+    );
+  }
+
+  if (isProduction && totalSeconds > maxProductionSeconds) {
+    throw new Error(
+      `Invalid production JWT_EXPIRES_IN configuration: "${trimmed}" (${Math.round(totalSeconds)}s) ` +
+        `exceeds the maximum allowed production expiry of ${maxProductionSeconds}s (7d).`
+    );
+  }
+
+  return trimmed;
 }
 
 /**
@@ -294,7 +458,10 @@ export const env = {
   distPath: path.resolve(process.cwd(), 'dist'),
 
   // Authentication & JWT hardening
-  jwtExpiresIn: parseJwtExpiresIn(process.env.JWT_EXPIRES_IN, '24h'),
+  jwtExpiresIn: parseJwtExpiresIn(process.env.JWT_EXPIRES_IN, {
+    fallback: DEFAULT_JWT_EXPIRES_IN,
+    isProduction: process.env.NODE_ENV === 'production',
+  }),
   jwtIssuer: isUnsetEnvPlaceholder(process.env.JWT_ISSUER, 'JWT_ISSUER')
     ? 'personal-finance-tracker'
     : String(process.env.JWT_ISSUER).trim(),
@@ -347,7 +514,8 @@ export function isStrongDemoUserPassword(password: string): boolean {
 
 /**
  * Validates critical security environment variables in production.
- * Fails fast if AUTH_SECRET / JWT_SECRET is missing or weak when NODE_ENV === 'production'.
+ * Fails fast if AUTH_SECRET / JWT_SECRET is missing or weak, or if JWT_EXPIRES_IN
+ * is explicitly configured with an invalid or over-limit duration when NODE_ENV === 'production'.
  */
 export function validateProductionSecurityEnv(envMap: NodeJS.ProcessEnv = process.env): void {
   // Always reject malformed CORS_ALLOWED_ORIGINS configuration at startup
@@ -370,4 +538,11 @@ export function validateProductionSecurityEnv(envMap: NodeJS.ProcessEnv = proces
       'AUTH_SECRET must be a strong, non-placeholder secret of at least 32 characters in production.'
     );
   }
+
+  // Fail fast if production JWT_EXPIRES_IN is explicitly configured with an invalid format
+  // or exceeds MAX_PRODUCTION_JWT_EXPIRY_SECONDS (7d). Missing/placeholder values fall back to '24h'.
+  parseJwtExpiresIn(envMap.JWT_EXPIRES_IN, {
+    fallback: DEFAULT_JWT_EXPIRES_IN,
+    isProduction: true,
+  });
 }
