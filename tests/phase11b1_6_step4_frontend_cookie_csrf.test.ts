@@ -55,6 +55,10 @@ import {
   initializeAuthSession,
   executeLogoutSession,
 } from '../frontend/src/context/AuthContext.tsx';
+import {
+  handleSignOutAction,
+  LOGOUT_FAILURE_TOAST_MESSAGE,
+} from '../frontend/src/components/layout/Header.tsx';
 
 interface RecordedFetchCall {
   url: string;
@@ -1007,5 +1011,104 @@ describe('Phase 11B.1.6 — Step 4: Frontend Cookie Authentication & CSRF Cutove
     assert.equal(okResult.error, undefined);
     assert.equal(cleared, true);
     assert.equal(getInMemoryCsrfToken(), null);
+  });
+
+  it('16. Step 4.1.1: Header sign-out action handles logout success, shows error toast on backend failure, and blocks duplicate clicks while in flight', async () => {
+    // 16a. Success flow: closes menu, emits zero error toasts, clears loading state
+    const successRef = { current: false };
+    const successErrors: string[] = [];
+    const loadingTransitions: boolean[] = [];
+    let menuClosedCount = 0;
+
+    const okResult = await handleSignOutAction({
+      inFlightRef: successRef,
+      setIsLoggingOut: (v) => loadingTransitions.push(v),
+      closeMenu: () => {
+        menuClosedCount += 1;
+      },
+      logout: async () => ({ success: true, localCleared: true }),
+      onErrorToast: (msg) => successErrors.push(msg),
+    });
+
+    assert.equal(okResult?.success, true);
+    assert.equal(successErrors.length, 0, 'Successful logout must not emit an error toast');
+    assert.equal(menuClosedCount, 1);
+    assert.deepEqual(loadingTransitions, [true, false]);
+    assert.equal(successRef.current, false);
+
+    // 16b. Backend failure flow wired through executeLogoutSession: clears local state + CSRF and emits error toast
+    const liveFetch = globalThis.fetch;
+    try {
+      setInMemoryCsrfToken('sess.header_fail_token', 'authenticated');
+      let backendCalls = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === '/api/auth/logout' && (init?.method || 'GET').toUpperCase() === 'POST') {
+          backendCalls += 1;
+          return new Response(
+            JSON.stringify({ success: false, error: 'Failed to revoke session token.' }),
+            { status: 500, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return liveFetch(input, init);
+      }) as typeof fetch;
+
+      const failRef = { current: false };
+      const failErrors: string[] = [];
+      let localUserCleared = false;
+      let failMenuClosed = false;
+
+      const failResult = await handleSignOutAction({
+        inFlightRef: failRef,
+        closeMenu: () => {
+          failMenuClosed = true;
+        },
+        logout: () =>
+          executeLogoutSession('single', () => {
+            localUserCleared = true;
+          }),
+        onErrorToast: (msg) => failErrors.push(msg),
+      });
+
+      assert.equal(failResult?.success, false);
+      assert.equal(failResult?.localCleared, true);
+      assert.equal(localUserCleared, true, 'Local user state must be cleared on logout failure');
+      assert.equal(getInMemoryCsrfToken(), null, 'In-memory CSRF must be cleared on logout failure');
+      assert.equal(failMenuClosed, true);
+      assert.equal(backendCalls, 1, 'Logout must not retry on backend failure');
+      assert.deepEqual(failErrors, [LOGOUT_FAILURE_TOAST_MESSAGE]);
+      assert.equal(failRef.current, false);
+    } finally {
+      globalThis.fetch = liveFetch;
+    }
+
+    // 16c. Duplicate-click prevention: concurrent clicks invoke logout() only once
+    const dupRef = { current: false };
+    let logoutInvocations = 0;
+    let resolvePendingLogout!: (val: { success: boolean; localCleared: true }) => void;
+
+    const pendingLogout = () => {
+      logoutInvocations += 1;
+      return new Promise<{ success: boolean; localCleared: true }>((resolve) => {
+        resolvePendingLogout = resolve;
+      });
+    };
+
+    const firstClick = handleSignOutAction({
+      inFlightRef: dupRef,
+      logout: pendingLogout,
+    });
+    const secondClick = handleSignOutAction({
+      inFlightRef: dupRef,
+      logout: pendingLogout,
+    });
+
+    assert.equal(await secondClick, null, 'Duplicate click while logout is in flight must be ignored');
+    assert.equal(logoutInvocations, 1, 'logout() must only be called once for overlapping clicks');
+    assert.equal(dupRef.current, true);
+
+    resolvePendingLogout({ success: true, localCleared: true });
+    const firstResult = await firstClick;
+    assert.equal(firstResult?.success, true);
+    assert.equal(dupRef.current, false);
   });
 });

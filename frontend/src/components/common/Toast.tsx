@@ -92,6 +92,10 @@ const ToastItem: React.FC<{ toast: Toast; onClose: () => void }> = ({ toast, onC
   );
 };
 
+export function useOptionalToast(): ToastContextType | undefined {
+  return useContext(ToastContext);
+}
+
 export function useToast() {
   const context = useContext(ToastContext);
   if (!context) {

@@ -1,6 +1,7 @@
 import React from 'react';
-import { useAuth } from '../../context/AuthContext.tsx';
+import { useAuth, type LogoutResult } from '../../context/AuthContext.tsx';
 import { Button } from '../common/Button.tsx';
+import { useOptionalToast } from '../common/Toast.tsx';
 import { NotificationBell } from '../../features/notifications/components/NotificationBell.tsx';
 import { ThemeSwitcher } from '../common/ThemeSwitcher.tsx';
 import {
@@ -8,6 +9,36 @@ import {
   LogOut,
   Plus,
 } from 'lucide-react';
+
+export const LOGOUT_FAILURE_TOAST_MESSAGE =
+  'Could not invalidate your server session, but local authentication state was cleared.';
+
+export async function handleSignOutAction(params: {
+  inFlightRef: { current: boolean };
+  setIsLoggingOut?: (loading: boolean) => void;
+  closeMenu?: () => void;
+  logout: () => Promise<LogoutResult>;
+  onErrorToast?: (message: string) => void;
+}): Promise<LogoutResult | null> {
+  if (params.inFlightRef.current) {
+    return null;
+  }
+
+  params.inFlightRef.current = true;
+  params.setIsLoggingOut?.(true);
+
+  try {
+    const result = await params.logout();
+    if (!result.success) {
+      params.onErrorToast?.(LOGOUT_FAILURE_TOAST_MESSAGE);
+    }
+    params.closeMenu?.();
+    return result;
+  } finally {
+    params.inFlightRef.current = false;
+    params.setIsLoggingOut?.(false);
+  }
+}
 
 interface HeaderProps {
   onToggleSidebar: () => void;
@@ -21,7 +52,20 @@ export const Header: React.FC<HeaderProps> = ({
   currentViewTitle,
 }) => {
   const { user, logout } = useAuth();
+  const toast = useOptionalToast();
   const [isUserMenuOpen, setIsUserMenuOpen] = React.useState(false);
+  const [isLoggingOut, setIsLoggingOut] = React.useState(false);
+  const logoutInFlightRef = React.useRef(false);
+
+  const onSignOutClick = async () => {
+    await handleSignOutAction({
+      inFlightRef: logoutInFlightRef,
+      setIsLoggingOut,
+      closeMenu: () => setIsUserMenuOpen(false),
+      logout,
+      onErrorToast: toast?.error,
+    });
+  };
 
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between h-16 px-4 sm:px-6 bg-white/90 dark:bg-[#07080D]/90 backdrop-blur-xl border-b border-slate-200 dark:border-white/[0.07] text-slate-900 dark:text-white">
@@ -103,14 +147,12 @@ export const Header: React.FC<HeaderProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsUserMenuOpen(false);
-                    logout();
-                  }}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10 rounded-xl transition-colors text-left cursor-pointer min-h-[36px]"
+                  disabled={isLoggingOut}
+                  onClick={onSignOutClick}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors text-left cursor-pointer min-h-[36px]"
                 >
                   <LogOut className="w-4 h-4" />
-                  <span>Sign Out</span>
+                  <span>{isLoggingOut ? 'Signing Out...' : 'Sign Out'}</span>
                 </button>
               </div>
             </>
