@@ -213,6 +213,144 @@ export function parseJwtExpiresIn(
 }
 
 /**
+ * Validates an explicit `options.expiresIn` override passed directly to `generateToken()`.
+ *
+ * - Never allows explicit options to bypass production validation or the documented
+ *   `MAX_PRODUCTION_JWT_EXPIRY_SECONDS` (7d / 604800s) cap.
+ * - Rejects empty/placeholder values, zero, sub-second durations, unitless decimals,
+ *   unsafe integers, and malformed strings in all environments.
+ * - Rejects negative durations in production, while preserving negative explicit durations
+ *   (e.g. `'-10s'`) strictly in non-production environments for expired-token testing.
+ */
+export function parseExplicitJwtExpiresIn(
+  raw: string | number,
+  options?: { isProduction?: boolean; maxProductionSeconds?: number }
+): string | number {
+  const isProduction = options?.isProduction ?? false;
+  const maxProductionSeconds = options?.maxProductionSeconds ?? MAX_PRODUCTION_JWT_EXPIRY_SECONDS;
+  const label = isProduction
+    ? 'Invalid production JWT expiresIn option'
+    : 'Invalid JWT expiresIn option';
+
+  if (typeof raw === 'number') {
+    if (!Number.isSafeInteger(raw) || raw === 0) {
+      throw new Error(
+        `${label}: expected a non-zero safe integer number of seconds, received "${String(raw)}".`
+      );
+    }
+    if (raw < 0) {
+      if (isProduction) {
+        throw new Error(`${label}: negative duration "${raw}" is not allowed in production.`);
+      }
+      return raw;
+    }
+    if (isProduction && raw > maxProductionSeconds) {
+      throw new Error(
+        `${label}: ${raw}s exceeds the maximum allowed production expiry of ${maxProductionSeconds}s (7d).`
+      );
+    }
+    return raw;
+  }
+
+  if (typeof raw !== 'string') {
+    throw new Error(`${label}: expected a safe integer (seconds) or a valid duration string.`);
+  }
+
+  const trimmed = raw.trim();
+  if (!trimmed || isUnsetEnvPlaceholder(trimmed, 'JWT_EXPIRES_IN')) {
+    throw new Error(`${label}: explicit expiresIn cannot be empty or a placeholder value.`);
+  }
+
+  // Negative explicit durations are strictly rejected in production; allowed in dev/test for expired-token tests
+  if (trimmed.startsWith('-')) {
+    if (isProduction) {
+      throw new Error(`${label}: negative duration "${trimmed}" is not allowed in production.`);
+    }
+    const positivePart = trimmed.slice(1);
+    if (/^\d+$/.test(positivePart)) {
+      const asBigInt = BigInt(positivePart);
+      if (
+        asBigInt < BigInt(MIN_JWT_EXPIRY_SECONDS) ||
+        asBigInt > BigInt(Number.MAX_SAFE_INTEGER)
+      ) {
+        throw new Error(`${label}: "${trimmed}" is not a valid safe integer duration.`);
+      }
+      return -Number(asBigInt);
+    }
+    const negUnitMatch = JWT_TIMESPAN_WITH_UNIT_REGEX.exec(positivePart);
+    if (!negUnitMatch) {
+      throw new Error(`${label}: "${trimmed}" is not a valid duration.`);
+    }
+    const negAmount = Number(negUnitMatch[1]);
+    const negUnitSeconds = JWT_UNIT_SECONDS[negUnitMatch[2].toLowerCase()];
+    const negTotalSeconds = negAmount * (negUnitSeconds || 0);
+    if (
+      !negUnitSeconds ||
+      !Number.isFinite(negAmount) ||
+      negAmount <= 0 ||
+      !Number.isFinite(negTotalSeconds) ||
+      negTotalSeconds < MIN_JWT_EXPIRY_SECONDS ||
+      negTotalSeconds > Number.MAX_SAFE_INTEGER
+    ) {
+      throw new Error(`${label}: "${trimmed}" is outside the valid duration range.`);
+    }
+    return trimmed;
+  }
+
+  // Pure positive integer string -> convert to numeric seconds (never milliseconds)
+  if (/^\d+$/.test(trimmed)) {
+    const asBigInt = BigInt(trimmed);
+    if (
+      asBigInt < BigInt(MIN_JWT_EXPIRY_SECONDS) ||
+      asBigInt > BigInt(Number.MAX_SAFE_INTEGER)
+    ) {
+      throw new Error(
+        `${label}: numeric seconds value "${trimmed}" must be a positive safe integer (>= ${MIN_JWT_EXPIRY_SECONDS}).`
+      );
+    }
+    const seconds = Number(asBigInt);
+    if (isProduction && seconds > maxProductionSeconds) {
+      throw new Error(
+        `${label}: "${trimmed}" (${seconds}s) exceeds the maximum allowed production expiry of ${maxProductionSeconds}s (7d).`
+      );
+    }
+    return seconds;
+  }
+
+  const unitMatch = JWT_TIMESPAN_WITH_UNIT_REGEX.exec(trimmed);
+  if (!unitMatch) {
+    throw new Error(
+      `${label}: value "${trimmed}" must be a positive safe integer (seconds) or a positive duration with a valid time unit (e.g. "15m", "24h", "7d").`
+    );
+  }
+
+  const amount = Number(unitMatch[1]);
+  const unitSeconds = JWT_UNIT_SECONDS[unitMatch[2].toLowerCase()];
+  if (!unitSeconds || !Number.isFinite(amount) || amount <= 0) {
+    throw new Error(`${label}: duration "${trimmed}" must be a positive finite timespan.`);
+  }
+
+  const totalSeconds = amount * unitSeconds;
+  if (
+    !Number.isFinite(totalSeconds) ||
+    totalSeconds < MIN_JWT_EXPIRY_SECONDS ||
+    totalSeconds > Number.MAX_SAFE_INTEGER
+  ) {
+    throw new Error(
+      `${label}: duration "${trimmed}" resolves to ${totalSeconds}s, which is outside the valid range (>= ${MIN_JWT_EXPIRY_SECONDS}s).`
+    );
+  }
+
+  if (isProduction && totalSeconds > maxProductionSeconds) {
+    throw new Error(
+      `${label}: "${trimmed}" (${Math.round(totalSeconds)}s) exceeds the maximum allowed production expiry of ${maxProductionSeconds}s (7d).`
+    );
+  }
+
+  return trimmed;
+}
+
+/**
  * Strictly parses an HTTP(S) origin using the URL API.
  * Validates protocol (`http:` or `https:`), hostname, and effective port together.
  * Rejects malformed strings, `null`, wildcards (`*`), userinfo (`user:pass@`),

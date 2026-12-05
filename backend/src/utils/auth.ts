@@ -5,6 +5,7 @@ import {
   DEFAULT_JWT_EXPIRES_IN,
   env,
   isUnsetEnvPlaceholder,
+  parseExplicitJwtExpiresIn,
   parseJwtExpiresIn,
   validateProductionSecurityEnv,
 } from '../config/env.ts';
@@ -80,12 +81,15 @@ export function generateToken(
     ver,
   };
 
+  const isProduction = process.env.NODE_ENV === 'production';
   const resolvedExpiresIn: SignOptions['expiresIn'] =
     options?.expiresIn !== undefined
-      ? options.expiresIn
+      ? (parseExplicitJwtExpiresIn(options.expiresIn as string | number, {
+          isProduction,
+        }) as SignOptions['expiresIn'])
       : (parseJwtExpiresIn(process.env.JWT_EXPIRES_IN, {
           fallback: DEFAULT_JWT_EXPIRES_IN,
-          isProduction: process.env.NODE_ENV === 'production',
+          isProduction,
         }) as SignOptions['expiresIn']);
 
   return jwt.sign(tokenClaims, getJwtSecret(), {

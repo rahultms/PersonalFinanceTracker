@@ -7,6 +7,7 @@ import {
   MAX_PRODUCTION_JWT_EXPIRY_SECONDS,
   MIN_JWT_EXPIRY_SECONDS,
   env,
+  parseExplicitJwtExpiresIn,
   parseJwtExpiresIn,
   validateProductionSecurityEnv,
 } from '../backend/src/config/env.ts';
@@ -358,5 +359,125 @@ describe('JWT Configuration Hardening — Regression Suite', () => {
         }),
       /strictly required/i
     );
+  });
+
+  it('8. Enforces production 7-day cap and strict validation on explicit generateToken options.expiresIn', () => {
+    const strongSecret = crypto.randomBytes(32).toString('hex');
+    process.env.NODE_ENV = 'production';
+    process.env.AUTH_SECRET = strongSecret;
+    process.env.JWT_EXPIRES_IN = '24h';
+
+    const payload = { userId: 'u-override', email: 'override@example.com', tokenVersion: 1 };
+
+    // Explicit 30d and 8d (and other >7d values) MUST be rejected in production
+    for (const overLimit of ['30d', '8d', '169h', '2w', '1y', 604801, '604801']) {
+      assert.throws(
+        () => generateToken(payload, { expiresIn: overLimit as any }),
+        /exceeds the maximum allowed production expiry/i,
+        `Explicit options.expiresIn=${JSON.stringify(overLimit)} must be rejected in production`
+      );
+    }
+
+    // Explicit 7d (and exact boundary / valid <=7d values) MUST be accepted in production
+    for (const { value, expectedSeconds } of [
+      { value: '7d', expectedSeconds: 604800 },
+      { value: 604800, expectedSeconds: 604800 },
+      { value: '604800', expectedSeconds: 604800 },
+      { value: '168h', expectedSeconds: 604800 },
+      { value: '1w', expectedSeconds: 604800 },
+      { value: '3600', expectedSeconds: 3600 },
+      { value: 1800, expectedSeconds: 1800 },
+      { value: '15m', expectedSeconds: 900 },
+    ]) {
+      const token = generateToken(payload, { expiresIn: value as any });
+      const decoded = jwt.decode(token) as jwt.JwtPayload;
+      assert.equal(
+        decoded.exp! - decoded.iat!,
+        expectedSeconds,
+        `Explicit options.expiresIn=${JSON.stringify(value)} should yield ${expectedSeconds}s`
+      );
+    }
+
+    // Explicit invalid, zero, negative, sub-second, unitless decimal, empty/placeholder, and unsafe integers MUST be rejected in production
+    const invalidProductionOverrides: unknown[] = [
+      0,
+      '0',
+      '00',
+      '0s',
+      '0h',
+      -10,
+      '-10',
+      '-10s',
+      '-1h',
+      '500ms',
+      '999ms',
+      12.5,
+      '12.5',
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+      '9007199254740992',
+      '99999999999999999999',
+      'invalid',
+      '24x',
+      '1d 2h',
+      '',
+      '   ',
+      'JWT_EXPIRES_IN',
+      'undefined',
+      'null',
+      null,
+    ];
+
+    for (const badOverride of invalidProductionOverrides) {
+      assert.throws(
+        () => generateToken(payload, { expiresIn: badOverride as any }),
+        /Invalid production JWT expiresIn option/i,
+        `Explicit options.expiresIn=${JSON.stringify(badOverride)} must be rejected in production`
+      );
+    }
+
+    // Environment-based expiry (when options.expiresIn is omitted) remains unchanged
+    process.env.JWT_EXPIRES_IN = '2h';
+    const envToken = generateToken(payload);
+    const decodedEnv = jwt.decode(envToken) as jwt.JwtPayload;
+    assert.equal(decodedEnv.exp! - decodedEnv.iat!, 7200);
+  });
+
+  it('9. Preserves compatible development custom expiry overrides while rejecting explicit invalid/zero values', () => {
+    process.env.NODE_ENV = 'development';
+    process.env.AUTH_SECRET = crypto.randomBytes(32).toString('hex');
+    process.env.JWT_EXPIRES_IN = '24h';
+
+    const payload = { userId: 'u-dev-override', email: 'dev@example.com', tokenVersion: 1 };
+
+    // Development custom durations (including >7d and numeric seconds) remain compatible
+    const dev30d = generateToken(payload, { expiresIn: '30d' });
+    const decoded30d = jwt.decode(dev30d) as jwt.JwtPayload;
+    assert.equal(decoded30d.exp! - decoded30d.iat!, 30 * 86400);
+
+    const devNumericStr = generateToken(payload, { expiresIn: '3600' as any });
+    const decodedNumStr = jwt.decode(devNumericStr) as jwt.JwtPayload;
+    assert.equal(decodedNumStr.exp! - decodedNumStr.iat!, 3600);
+
+    // Expired-token testing with negative duration remains compatible in non-production
+    const expiredDevToken = generateToken(payload, { expiresIn: '-10s' });
+    const decodedExpired = jwt.decode(expiredDevToken) as jwt.JwtPayload;
+    assert.equal(decodedExpired.exp! - decodedExpired.iat!, -10);
+    assert.equal(verifyToken(expiredDevToken), null);
+
+    // Explicit invalid and zero overrides are still rejected cleanly in non-production
+    for (const badDevOverride of [0, '0', '0s', '-0', '500ms', '12.5', 12.5, 'invalid', '', '9007199254740992']) {
+      assert.throws(
+        () => generateToken(payload, { expiresIn: badDevOverride as any }),
+        /Invalid JWT expiresIn option/i,
+        `Explicit invalid/zero options.expiresIn=${JSON.stringify(badDevOverride)} must be rejected`
+      );
+      assert.throws(
+        () => parseExplicitJwtExpiresIn(badDevOverride as any, { isProduction: false }),
+        /Invalid JWT expiresIn option/i
+      );
+    }
   });
 });
