@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { User } from '../types/index.ts';
 import {
   api,
+  ApiRequestError,
   clearInMemoryCsrfToken,
   clearLegacyStoredJwt,
 } from '../services/api.ts';
@@ -11,6 +12,12 @@ export interface AuthBootstrapResult {
   authInitError: string | null;
 }
 
+export interface LogoutResult {
+  success: boolean;
+  localCleared: true;
+  error?: Error;
+}
+
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
@@ -18,8 +25,8 @@ interface AuthContextType {
   authInitError: string | null;
   login: (email: string, password: string) => Promise<void>;
   register: (data: { name: string; email: string; password: string; currency?: string }) => Promise<void>;
-  logout: () => Promise<void>;
-  logoutAll: () => Promise<void>;
+  logout: () => Promise<LogoutResult>;
+  logoutAll: () => Promise<LogoutResult>;
   changePassword: (data: { currentPassword: string; newPassword: string }) => Promise<void>;
   updateProfile: (data: { name?: string; currency?: string; timezone?: string }) => Promise<void>;
   loadDemoUser: () => Promise<void>;
@@ -35,6 +42,8 @@ let authBootstrapInFlight: Promise<AuthBootstrapResult> | null = null;
  * 1. One-time cleanup of only the legacy JWT localStorage key.
  * 2. GET /api/auth/csrf (credentials: include) to retain CSRF token in memory.
  * 3. GET /api/auth/me (credentials: include) to restore any active session.
+ *    - 401 means unauthenticated (user: null, authInitError: null).
+ *    - 5xx, network errors, or unexpected non-401 errors keep user: null and surface authInitError.
  * Deduplicates concurrent calls (e.g. React StrictMode double-effect mounts).
  */
 export async function initializeAuthSession(options?: {
@@ -66,11 +75,21 @@ export async function initializeAuthSession(options?: {
         user: userData,
         authInitError: null,
       };
-    } catch {
-      // Unauthenticated (401) or session invalid/expired — cleanly remain unauthenticated
+    } catch (err: any) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        // Explicit 401 indicates no valid authenticated session
+        return {
+          user: null,
+          authInitError: null,
+        };
+      }
+
+      // Network failure, 5xx, or other unexpected non-401 error:
+      // keep user null and report an explicit initialization failure
       return {
         user: null,
-        authInitError: null,
+        authInitError:
+          err?.message || 'Unable to verify session status. Please check your connection and try again.',
       };
     }
   })();
@@ -82,6 +101,38 @@ export async function initializeAuthSession(options?: {
     if (authBootstrapInFlight === promise) {
       authBootstrapInFlight = null;
     }
+  }
+}
+
+/**
+ * Executes backend logout (single session or all sessions) without automatic retries.
+ * Always clears local in-memory CSRF state and invokes onClearLocalState in finally,
+ * while preserving backend failure status and original error in the returned LogoutResult.
+ */
+export async function executeLogoutSession(
+  mode: 'single' | 'all',
+  onClearLocalState?: () => void
+): Promise<LogoutResult> {
+  try {
+    if (mode === 'all') {
+      await api.auth.logoutAll();
+    } else {
+      await api.auth.logout();
+    }
+    return {
+      success: true,
+      localCleared: true,
+    };
+  } catch (err: unknown) {
+    const error = err instanceof Error ? err : new Error(String(err || 'Logout request failed'));
+    return {
+      success: false,
+      localCleared: true,
+      error,
+    };
+  } finally {
+    clearInMemoryCsrfToken();
+    onClearLocalState?.();
   }
 }
 
@@ -147,22 +198,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const logout = async () => {
-    try {
-      await api.auth.logout().catch(() => {});
-    } finally {
-      clearInMemoryCsrfToken();
-      setUser(null);
-    }
+  const logout = async (): Promise<LogoutResult> => {
+    return executeLogoutSession('single', () => setUser(null));
   };
 
-  const logoutAll = async () => {
-    try {
-      await api.auth.logoutAll().catch(() => {});
-    } finally {
-      clearInMemoryCsrfToken();
-      setUser(null);
-    }
+  const logoutAll = async (): Promise<LogoutResult> => {
+    return executeLogoutSession('all', () => setUser(null));
   };
 
   const changePassword = async (data: { currentPassword: string; newPassword: string }) => {

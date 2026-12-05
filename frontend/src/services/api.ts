@@ -223,6 +223,18 @@ export async function bootstrapCsrfToken(options?: { force?: boolean }): Promise
   }
 }
 
+function createCsrfScopeMismatchError(
+  requiredScope: CsrfScope,
+  actualScope: CsrfScope
+): ApiRequestError {
+  const message =
+    requiredScope === 'authenticated'
+      ? `Security token initialization failed: expected authenticated CSRF scope, received ${actualScope}. Please sign in again.`
+      : `Security token initialization failed: expected anonymous CSRF scope, received ${actualScope}. Please sign out or refresh before continuing.`;
+
+  return new ApiRequestError(message, 403, undefined, 'CSRF_SCOPE_MISMATCH');
+}
+
 async function ensureCsrfToken(requiredScope: CsrfScope): Promise<string> {
   if (inMemoryCsrfToken && inMemoryCsrfScope === requiredScope) {
     return inMemoryCsrfToken;
@@ -231,6 +243,11 @@ async function ensureCsrfToken(requiredScope: CsrfScope): Promise<string> {
   const bootstrapped = await bootstrapCsrfToken({
     force: inMemoryCsrfToken !== null,
   });
+
+  if (bootstrapped.scope !== requiredScope) {
+    throw createCsrfScopeMismatchError(requiredScope, bootstrapped.scope);
+  }
+
   return bootstrapped.csrfToken;
 }
 
@@ -285,13 +302,8 @@ async function request<T>(
       ) {
         hasRetriedCsrf = true;
         const refreshed = await bootstrapCsrfToken({ force: true });
-        if (csrfScope === 'authenticated' && refreshed.scope !== 'authenticated') {
-          throw new ApiRequestError(
-            data.error || 'Invalid or missing CSRF token.',
-            response.status,
-            undefined,
-            data.code
-          );
+        if (refreshed.scope !== csrfScope) {
+          throw createCsrfScopeMismatchError(csrfScope, refreshed.scope);
         }
         csrfToken = refreshed.csrfToken;
         continue;
@@ -349,6 +361,9 @@ async function publicAuthRequest<T>(
       if (!hasRetriedCsrf && response.status === 403 && payload.code === 'CSRF_INVALID') {
         hasRetriedCsrf = true;
         const refreshed = await bootstrapCsrfToken({ force: true });
+        if (refreshed.scope !== 'anonymous') {
+          throw createCsrfScopeMismatchError('anonymous', refreshed.scope);
+        }
         csrfToken = refreshed.csrfToken;
         continue;
       }

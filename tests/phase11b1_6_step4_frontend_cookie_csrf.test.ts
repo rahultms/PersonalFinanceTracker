@@ -51,7 +51,10 @@ import {
   getInMemoryCsrfToken,
   setInMemoryCsrfToken,
 } from '../frontend/src/services/api.ts';
-import { initializeAuthSession } from '../frontend/src/context/AuthContext.tsx';
+import {
+  initializeAuthSession,
+  executeLogoutSession,
+} from '../frontend/src/context/AuthContext.tsx';
 
 interface RecordedFetchCall {
   url: string;
@@ -684,5 +687,325 @@ describe('Phase 11B.1.6 — Step 4: Frontend Cookie Authentication & CSRF Cutove
         `${rel} must not write tokens to sessionStorage`
       );
     }
+  });
+
+  it('11. Step 4.1: Authenticated mutation rejects anonymous CSRF scope before sending the mutation', async () => {
+    // Unauthenticated browser (no session cookie): GET /api/auth/csrf returns scope='anonymous'
+    cookieJar.clear();
+    clearInMemoryCsrfToken();
+    recordedCalls = [];
+
+    await assert.rejects(
+      () => api.accounts.create({ name: 'Blocked Unauth Account', type: 'BANK', openingBalance: '500' }),
+      (err: any) =>
+        err instanceof ApiRequestError &&
+        err.status === 403 &&
+        err.code === 'CSRF_SCOPE_MISMATCH' &&
+        /authenticated/i.test(err.message)
+    );
+
+    // Must have bootstrapped CSRF once and NEVER sent POST /api/accounts
+    assert.equal(recordedCalls.filter((c) => c.url === '/api/auth/csrf').length, 1);
+    assert.equal(
+      recordedCalls.filter((c) => c.url === '/api/accounts').length,
+      0,
+      'Authenticated mutation must not be sent when CSRF scope is anonymous'
+    );
+  });
+
+  it('12. Step 4.1: Public auth mutations (request and publicAuthRequest) reject authenticated CSRF scope before sending', async () => {
+    const email = uniqueEmail('step4_1_pub_scope');
+    await api.auth.register({
+      name: 'Active Session User',
+      email,
+      password: 'StrongPassword123!',
+    });
+
+    // Active session cookie exists, so GET /api/auth/csrf returns scope='authenticated'
+    recordedCalls = [];
+
+    // 12a. request()-based public auth mutation (login) must refuse authenticated CSRF scope
+    await assert.rejects(
+      () => api.auth.login({ email, password: 'StrongPassword123!' }),
+      (err: any) =>
+        err instanceof ApiRequestError &&
+        err.status === 403 &&
+        err.code === 'CSRF_SCOPE_MISMATCH' &&
+        /anonymous/i.test(err.message)
+    );
+    assert.equal(
+      recordedCalls.filter((c) => c.url === '/api/auth/login').length,
+      0,
+      'POST /api/auth/login must not be sent when CSRF scope is authenticated'
+    );
+
+    // 12b. publicAuthRequest()-based public mutation (password-reset request) must also refuse authenticated scope
+    recordedCalls = [];
+    await assert.rejects(
+      () => api.auth.requestPasswordReset(email),
+      (err: any) =>
+        err instanceof ApiRequestError &&
+        err.status === 403 &&
+        err.code === 'CSRF_SCOPE_MISMATCH' &&
+        /anonymous/i.test(err.message)
+    );
+    assert.equal(
+      recordedCalls.filter((c) => c.url === '/api/auth/password-reset/request').length,
+      0,
+      'POST /api/auth/password-reset/request must not be sent when CSRF scope is authenticated'
+    );
+  });
+
+  it('13. Step 4.1: Bounded CSRF_INVALID retry rejects refreshed token with mismatched scope (both authenticated and publicAuthRequest)', async () => {
+    const liveFetch = globalThis.fetch;
+
+    try {
+      // 13a. Authenticated mutation gets 403 CSRF_INVALID -> refresh returns anonymous -> must abort without retrying
+      setInMemoryCsrfToken('sess.stale_token', 'authenticated');
+      let authMutationCalls = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/accounts' && (init?.method || 'GET').toUpperCase() === 'POST') {
+          authMutationCalls += 1;
+          return new Response(
+            JSON.stringify({ success: false, error: 'Invalid or missing CSRF token.', code: 'CSRF_INVALID' }),
+            { status: 403, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url === '/api/auth/csrf') {
+          return new Response(
+            JSON.stringify({ success: true, csrfToken: 'anon.wrong_scope_token', scope: 'anonymous' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return liveFetch(input, init);
+      }) as typeof fetch;
+
+      await assert.rejects(
+        () => api.accounts.create({ name: 'Should Not Retry', type: 'BANK', openingBalance: '100' }),
+        (err: any) => err instanceof ApiRequestError && err.status === 403 && err.code === 'CSRF_SCOPE_MISMATCH'
+      );
+      assert.equal(authMutationCalls, 1, 'Authenticated mutation must not retry when refreshed CSRF has anonymous scope');
+
+      // 13b. Public auth request() (login) gets 403 CSRF_INVALID -> refresh returns authenticated -> must abort without retrying
+      setInMemoryCsrfToken('anon.stale_token', 'anonymous');
+      let loginCalls = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/auth/login' && (init?.method || 'GET').toUpperCase() === 'POST') {
+          loginCalls += 1;
+          return new Response(
+            JSON.stringify({ success: false, error: 'Invalid or missing CSRF token.', code: 'CSRF_INVALID' }),
+            { status: 403, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url === '/api/auth/csrf') {
+          return new Response(
+            JSON.stringify({ success: true, csrfToken: 'sess.wrong_scope_token', scope: 'authenticated' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return liveFetch(input, init);
+      }) as typeof fetch;
+
+      await assert.rejects(
+        () => api.auth.login({ email: 'user@example.com', password: 'StrongPassword123!' }),
+        (err: any) => err instanceof ApiRequestError && err.status === 403 && err.code === 'CSRF_SCOPE_MISMATCH'
+      );
+      assert.equal(loginCalls, 1, 'Public login mutation must not retry when refreshed CSRF has authenticated scope');
+
+      // 13c. publicAuthRequest() (password-reset) gets 403 CSRF_INVALID -> refresh returns authenticated -> must abort without retrying
+      setInMemoryCsrfToken('anon.stale_token_2', 'anonymous');
+      let resetCalls = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/auth/password-reset/request' && (init?.method || 'GET').toUpperCase() === 'POST') {
+          resetCalls += 1;
+          return new Response(
+            JSON.stringify({ success: false, error: 'Invalid or missing CSRF token.', code: 'CSRF_INVALID' }),
+            { status: 403, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url === '/api/auth/csrf') {
+          return new Response(
+            JSON.stringify({ success: true, csrfToken: 'sess.wrong_scope_token_2', scope: 'authenticated' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return liveFetch(input, init);
+      }) as typeof fetch;
+
+      await assert.rejects(
+        () => api.auth.requestPasswordReset('user@example.com'),
+        (err: any) => err instanceof ApiRequestError && err.status === 403 && err.code === 'CSRF_SCOPE_MISMATCH'
+      );
+      assert.equal(resetCalls, 1, 'publicAuthRequest must not retry when refreshed CSRF has authenticated scope');
+    } finally {
+      globalThis.fetch = liveFetch;
+    }
+  });
+
+  it('14. Step 4.1: /api/auth/me 401 yields normal unauthenticated state, while 500 and network failure yield explicit authInitError without retry loops', async () => {
+    const liveFetch = globalThis.fetch;
+
+    try {
+      // 14a. Explicit 401 -> user: null, authInitError: null
+      let meCalls401 = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/auth/csrf') {
+          return new Response(
+            JSON.stringify({ success: true, csrfToken: 'anon.valid_token', scope: 'anonymous' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url === '/api/auth/me') {
+          meCalls401 += 1;
+          return new Response(
+            JSON.stringify({ success: false, error: 'Authentication required' }),
+            { status: 401, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return liveFetch(input);
+      }) as typeof fetch;
+
+      const res401 = await initializeAuthSession({ force: true });
+      assert.equal(res401.user, null);
+      assert.equal(res401.authInitError, null);
+      assert.equal(meCalls401, 1);
+
+      // 14b. 500 Internal Server Error -> user: null, explicit authInitError (not silently unauthenticated)
+      let meCalls500 = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/auth/csrf') {
+          return new Response(
+            JSON.stringify({ success: true, csrfToken: 'sess.valid_token', scope: 'authenticated' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url === '/api/auth/me') {
+          meCalls500 += 1;
+          return new Response(
+            JSON.stringify({ success: false, error: 'Database temporarily unavailable' }),
+            { status: 500, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return liveFetch(input);
+      }) as typeof fetch;
+
+      const res500 = await initializeAuthSession({ force: true });
+      assert.equal(res500.user, null);
+      assert.ok(
+        res500.authInitError && res500.authInitError.includes('Database temporarily unavailable'),
+        '500 from /api/auth/me must produce an explicit authInitError'
+      );
+      assert.equal(meCalls500, 1, 'Must not retry /api/auth/me indefinitely on 500');
+
+      // 14c. Network failure -> user: null, explicit authInitError
+      let meCallsNetwork = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/auth/csrf') {
+          return new Response(
+            JSON.stringify({ success: true, csrfToken: 'sess.valid_token', scope: 'authenticated' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url === '/api/auth/me') {
+          meCallsNetwork += 1;
+          throw new TypeError('Failed to fetch');
+        }
+        return liveFetch(input);
+      }) as typeof fetch;
+
+      const resNetwork = await initializeAuthSession({ force: true });
+      assert.equal(resNetwork.user, null);
+      assert.ok(
+        resNetwork.authInitError && resNetwork.authInitError.includes('Failed to fetch'),
+        'Network failure on /api/auth/me must produce an explicit authInitError'
+      );
+      assert.equal(meCallsNetwork, 1, 'Must not retry /api/auth/me indefinitely on network failure');
+    } finally {
+      globalThis.fetch = liveFetch;
+    }
+  });
+
+  it('15. Step 4.1: Logout failure clears local state and in-memory CSRF without retrying or misreporting backend success', async () => {
+    const liveFetch = globalThis.fetch;
+
+    try {
+      // 15a. Single logout backend 500 failure
+      setInMemoryCsrfToken('sess.active_logout_token', 'authenticated');
+      let logoutCalls = 0;
+      let localUserCleared = false;
+
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/auth/logout' && (init?.method || 'GET').toUpperCase() === 'POST') {
+          logoutCalls += 1;
+          return new Response(
+            JSON.stringify({ success: false, error: 'Failed to revoke session token.' }),
+            { status: 500, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return liveFetch(input, init);
+      }) as typeof fetch;
+
+      const failedLogout = await executeLogoutSession('single', () => {
+        localUserCleared = true;
+      });
+      assert.equal(failedLogout.success, false, 'Backend 500 logout must not be reported as success');
+      assert.equal(failedLogout.localCleared, true, 'Local state must still be cleared');
+      assert.equal(localUserCleared, true, 'Local user cleanup callback must run');
+      assert.equal(getInMemoryCsrfToken(), null, 'In-memory CSRF token must be cleared on logout failure');
+      assert.ok(failedLogout.error instanceof ApiRequestError);
+      assert.equal((failedLogout.error as ApiRequestError).status, 500);
+      assert.equal(logoutCalls, 1, 'Logout must not automatically retry on failure');
+
+      // 15b. Logout-all network failure
+      setInMemoryCsrfToken('sess.active_logout_all_token', 'authenticated');
+      let logoutAllCalls = 0;
+      let localUserClearedAll = false;
+
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/auth/logout-all' && (init?.method || 'GET').toUpperCase() === 'POST') {
+          logoutAllCalls += 1;
+          throw new TypeError('Network disconnected');
+        }
+        return liveFetch(input, init);
+      }) as typeof fetch;
+
+      const failedLogoutAll = await executeLogoutSession('all', () => {
+        localUserClearedAll = true;
+      });
+      assert.equal(failedLogoutAll.success, false, 'Network logout-all failure must not be reported as success');
+      assert.equal(failedLogoutAll.localCleared, true);
+      assert.equal(localUserClearedAll, true);
+      assert.equal(getInMemoryCsrfToken(), null);
+      assert.ok(failedLogoutAll.error instanceof Error);
+      assert.equal(failedLogoutAll.error.message, 'Network disconnected');
+      assert.equal(logoutAllCalls, 1, 'Logout-all must not automatically retry on network failure');
+    } finally {
+      globalThis.fetch = liveFetch;
+    }
+
+    // 15c. Successful live logout returns { success: true, localCleared: true }
+    const email = uniqueEmail('step4_1_logout_ok');
+    await api.auth.register({
+      name: 'Logout OK User',
+      email,
+      password: 'StrongPassword123!',
+    });
+    let cleared = false;
+    const okResult = await executeLogoutSession('single', () => {
+      cleared = true;
+    });
+    assert.equal(okResult.success, true);
+    assert.equal(okResult.localCleared, true);
+    assert.equal(okResult.error, undefined);
+    assert.equal(cleared, true);
+    assert.equal(getInMemoryCsrfToken(), null);
   });
 });
