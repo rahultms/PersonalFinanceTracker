@@ -8,6 +8,16 @@ const PLACEHOLDER_SECRETS = new Set([
   'default',
 ]);
 
+export type AuthCookieSameSite = 'strict' | 'lax' | 'none';
+
+export interface CookieSecurityConfig {
+  secure: boolean;
+  sameSite: AuthCookieSameSite;
+  corsAllowCredentials: boolean;
+  allowBearerAuthFallback: boolean;
+  hasExplicitCsrfSecret: boolean;
+}
+
 export interface ParsedOrigin {
   /** Canonical serialized origin (e.g. "https://app.example.com" or "http://localhost:3000") */
   origin: string;
@@ -616,6 +626,9 @@ export const env = {
   // CORS & Demo Seed Guards
   corsAllowedOrigins: parseAllowedOrigins(process.env.CORS_ALLOWED_ORIGINS),
   enableDemoSeed: process.env.ENABLE_DEMO_SEED === 'true' || process.env.NODE_ENV !== 'production',
+
+  // HttpOnly Cookie & CSRF Security Policy (Phase 11B.1.6 Step 2)
+  cookieSecurity: parseCookieSecurityConfig(process.env),
 } as const;
 
 const DEFAULT_DEV_DEMO_PASSWORD = ['Demo', '@12345'].join('');
@@ -650,14 +663,98 @@ export function isStrongDemoUserPassword(password: string): boolean {
   return true;
 }
 
+function parseStrictBooleanEnv(
+  raw: string | undefined,
+  varName: string,
+  defaultValue: boolean
+): boolean {
+  if (isUnsetEnvPlaceholder(raw, varName)) {
+    return defaultValue;
+  }
+  const normalized = String(raw).trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  throw new Error(`Invalid ${varName} configuration. Expected "true" or "false".`);
+}
+
+function parseStrictSameSiteEnv(raw: string | undefined): AuthCookieSameSite {
+  if (isUnsetEnvPlaceholder(raw, 'AUTH_COOKIE_SAMESITE')) {
+    return 'lax';
+  }
+  const normalized = String(raw).trim().toLowerCase();
+  if (normalized === 'strict' || normalized === 'lax' || normalized === 'none') {
+    return normalized;
+  }
+  throw new Error(
+    `Invalid AUTH_COOKIE_SAMESITE configuration. Expected "strict", "lax", or "none".`
+  );
+}
+
+/**
+ * Validates and resolves HttpOnly cookie, SameSite, CSRF secret, Bearer fallback,
+ * and credentialed CORS configuration. Fails closed on invalid boolean or SameSite values,
+ * never echoes secret values, and enforces production Secure / SameSite=None invariants.
+ */
+export function parseCookieSecurityConfig(
+  envMap: NodeJS.ProcessEnv = process.env
+): CookieSecurityConfig {
+  const isProduction = envMap.NODE_ENV === 'production';
+
+  const secure = parseStrictBooleanEnv(
+    envMap.AUTH_COOKIE_SECURE,
+    'AUTH_COOKIE_SECURE',
+    isProduction
+  );
+  if (isProduction && !secure) {
+    throw new Error('AUTH_COOKIE_SECURE must be set to "true" in production.');
+  }
+
+  const sameSite = parseStrictSameSiteEnv(envMap.AUTH_COOKIE_SAMESITE);
+  if (sameSite === 'none' && !secure) {
+    throw new Error('AUTH_COOKIE_SAMESITE="none" strictly requires AUTH_COOKIE_SECURE=true.');
+  }
+
+  const corsAllowCredentials = parseStrictBooleanEnv(
+    envMap.CORS_ALLOW_CREDENTIALS,
+    'CORS_ALLOW_CREDENTIALS',
+    false
+  );
+
+  const allowBearerAuthFallback = parseStrictBooleanEnv(
+    envMap.ALLOW_BEARER_AUTH_FALLBACK,
+    'ALLOW_BEARER_AUTH_FALLBACK',
+    false
+  );
+
+  const hasExplicitCsrfSecret = !isUnsetEnvPlaceholder(envMap.CSRF_SECRET, 'CSRF_SECRET');
+  if (hasExplicitCsrfSecret) {
+    const candidateCsrfSecret = String(envMap.CSRF_SECRET).trim();
+    if (isWeakOrPlaceholderSecret(candidateCsrfSecret)) {
+      throw new Error(
+        'CSRF_SECRET must be a strong, non-placeholder secret of at least 32 characters when configured.'
+      );
+    }
+  }
+
+  return {
+    secure,
+    sameSite,
+    corsAllowCredentials,
+    allowBearerAuthFallback,
+    hasExplicitCsrfSecret,
+  };
+}
+
 /**
  * Validates critical security environment variables in production.
- * Fails fast if AUTH_SECRET / JWT_SECRET is missing or weak, or if JWT_EXPIRES_IN
- * is explicitly configured with an invalid or over-limit duration when NODE_ENV === 'production'.
+ * Fails fast if AUTH_SECRET / JWT_SECRET is missing or weak, if JWT_EXPIRES_IN
+ * is explicitly configured with an invalid or over-limit duration, or if cookie/CSRF
+ * security settings violate production invariants when NODE_ENV === 'production'.
  */
 export function validateProductionSecurityEnv(envMap: NodeJS.ProcessEnv = process.env): void {
-  // Always reject malformed CORS_ALLOWED_ORIGINS configuration at startup
+  // Always reject malformed CORS_ALLOWED_ORIGINS and invalid cookie/CSRF configuration at startup
   parseAllowedOrigins(envMap.CORS_ALLOWED_ORIGINS);
+  parseCookieSecurityConfig(envMap);
 
   if (envMap.NODE_ENV !== 'production') return;
 

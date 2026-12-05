@@ -51,20 +51,29 @@ export function sanitizeSensitiveText(input: unknown): string {
   return raw
     // Database / service URLs with embedded credentials
     .replace(/((?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/)([^/\s@]+@)/gi, '$1***:***@')
+    // Set-Cookie and Cookie header values (never expose raw session/CSRF cookies in logs or responses)
+    .replace(/\b(set-cookie\s*:\s*)[^\r\n]+/gi, '$1[REDACTED]')
+    .replace(/\b(cookie\s*:\s*)[^\r\n]+/gi, '$1[REDACTED]')
+    // X-CSRF-Token header values
+    .replace(/\b(x-csrf-token\s*[:=]\s*)[^\s,;&'"}\]\r\n]+/gi, '$1[REDACTED]')
+    // Named application session/CSRF cookies anywhere in text
+    .replace(/\b((?:__Host-)?pft_(?:session|csrf)\s*=\s*)[^\s;,'"\r\n]+/gi, '$1[REDACTED]')
     // Bearer tokens in Authorization header strings
     .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, '$1[REDACTED]')
     // JWT tokens (header.payload.signature)
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]')
+    // Scoped signed CSRF tokens (anon.<64hex>.<64hex> or sess.<64hex>.<64hex>)
+    .replace(/\b(?:anon|sess)\.[0-9a-f]{64}\.[0-9a-f]{64}\b/gi, '[REDACTED_CSRF]')
     // bcrypt hashes
     .replace(/\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}/g, '[REDACTED_HASH]')
     // JSON-serialized sensitive properties
     .replace(
-      /("(?:password|currentPassword|newPassword|passwordHash|password_hash|otp|otpHash|otp_hash|resetToken|reset_token|resetTokenHash|token|accessToken|refreshToken|authorization|secret|authSecret|jwtSecret|apiKey|api_key|demoSeedSecret|demoUserPassword)"\s*:\s*)"[^"]*"/gi,
+      /("(?:password|currentPassword|newPassword|passwordHash|password_hash|otp|otpHash|otp_hash|resetToken|reset_token|resetTokenHash|token|accessToken|refreshToken|csrfToken|csrf_token|csrfSecret|csrf_secret|cookie|setCookie|set_cookie|x-csrf-token|authorization|secret|authSecret|jwtSecret|apiKey|api_key|demoSeedSecret|demoUserPassword)"\s*:\s*)"[^"]*"/gi,
       '$1"[REDACTED]"'
     )
     // Key=value or key: value sensitive pairs
     .replace(
-      /\b(password|passwd|pwd|secret|auth_secret|jwt_secret|demo_seed_secret|demo_user_password|api_key|apikey|token|reset_token|resetToken|otp|authorization)\s*([=:])\s*([^\s,;&'"}\]]+)/gi,
+      /\b(password|passwd|pwd|secret|auth_secret|jwt_secret|csrf_secret|csrfSecret|demo_seed_secret|demo_user_password|api_key|apikey|token|reset_token|resetToken|csrf_token|csrfToken|x-csrf-token|cookie|set-cookie|otp|authorization)\s*([=:])\s*([^\s,;&'"}\]]+)/gi,
       '$1$2[REDACTED]'
     );
 }
@@ -106,8 +115,11 @@ const INTERNAL_ERROR_PATTERNS: RegExp[] = [
   /(?:^|[\s'"(])(?:\/app\/|\/home\/|\/Users\/|\/var\/|\/etc\/|\/tmp\/|\/usr\/|[A-Za-z]:\\)/,
   /\.(?:ts|js|cjs|mjs|sql):\d+(?::\d+)?/,
   /\n\s+at\s+/,
-  // Secrets, tokens, hashes, or environment variables
-  /\b(AUTH_SECRET|JWT_SECRET|DATABASE_URL|DEMO_SEED_SECRET|DEMO_USER_PASSWORD|MARKET_DATA_API_KEY|process\.env)\b/,
+  // Secrets, tokens, cookies, hashes, or environment variables
+  /\b(AUTH_SECRET|JWT_SECRET|CSRF_SECRET|DATABASE_URL|DEMO_SEED_SECRET|DEMO_USER_PASSWORD|MARKET_DATA_API_KEY|process\.env)\b/,
+  /\b(?:set-cookie|cookie|x-csrf-token)\s*:/i,
+  /\b(?:__Host-)?pft_(?:session|csrf)\s*=/i,
+  /\b(?:anon|sess)\.[0-9a-f]{64}\.[0-9a-f]{64}\b/i,
   /\bBearer\s+[A-Za-z0-9._~+/-]{8,}/i,
   /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/,
   /\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}/,
@@ -610,6 +622,9 @@ export function centralizedErrorHandler(
     error: responseErrorMessage,
   };
 
+  if (err instanceof ApiError && err.code === 'CSRF_INVALID' && statusCode === 403) {
+    payload.code = 'CSRF_INVALID';
+  }
   if (retryAfterSeconds) {
     payload.retryAfterSeconds = retryAfterSeconds;
   }
