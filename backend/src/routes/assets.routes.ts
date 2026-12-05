@@ -2,10 +2,12 @@ import { Router, Response, NextFunction } from 'express';
 import { AssetsService } from '../services/assets.service.ts';
 import { assetSchema, updateAssetSchema } from '../utils/validation.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
 import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 router.use(requireAuth);
+router.use(requireAuthenticatedCsrf);
 
 // GET /api/assets
 router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {

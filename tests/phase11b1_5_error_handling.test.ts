@@ -16,7 +16,8 @@ import {
 import { OtpSecurityError, PasswordResetService } from '../backend/src/services/password-reset.service.ts';
 import { ImportExportService } from '../backend/src/services/import-export.service.ts';
 import { createApp } from '../backend/src/app.ts';
-import { generateToken } from '../backend/src/utils/auth.ts';
+import { generateToken, verifyToken } from '../backend/src/utils/auth.ts';
+import { generateAuthenticatedCsrfToken } from '../backend/src/utils/csrf.ts';
 import { getRawPgClient } from '../backend/src/db/index.ts';
 import { runMigrations } from '../backend/src/db/migrate.ts';
 
@@ -641,6 +642,16 @@ describe('Phase 11B.1.5 — API Error Handling & Information Leakage Hardening',
       });
 
       await withServer(app, async (baseUrl) => {
+        const csrfBootstrap = await rawRequest(baseUrl, '/api/auth/csrf');
+        assert.equal(csrfBootstrap.status, 200);
+        const anonCsrfToken = csrfBootstrap.json.csrfToken as string;
+        const preAuthHeaders = {
+          'Content-Type': 'application/json',
+          Origin: baseUrl,
+          Cookie: `__Host-pft_csrf=${anonCsrfToken}`,
+          'X-CSRF-Token': anonCsrfToken,
+        };
+
         // 13a. /password-reset/request -> OtpSecurityError 429 preserves Retry-After + retryAfterSeconds
         PasswordResetService.requestPasswordResetOtp = async () => {
           throw new OtpSecurityError(
@@ -651,7 +662,7 @@ describe('Phase 11B.1.5 — API Error Handling & Information Leakage Hardening',
         };
         const req429 = await rawRequest(baseUrl, '/api/auth/password-reset/request', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: preAuthHeaders,
           body: JSON.stringify({ email: 'remediation11b15@example.com' }),
         });
         assert.equal(req429.status, 429);
@@ -668,7 +679,7 @@ describe('Phase 11B.1.5 — API Error Handling & Information Leakage Hardening',
         };
         const req500 = await rawRequest(baseUrl, '/api/auth/password-reset/request', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: preAuthHeaders,
           body: JSON.stringify({ email: 'remediation11b15b@example.com' }),
         });
         assert.equal(req500.status, 500);
@@ -684,7 +695,7 @@ describe('Phase 11B.1.5 — API Error Handling & Information Leakage Hardening',
         };
         const ver400 = await rawRequest(baseUrl, '/api/auth/password-reset/verify-otp', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: preAuthHeaders,
           body: JSON.stringify({ email: 'remediation11b15@example.com', otp: '123456' }),
         });
         assert.equal(ver400.status, 400);
@@ -699,7 +710,7 @@ describe('Phase 11B.1.5 — API Error Handling & Information Leakage Hardening',
         };
         const ver500 = await rawRequest(baseUrl, '/api/auth/password-reset/verify-otp', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: preAuthHeaders,
           body: JSON.stringify({ email: 'remediation11b15@example.com', otp: '123456' }),
         });
         assert.equal(ver500.status, 500);
@@ -715,7 +726,7 @@ describe('Phase 11B.1.5 — API Error Handling & Information Leakage Hardening',
         };
         const conf400 = await rawRequest(baseUrl, '/api/auth/password-reset/confirm', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: preAuthHeaders,
           body: JSON.stringify({
             email: 'remediation11b15@example.com',
             resetToken: 'valid_format_reset_token_1234567890',
@@ -733,7 +744,7 @@ describe('Phase 11B.1.5 — API Error Handling & Information Leakage Hardening',
         };
         const conf500 = await rawRequest(baseUrl, '/api/auth/password-reset/confirm', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: preAuthHeaders,
           body: JSON.stringify({
             email: 'remediation11b15@example.com',
             resetToken: 'valid_format_reset_token_1234567890',
@@ -784,9 +795,14 @@ describe('Phase 11B.1.5 — API Error Handling & Information Leakage Hardening',
       });
 
       await withServer(app, async (baseUrl) => {
+        const verified = verifyToken(token);
+        assert.ok(verified?.jti);
+        const sessCsrf = generateAuthenticatedCsrfToken(verified.jti);
         const headers = {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          Origin: baseUrl,
+          Cookie: `__Host-pft_session=${token}; __Host-pft_csrf=${sessCsrf}`,
+          'X-CSRF-Token': sessCsrf,
         };
 
         // 14a. Known validation error -> 400

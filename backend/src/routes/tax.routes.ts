@@ -1,5 +1,6 @@
 import { Router, NextFunction } from 'express';
 import { requireAuth } from '../middleware/auth.middleware.ts';
+import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
 import { TaxReportingService } from '../services/tax-reporting.service.ts';
 import { TaxEngineService } from '../services/tax-engine.service.ts';
 import { MANDATORY_TAX_DISCLAIMER } from '../utils/tax-rules.ts';
@@ -7,8 +8,9 @@ import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 
-// All tax routes require authentication
+// All tax routes require authentication and CSRF verification on mutations
 router.use(requireAuth);
+router.use(requireAuthenticatedCsrf);
 
 /**
  * GET /api/tax/years

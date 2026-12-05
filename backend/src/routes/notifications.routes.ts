@@ -1,12 +1,14 @@
 import { Router, Response, NextFunction } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
 import { NotificationService } from '../services/notification.service.ts';
 import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 
-// All notification routes strictly require authenticated user
+// All notification routes strictly require authenticated user and CSRF verification on mutations
 router.use(requireAuth);
+router.use(requireAuthenticatedCsrf);
 
 /**
  * GET /api/notifications

@@ -2,10 +2,12 @@ import { Router, Response, NextFunction } from 'express';
 import { TransactionsService } from '../services/transactions.service.ts';
 import { transactionSchema, updateTransactionSchema } from '../utils/validation.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
 import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 router.use(requireAuth);
+router.use(requireAuthenticatedCsrf);
 
 // GET /api/transactions
 router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {

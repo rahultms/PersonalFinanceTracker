@@ -7,6 +7,7 @@ import { createApp } from '../backend/src/app.ts';
 import { runMigrations } from '../backend/src/db/migrate.ts';
 import { getRawPgClient } from '../backend/src/db/index.ts';
 import { generateToken, verifyToken } from '../backend/src/utils/auth.ts';
+import { generateAuthenticatedCsrfToken } from '../backend/src/utils/csrf.ts';
 import { validateProductionSecurityEnv } from '../backend/src/config/env.ts';
 import { resetAllRateLimiters } from '../backend/src/middleware/rate-limit.middleware.ts';
 import {
@@ -25,6 +26,30 @@ function uniqueEmail(prefix: string): string {
   return email;
 }
 
+function parseResponseCookies(headers: Headers): Record<string, string> {
+  const cookies: Record<string, string> = {};
+  const list =
+    typeof (headers as any).getSetCookie === 'function'
+      ? ((headers as any).getSetCookie() as string[])
+      : [];
+  for (const raw of list) {
+    const first = (raw.split(';')[0] || '').trim();
+    const eq = first.indexOf('=');
+    if (eq > 0) {
+      cookies[first.slice(0, eq).trim()] = first.slice(eq + 1).trim();
+    }
+  }
+  return cookies;
+}
+
+async function fetchAnonCsrf(): Promise<{ cookieName: string; csrfToken: string }> {
+  const res = await fetch(`${baseUrl}/api/auth/csrf`);
+  const json: any = await res.json();
+  const cookies = parseResponseCookies(res.headers);
+  const cookieName = cookies['__Host-pft_csrf'] ? '__Host-pft_csrf' : 'pft_csrf';
+  return { cookieName, csrfToken: json.csrfToken };
+}
+
 async function apiFetch(
   path: string,
   options: {
@@ -34,15 +59,54 @@ async function apiFetch(
     headers?: Record<string, string>;
   } = {}
 ) {
+  const method = (options.method || 'GET').toUpperCase();
+  const isProd = process.env.NODE_ENV === 'production';
+  const authCookieName = isProd ? '__Host-pft_session' : 'pft_session';
+  const csrfCookieName = isProd ? '__Host-pft_csrf' : 'pft_csrf';
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers || {}),
   };
-  if (options.token) {
-    headers['Authorization'] = `Bearer ${options.token}`;
+
+  const cookieParts: string[] = [];
+  if (headers['Cookie']) {
+    cookieParts.push(headers['Cookie']);
   }
+
+  if (options.token) {
+    cookieParts.push(`${authCookieName}=${options.token}`);
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && !headers['X-CSRF-Token']) {
+      const payload = verifyToken(options.token);
+      if (payload?.jti) {
+        const sessCsrf = generateAuthenticatedCsrfToken(payload.jti);
+        cookieParts.push(`${csrfCookieName}=${sessCsrf}`);
+        headers['X-CSRF-Token'] = sessCsrf;
+        headers['Origin'] = headers['Origin'] || baseUrl;
+      }
+    }
+  } else if (
+    method !== 'GET' &&
+    method !== 'HEAD' &&
+    method !== 'OPTIONS' &&
+    !headers['X-CSRF-Token'] &&
+    (path.startsWith('/api/auth/register') ||
+      path.startsWith('/api/auth/login') ||
+      path.startsWith('/api/auth/password-reset/') ||
+      (path === '/api/seed/demo' && !isProd))
+  ) {
+    const anon = await fetchAnonCsrf();
+    cookieParts.push(`${anon.cookieName}=${anon.csrfToken}`);
+    headers['X-CSRF-Token'] = anon.csrfToken;
+    headers['Origin'] = headers['Origin'] || baseUrl;
+  }
+
+  if (cookieParts.length > 0) {
+    headers['Cookie'] = cookieParts.join('; ');
+  }
+
   const res = await fetch(`${baseUrl}${path}`, {
-    method: options.method || 'GET',
+    method,
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
@@ -53,7 +117,9 @@ async function apiFetch(
   } catch {
     json = { raw: text };
   }
-  return { status: res.status, headers: res.headers, json, text };
+  const cookies = parseResponseCookies(res.headers);
+  const authToken = cookies['__Host-pft_session'] || cookies['pft_session'];
+  return { status: res.status, headers: res.headers, cookies, authToken, json, text };
 }
 
 describe('Phase 11B.1: Authentication, Authorization & API Security Hardening', () => {
@@ -213,7 +279,8 @@ describe('Phase 11B.1: Authentication, Authorization & API Security Hardening', 
       body: { name: 'Session User', email, password: 'InitialPassword123!' },
     });
     assert.equal(reg.status, 201);
-    const token1 = reg.json.data.token;
+    assert.equal(reg.json.data.token, undefined);
+    const token1 = reg.authToken!;
 
     // Second login creates second active session
     const login2 = await apiFetch('/api/auth/login', {
@@ -221,7 +288,8 @@ describe('Phase 11B.1: Authentication, Authorization & API Security Hardening', 
       body: { email, password: 'InitialPassword123!' },
     });
     assert.equal(login2.status, 200);
-    const token2 = login2.json.data.token;
+    assert.equal(login2.json.data.token, undefined);
+    const token2 = login2.authToken!;
 
     // Both tokens work initially
     assert.equal((await apiFetch('/api/auth/me', { token: token1 })).status, 200);
@@ -244,7 +312,7 @@ describe('Phase 11B.1: Authentication, Authorization & API Security Hardening', 
       body: { email, password: 'InitialPassword123!' },
     });
     assert.equal(login3.status, 200);
-    const token3 = login3.json.data.token;
+    const token3 = login3.authToken!;
 
     const badChange = await apiFetch('/api/auth/change-password', {
       method: 'POST',
@@ -259,7 +327,8 @@ describe('Phase 11B.1: Authentication, Authorization & API Security Hardening', 
       body: { currentPassword: 'InitialPassword123!', newPassword: 'UpdatedPassword456!' },
     });
     assert.equal(goodChange.status, 200);
-    const token4 = goodChange.json.data.token;
+    assert.equal(goodChange.json.data.token, undefined);
+    const token4 = goodChange.authToken!;
 
     // Old token3 is invalidated; new token4 works
     assert.equal((await apiFetch('/api/auth/me', { token: token3 })).status, 401);
@@ -296,9 +365,9 @@ describe('Phase 11B.1: Authentication, Authorization & API Security Hardening', 
     assert.equal(regB.status, 201);
 
     const userA = regA.json.data.user;
-    const tokenA = regA.json.data.token;
+    const tokenA = regA.authToken!;
     const userB = regB.json.data.user;
-    const tokenB = regB.json.data.token;
+    const tokenB = regB.authToken!;
 
     // User A creates records across all core modules
     const accA = await apiFetch('/api/accounts', {
@@ -487,7 +556,7 @@ describe('Phase 11B.1: Authentication, Authorization & API Security Hardening', 
       body: { name: 'OTP User', email, password: 'OldPassword123!' },
     });
     assert.equal(reg.status, 201);
-    const activeTokenBeforeReset = reg.json.data.token;
+    const activeTokenBeforeReset = reg.authToken!;
 
     // 6a. Default provider reports deliveryConfigured: false and never claims fake SMS/email delivery
     resetOtpDeliveryProvider();

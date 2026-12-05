@@ -1,5 +1,6 @@
 import { Router, NextFunction } from 'express';
 import { requireAuth } from '../middleware/auth.middleware.ts';
+import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
 import { forwardRouteError } from '../middleware/error.middleware.ts';
 import {
   investmentAccountSchema,
@@ -25,8 +26,9 @@ import { InvestmentAnalyticsService } from '../services/investment-analytics.ser
 
 const router = Router();
 
-// All investment routes require authenticated user
+// All investment routes require authenticated user and CSRF verification on mutations
 router.use(requireAuth);
+router.use(requireAuthenticatedCsrf);
 
 // ============================================================================
 // 1. Investment Accounts

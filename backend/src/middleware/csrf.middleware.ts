@@ -9,7 +9,12 @@ import {
 } from '../config/env.ts';
 import type { AuthRequest } from './auth.middleware.ts';
 import { ApiError } from './error.middleware.ts';
-import { getCookieNames, getValidatedCookie } from '../utils/cookies.ts';
+import {
+  DEV_AUTH_COOKIE_NAME,
+  SECURE_AUTH_COOKIE_NAME,
+  getCookieNames,
+  getValidatedCookie,
+} from '../utils/cookies.ts';
 import {
   CSRF_HEADER_NAME,
   CSRF_MAX_TOKEN_LENGTH,
@@ -261,14 +266,45 @@ export function createPreAuthCsrfMiddleware(options?: CsrfMiddlewareOptions) {
   };
 }
 
+function isPureBearerFallbackAuthorized(req: AuthRequest): boolean {
+  if (req.authSource !== 'bearer') {
+    return false;
+  }
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    return false;
+  }
+
+  let allowBearerFallback = false;
+  try {
+    allowBearerFallback = parseCookieSecurityConfig(process.env).allowBearerAuthFallback;
+  } catch {
+    return false;
+  }
+  if (!allowBearerFallback) {
+    return false;
+  }
+
+  // Defense-in-depth: if ANY auth cookie is present on the request, never exempt from CSRF
+  const secureCookie = getValidatedCookie(req.headers.cookie, SECURE_AUTH_COOKIE_NAME);
+  const devCookie = getValidatedCookie(req.headers.cookie, DEV_AUTH_COOKIE_NAME);
+  if (secureCookie.present || devCookie.present) {
+    return false;
+  }
+
+  return true;
+}
+
 /**
  * Factory for authenticated CSRF middleware.
  * Must run ONLY AFTER `requireAuth` has verified the session JWT and populated `req.authToken.jti`.
  *
  * - Safe methods (`GET`, `HEAD`, `OPTIONS`) pass through immediately.
+ * - Cookie-authenticated mutations (and any request with an auth cookie present) ALWAYS require
+ *   Origin/Referer validation, double-submit equality, and `sess.` HMAC bound to `req.authToken.jti`.
+ * - Pure non-cookie `Authorization: Bearer` requests are exempted ONLY when
+ *   `ALLOW_BEARER_AUTH_FALLBACK=true` is explicitly configured and zero auth cookies are present.
  * - Fails closed if `req.authToken?.jti` is missing.
- * - Enforces strict Origin/Referer policy, double-submit cookie/header equality,
- *   and session (`sess.`) HMAC verification cryptographically bound to `req.authToken.jti`.
  */
 export function createAuthenticatedCsrfMiddleware(options?: CsrfMiddlewareOptions) {
   return function authenticatedCsrfMiddleware(
@@ -284,6 +320,10 @@ export function createAuthenticatedCsrfMiddleware(options?: CsrfMiddlewareOption
     const jti = req.authToken?.jti;
     if (typeof jti !== 'string' || !jti.trim()) {
       return next(createCsrfInvalidError());
+    }
+
+    if (isPureBearerFallbackAuthorized(req)) {
+      return next();
     }
 
     if (!validateCsrfRequestOrigin(req, options)) {

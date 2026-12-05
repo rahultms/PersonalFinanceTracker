@@ -12,6 +12,7 @@ import { runMigrations } from '../backend/src/db/migrate.ts';
 import { getRawPgClient } from '../backend/src/db/index.ts';
 import { env } from '../backend/src/config/env.ts';
 import { verifyToken } from '../backend/src/utils/auth.ts';
+import { generateAuthenticatedCsrfToken } from '../backend/src/utils/csrf.ts';
 import {
   createRateLimiter,
   getRateLimiterStoreSize,
@@ -40,6 +41,30 @@ function uniqueEmail(prefix: string): string {
   return email;
 }
 
+function parseResponseCookies(headers: Headers): Record<string, string> {
+  const cookies: Record<string, string> = {};
+  const list =
+    typeof (headers as any).getSetCookie === 'function'
+      ? ((headers as any).getSetCookie() as string[])
+      : [];
+  for (const raw of list) {
+    const first = (raw.split(';')[0] || '').trim();
+    const eq = first.indexOf('=');
+    if (eq > 0) {
+      cookies[first.slice(0, eq).trim()] = first.slice(eq + 1).trim();
+    }
+  }
+  return cookies;
+}
+
+async function fetchAnonCsrf(): Promise<{ cookieName: string; csrfToken: string }> {
+  const res = await fetch(`${baseUrl}/api/auth/csrf`);
+  const json: any = await res.json();
+  const cookies = parseResponseCookies(res.headers);
+  const cookieName = cookies['__Host-pft_csrf'] ? '__Host-pft_csrf' : 'pft_csrf';
+  return { cookieName, csrfToken: json.csrfToken };
+}
+
 async function apiFetch(
   reqPath: string,
   options: {
@@ -49,15 +74,54 @@ async function apiFetch(
     headers?: Record<string, string>;
   } = {}
 ) {
+  const method = (options.method || 'GET').toUpperCase();
+  const isProd = process.env.NODE_ENV === 'production';
+  const authCookieName = isProd ? '__Host-pft_session' : 'pft_session';
+  const csrfCookieName = isProd ? '__Host-pft_csrf' : 'pft_csrf';
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers || {}),
   };
-  if (options.token) {
-    headers['Authorization'] = `Bearer ${options.token}`;
+
+  const cookieParts: string[] = [];
+  if (headers['Cookie']) {
+    cookieParts.push(headers['Cookie']);
   }
+
+  if (options.token) {
+    cookieParts.push(`${authCookieName}=${options.token}`);
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && !headers['X-CSRF-Token']) {
+      const payload = verifyToken(options.token);
+      if (payload?.jti) {
+        const sessCsrf = generateAuthenticatedCsrfToken(payload.jti);
+        cookieParts.push(`${csrfCookieName}=${sessCsrf}`);
+        headers['X-CSRF-Token'] = sessCsrf;
+        headers['Origin'] = headers['Origin'] || baseUrl;
+      }
+    }
+  } else if (
+    method !== 'GET' &&
+    method !== 'HEAD' &&
+    method !== 'OPTIONS' &&
+    !headers['X-CSRF-Token'] &&
+    (reqPath.startsWith('/api/auth/register') ||
+      reqPath.startsWith('/api/auth/login') ||
+      reqPath.startsWith('/api/auth/password-reset/') ||
+      (reqPath === '/api/seed/demo' && !isProd))
+  ) {
+    const anon = await fetchAnonCsrf();
+    cookieParts.push(`${anon.cookieName}=${anon.csrfToken}`);
+    headers['X-CSRF-Token'] = anon.csrfToken;
+    headers['Origin'] = headers['Origin'] || baseUrl;
+  }
+
+  if (cookieParts.length > 0) {
+    headers['Cookie'] = cookieParts.join('; ');
+  }
+
   const res = await fetch(`${baseUrl}${reqPath}`, {
-    method: options.method || 'GET',
+    method,
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
@@ -68,7 +132,9 @@ async function apiFetch(
   } catch {
     json = { raw: text };
   }
-  return { status: res.status, headers: res.headers, json, text };
+  const cookies = parseResponseCookies(res.headers);
+  const authToken = cookies['__Host-pft_session'] || cookies['pft_session'];
+  return { status: res.status, headers: res.headers, cookies, authToken, json, text };
 }
 
 describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
@@ -127,7 +193,8 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
     });
     assert.equal(reg.status, 201);
     const userId = reg.json.data.user.id;
-    const validToken = reg.json.data.token;
+    assert.equal(reg.json.data.token, undefined);
+    const validToken = reg.authToken!;
 
     // Fresh token works and contains mandatory jti + ver
     const verifiedFresh = verifyToken(validToken);
@@ -199,7 +266,7 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
     });
     assert.equal(reg.status, 201);
     const userId = reg.json.data.user.id;
-    const preMigrationToken = reg.json.data.token;
+    const preMigrationToken = reg.authToken!;
 
     // Create financial record to ensure migration does not touch user financial data
     const accRes = await apiFetch('/api/accounts', {
@@ -239,7 +306,7 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
       body: { email, password },
     });
     assert.equal(loginRes.status, 200);
-    const freshToken = loginRes.json.data.token;
+    const freshToken = loginRes.authToken!;
     assert.equal(verifyToken(freshToken)?.ver, 2);
 
     const accAfter = await apiFetch(`/api/accounts/${accountId}`, { token: freshToken });
@@ -260,7 +327,7 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
       body: { email, password },
     });
     assert.equal(secondLogin.status, 200);
-    const secondToken = secondLogin.json.data.token;
+    const secondToken = secondLogin.authToken!;
 
     assert.equal((await apiFetch('/api/auth/logout', { method: 'POST', token: freshToken })).status, 200);
     assert.equal((await apiFetch('/api/auth/me', { token: freshToken })).status, 401);
@@ -534,6 +601,11 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
         undefined,
         'Production POST /api/seed/demo must never issue a JWT token directly'
       );
+      assert.equal(
+        authorizedProdSeed.authToken,
+        undefined,
+        'Production POST /api/seed/demo must never issue an auth cookie'
+      );
 
       // Verify old dev default password fails login, while configured strong DEMO_USER_PASSWORD succeeds
       resetAllRateLimiters();
@@ -548,9 +620,10 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
         body: { email: 'demo@financetracker.dev', password: strongProdPassword },
       });
       assert.equal(strongProdLogin.status, 200);
-      assert.ok(strongProdLogin.json.data.token);
+      assert.equal(strongProdLogin.json.data.token, undefined);
+      assert.ok(strongProdLogin.authToken);
 
-      // 5f. Non-production preserves local 1-click Demo Login experience
+      // 5f. Non-production preserves local 1-click Demo Login experience via HttpOnly session cookie
       process.env.NODE_ENV = 'development';
       delete process.env.DEMO_USER_PASSWORD;
       delete process.env.DEMO_SEED_SECRET;
@@ -559,7 +632,8 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
       const localDemoSeed = await apiFetch('/api/seed/demo', { method: 'POST' });
       assert.equal(localDemoSeed.status, 200);
       assert.ok(localDemoSeed.json.data.user);
-      assert.ok(localDemoSeed.json.data.token);
+      assert.equal(localDemoSeed.json.data.token, undefined);
+      assert.ok(localDemoSeed.authToken);
     } finally {
       if (origNodeEnv === undefined) delete process.env.NODE_ENV;
       else process.env.NODE_ENV = origNodeEnv;
@@ -654,7 +728,7 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
         body: { name: 'Frontend Reset User', email, password: 'InitialPassword123!' },
       });
       assert.equal(reg.status, 201);
-      const oldSessionToken = reg.json.data.token;
+      const oldSessionToken = reg.authToken!;
 
       const capturedOtps: string[] = [];
       setOtpDeliveryProvider({
@@ -665,10 +739,17 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
         },
       });
 
+      const anonCsrfForClient = await fetchAnonCsrf();
       const originalFetch = globalThis.fetch;
       globalThis.fetch = ((input: any, init?: any) => {
         if (typeof input === 'string' && input.startsWith('/api/')) {
-          return originalFetch(`${baseUrl}${input}`, init);
+          const nextHeaders: Record<string, string> = {
+            ...(init?.headers || {}),
+            Origin: baseUrl,
+            Cookie: `${anonCsrfForClient.cookieName}=${anonCsrfForClient.csrfToken}`,
+            'X-CSRF-Token': anonCsrfForClient.csrfToken,
+          };
+          return originalFetch(`${baseUrl}${input}`, { ...init, headers: nextHeaders });
         }
         return originalFetch(input, init);
       }) as typeof fetch;

@@ -466,11 +466,19 @@ describe('Phase 11B.1.3: Database Safety & Production Reliability Hardening', ()
         'Test backup payload must exceed the 1MB default API body limit'
       );
 
+      const { verifyToken } = await import('../backend/src/utils/auth.ts');
+      const { generateAuthenticatedCsrfToken } = await import('../backend/src/utils/csrf.ts');
+      const registeredPayload = verifyToken(registered.token);
+      assert.ok(registeredPayload?.jti);
+      const sessCsrf = generateAuthenticatedCsrfToken(registeredPayload.jti);
+
       const previewRes = await fetch(`${started.baseUrl}/api/import/preview`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${registered.token}`,
+          Origin: started.baseUrl,
+          Cookie: `pft_session=${registered.token}; pft_csrf=${sessCsrf}`,
+          'X-CSRF-Token': sessCsrf,
         },
         body: requestBody,
       });

@@ -4,6 +4,7 @@ import {
   env,
   originsMatchStrictly,
   parseAllowedOrigins,
+  parseCookieSecurityConfig,
   parseOptionalAppOrigin,
   parseStrictOrigin,
   parseTrustProxyConfig,
@@ -213,7 +214,11 @@ export function createApp(options: CreateAppOptions) {
     ? parseOptionalAppOrigin(process.env.APP_URL)
     : null;
 
-  const corsAllowCredentials = options.corsAllowCredentials === true;
+  const cookieSecurityConfig = parseCookieSecurityConfig(process.env);
+  const corsAllowCredentials =
+    options.corsAllowCredentials !== undefined
+      ? options.corsAllowCredentials === true
+      : cookieSecurityConfig.corsAllowCredentials;
 
   const app = express();
 
@@ -264,7 +269,7 @@ export function createApp(options: CreateAppOptions) {
         res.setHeader('Access-Control-Allow-Credentials', 'true');
       }
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-CSRF-Token');
       if (req.method === 'OPTIONS') {
         res.setHeader('Access-Control-Max-Age', '600');
       }

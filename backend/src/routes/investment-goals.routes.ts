@@ -1,5 +1,6 @@
 import { Router, Response, NextFunction } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
 import {
   investmentGoalSchema,
   updateInvestmentGoalSchema,
@@ -10,8 +11,9 @@ import { forwardRouteError, isInternalOrSensitiveError } from '../middleware/err
 
 const router = Router();
 
-// All investment goals routes require authenticated user
+// All investment goals routes require authenticated user and CSRF verification on mutations
 router.use(requireAuth);
+router.use(requireAuthenticatedCsrf);
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 

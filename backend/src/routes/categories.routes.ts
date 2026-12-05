@@ -2,10 +2,12 @@ import { Router, Response, NextFunction } from 'express';
 import { CategoriesService } from '../services/categories.service.ts';
 import { categorySchema, updateCategorySchema } from '../utils/validation.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
 import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 router.use(requireAuth);
+router.use(requireAuthenticatedCsrf);
 
 // GET /api/categories
 router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {

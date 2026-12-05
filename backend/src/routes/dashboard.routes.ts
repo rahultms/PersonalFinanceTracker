@@ -1,10 +1,12 @@
 import { Router, Response, NextFunction } from 'express';
 import { DashboardService } from '../services/dashboard.service.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
 import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 router.use(requireAuth);
+router.use(requireAuthenticatedCsrf);
 
 // GET /api/dashboard/summary
 router.get('/summary', async (req: AuthRequest, res: Response, next: NextFunction) => {

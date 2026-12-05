@@ -30,6 +30,17 @@ function uniqueEmail(prefix: string): string {
   return email;
 }
 
+async function fetchAnonCsrf(): Promise<{ cookieHeader: string; csrfToken: string }> {
+  const res = await fetch(`${baseUrl}/api/auth/csrf`);
+  const json: any = await res.json();
+  const setCookies =
+    typeof (res.headers as any).getSetCookie === 'function'
+      ? ((res.headers as any).getSetCookie() as string[])
+      : [];
+  const csrfPair = (setCookies[0] || '').split(';')[0] || `pft_csrf=${json.csrfToken}`;
+  return { cookieHeader: csrfPair, csrfToken: json.csrfToken };
+}
+
 async function apiFetch(
   reqPath: string,
   options: {
@@ -39,15 +50,24 @@ async function apiFetch(
     headers?: Record<string, string>;
   } = {}
 ) {
+  const method = (options.method || 'GET').toUpperCase();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers || {}),
   };
   if (options.token) {
-    headers['Authorization'] = `Bearer ${options.token}`;
+    headers['Cookie'] = `pft_session=${options.token}`;
+  }
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && !headers['X-CSRF-Token']) {
+    const anon = await fetchAnonCsrf();
+    headers['Origin'] = headers['Origin'] || baseUrl;
+    headers['X-CSRF-Token'] = anon.csrfToken;
+    headers['Cookie'] = headers['Cookie']
+      ? `${headers['Cookie']}; ${anon.cookieHeader}`
+      : anon.cookieHeader;
   }
   const res = await fetch(`${baseUrl}${reqPath}`, {
-    method: options.method || 'GET',
+    method,
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });

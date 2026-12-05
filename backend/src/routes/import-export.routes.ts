@@ -1,5 +1,6 @@
 import { Router, Response, NextFunction } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
+import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
 import { ImportExportService } from '../services/import-export.service.ts';
 import {
   ApiError,
@@ -17,6 +18,7 @@ const KNOWN_IMPORT_COMMIT_VALIDATION_PATTERNS: RegExp[] = [
 
 const router = Router();
 router.use(requireAuth);
+router.use(requireAuthenticatedCsrf);
 
 /**
  * GET /api/export/backup

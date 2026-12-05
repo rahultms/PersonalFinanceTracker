@@ -1,12 +1,14 @@
 import { Router, NextFunction } from 'express';
 import { requireAuth } from '../middleware/auth.middleware.ts';
+import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
 import { CorporateActionsService } from '../services/corporate-actions.service.ts';
 import { forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 
-// Apply authentication middleware to all corporate action endpoints
+// Apply authentication and CSRF middleware to all corporate action endpoints
 router.use(requireAuth);
+router.use(requireAuthenticatedCsrf);
 
 /**
  * POST /api/corporate-actions/preview
