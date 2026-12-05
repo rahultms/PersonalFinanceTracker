@@ -1,12 +1,74 @@
-import express from 'express';
+import express, { type Express } from 'express';
 import type { Server } from 'http';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
 import { env, validateProductionSecurityEnv, type TrustProxyConfig } from './config/env.ts';
 import { createApp } from './app.ts';
 import { initDb, closeDb, sanitizeDatabaseErrorMessage } from './db/index.ts';
 import { runMigrations } from './db/migrate.ts';
 import { SIPSchedulerService } from './services/sip-scheduler.service.ts';
+
+export const HASHED_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+export const INDEX_HTML_CACHE_CONTROL = 'no-cache, no-store, must-revalidate';
+export const DEFAULT_STATIC_ASSET_CACHE_CONTROL = 'public, max-age=3600, must-revalidate';
+
+const HASHED_ASSET_FILENAME_PATTERN = /-[A-Za-z0-9_-]{6,}\.[A-Za-z0-9]+$/;
+
+export function isHashedStaticAsset(relativeFilePath: string): boolean {
+  const normalized = relativeFilePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!normalized.startsWith('assets/')) {
+    return false;
+  }
+  return HASHED_ASSET_FILENAME_PATTERN.test(path.posix.basename(normalized));
+}
+
+/**
+ * Serves ONLY the isolated frontend client build directory (e.g., dist/client)
+ * with explicit Cache-Control policies and safe SPA fallback handling.
+ * Never exposes parent dist/ or backend server bundles/source maps.
+ */
+export function mountProductionStaticAssets(app: Express, clientDistDir: string): void {
+  const resolvedClientDir = path.resolve(clientDistDir);
+  const indexHtmlPath = path.join(resolvedClientDir, 'index.html');
+
+  app.use(
+    express.static(resolvedClientDir, {
+      index: false,
+      redirect: false,
+      dotfiles: 'ignore',
+      fallthrough: true,
+      setHeaders: (res, filePath) => {
+        const relPath = path.relative(resolvedClientDir, filePath).split(path.sep).join('/');
+        if (relPath === 'index.html') {
+          res.setHeader('Cache-Control', INDEX_HTML_CACHE_CONTROL);
+        } else if (isHashedStaticAsset(relPath)) {
+          res.setHeader('Cache-Control', HASHED_ASSET_CACHE_CONTROL);
+        } else {
+          res.setHeader('Cache-Control', DEFAULT_STATIC_ASSET_CACHE_CONTROL);
+        }
+      },
+    })
+  );
+
+  app.get('*', (req, res, next) => {
+    // Defense-in-depth: never let SPA fallback intercept API routes
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
+      return next();
+    }
+
+    // Reject missing files under /assets/* or requests with file extensions (e.g. .cjs, .map, .js)
+    // so non-existent static files or probed server artifacts return 404 rather than HTML.
+    if (
+      req.path !== '/index.html' &&
+      (req.path.startsWith('/assets/') || Boolean(path.posix.extname(req.path)))
+    ) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(404).type('text/plain').send('Not Found');
+    }
+
+    res.setHeader('Cache-Control', INDEX_HTML_CACHE_CONTROL);
+    return res.sendFile(indexHtmlPath);
+  });
+}
 
 export interface StartServerOptions {
   port?: number;
@@ -18,10 +80,15 @@ export interface StartServerOptions {
   startSipScheduler?: boolean;
   /** Disable SIGTERM/SIGINT listeners (primarily for isolated tests). */
   registerSignalHandlers?: boolean;
-  /** Dependency overrides for deterministic startup/migration failure testing. */
+  /** Optional production mode override (defaults to NODE_ENV === 'production'). */
+  isProduction?: boolean;
+  /** Optional public frontend build directory override (defaults to env.clientDistPath). */
+  clientDistPath?: string;
+  /** Dependency overrides for deterministic startup/migration/Vite testing. */
   initDbFn?: () => Promise<void>;
   runMigrationsFn?: () => Promise<void>;
   closeDbFn?: () => Promise<void>;
+  loadViteFn?: () => Promise<{ createServer: typeof import('vite').createServer }>;
 }
 
 /**
@@ -41,6 +108,8 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
   const doInitDb = options.initDbFn ?? (() => initDb());
   const doRunMigrations = options.runMigrationsFn ?? (() => runMigrations());
   const doCloseDb = options.closeDbFn ?? (() => closeDb());
+  const loadVite = options.loadViteFn ?? (() => import('vite'));
+  const isProd = options.isProduction ?? (process.env.NODE_ENV === 'production' || env.isProduction);
 
   try {
     // Step 1: Fail fast on invalid production security configuration
@@ -65,9 +134,10 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
       }),
     });
 
-    // Vite Middleware for SPA development & static dist serving in production
+    // Vite Middleware for SPA development (lazy-loaded) & isolated client static serving in production
     if (!options.skipFrontend) {
-      if (!env.isProduction) {
+      if (!isProd) {
+        const { createServer: createViteServer } = await loadVite();
         const vite = await createViteServer({
           configFile: env.viteConfigPath,
           server: { middlewareMode: true },
@@ -75,10 +145,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
         });
         app.use(vite.middlewares);
       } else {
-        app.use(express.static(env.distPath));
-        app.get('*', (_req, res) => {
-          res.sendFile(path.join(env.distPath, 'index.html'));
-        });
+        mountProductionStaticAssets(app, options.clientDistPath ?? env.clientDistPath);
       }
     }
 

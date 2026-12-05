@@ -603,7 +603,10 @@ export const env = {
   trustProxy: parseTrustProxyConfig(process.env.TRUST_PROXY),
 
   viteConfigPath: path.resolve(process.cwd(), 'vite.config.ts'),
-  distPath: path.resolve(process.cwd(), 'dist'),
+  distRootPath: path.resolve(process.cwd(), 'dist'),
+  clientDistPath: path.resolve(process.cwd(), 'dist', 'client'),
+  serverDistPath: path.resolve(process.cwd(), 'dist', 'server'),
+  distPath: path.resolve(process.cwd(), 'dist', 'client'),
 
   // Authentication & JWT hardening
   jwtExpiresIn: parseJwtExpiresIn(process.env.JWT_EXPIRES_IN, {
