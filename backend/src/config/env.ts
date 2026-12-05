@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 
 const PLACEHOLDER_SECRETS = new Set([
@@ -16,6 +17,37 @@ export interface CookieSecurityConfig {
   corsAllowCredentials: boolean;
   allowBearerAuthFallback: boolean;
   hasExplicitCsrfSecret: boolean;
+}
+
+export const DB_POOL_DEFAULTS = {
+  max: 10,
+  connectionTimeoutMillis: 10_000,
+  idleTimeoutMillis: 30_000,
+  statementTimeoutMillis: 30_000,
+} as const;
+
+export const DB_POOL_LIMITS = {
+  max: { min: 1, max: 100 },
+  connectionTimeoutMillis: { min: 500, max: 120_000 },
+  idleTimeoutMillis: { min: 1_000, max: 600_000 },
+  statementTimeoutMillis: { min: 1_000, max: 300_000 },
+} as const;
+
+export interface DatabasePoolConfig {
+  max: number;
+  connectionTimeoutMillis: number;
+  idleTimeoutMillis: number;
+  statementTimeoutMillis: number;
+}
+
+export type DatabaseSslMode = 'disable' | 'verify-full';
+
+export interface DatabaseSslConfig {
+  enabled: boolean;
+  mode: DatabaseSslMode;
+  rejectUnauthorized: boolean;
+  ca?: string;
+  caSource?: 'inline' | 'file';
 }
 
 export interface ParsedOrigin {
@@ -100,6 +132,16 @@ export function isUnsetEnvPlaceholder(raw: string | undefined, varName: string):
   return (
     trimmed === '' ||
     trimmed === varName ||
+    trimmed === `MY_${varName}` ||
+    trimmed === 'undefined' ||
+    trimmed === 'null'
+  );
+}
+
+function isContainerPlaceholderLiteral(trimmed: string, varName: string): boolean {
+  return (
+    trimmed === varName ||
+    trimmed === `MY_${varName}` ||
     trimmed === 'undefined' ||
     trimmed === 'null'
   );
@@ -632,6 +674,10 @@ export const env = {
 
   // HttpOnly Cookie & CSRF Security Policy (Phase 11B.1.6 Step 2)
   cookieSecurity: parseCookieSecurityConfig(process.env),
+
+  // PostgreSQL Pool & SSL/TLS Configuration (Phase 11B.1.7 Step 3A)
+  dbPool: parseDatabasePoolConfig(process.env),
+  dbSsl: parseDatabaseSslConfig(process.env),
 } as const;
 
 const DEFAULT_DEV_DEMO_PASSWORD = ['Demo', '@12345'].join('');
@@ -748,16 +794,258 @@ export function parseCookieSecurityConfig(
   };
 }
 
+function parseStrictPositiveIntegerEnv(
+  envMap: NodeJS.ProcessEnv,
+  varName: string,
+  defaultValue: number,
+  bounds: { min: number; max: number }
+): number {
+  if (!Object.prototype.hasOwnProperty.call(envMap, varName) || envMap[varName] === undefined) {
+    return defaultValue;
+  }
+
+  const trimmed = String(envMap[varName]).trim();
+  if (trimmed === '') {
+    throw new Error(
+      `Invalid ${varName} configuration: value must not be empty. Expected an integer between ${bounds.min} and ${bounds.max}.`
+    );
+  }
+
+  if (isContainerPlaceholderLiteral(trimmed, varName)) {
+    return defaultValue;
+  }
+
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error(
+      `Invalid ${varName} configuration: expected a positive integer between ${bounds.min} and ${bounds.max}.`
+    );
+  }
+
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < bounds.min || parsed > bounds.max) {
+    throw new Error(
+      `Invalid ${varName} configuration: value must be an integer between ${bounds.min} and ${bounds.max}.`
+    );
+  }
+
+  return parsed;
+}
+
+/**
+ * Validates and resolves PostgreSQL connection pool sizing and timeout settings.
+ * Rejects empty, non-integer, negative, zero, decimal, and out-of-range values
+ * instead of silently falling back.
+ */
+export function parseDatabasePoolConfig(
+  envMap: NodeJS.ProcessEnv = process.env
+): DatabasePoolConfig {
+  return {
+    max: parseStrictPositiveIntegerEnv(
+      envMap,
+      'DB_POOL_MAX',
+      DB_POOL_DEFAULTS.max,
+      DB_POOL_LIMITS.max
+    ),
+    connectionTimeoutMillis: parseStrictPositiveIntegerEnv(
+      envMap,
+      'DB_CONNECT_TIMEOUT_MS',
+      DB_POOL_DEFAULTS.connectionTimeoutMillis,
+      DB_POOL_LIMITS.connectionTimeoutMillis
+    ),
+    idleTimeoutMillis: parseStrictPositiveIntegerEnv(
+      envMap,
+      'DB_IDLE_TIMEOUT_MS',
+      DB_POOL_DEFAULTS.idleTimeoutMillis,
+      DB_POOL_LIMITS.idleTimeoutMillis
+    ),
+    statementTimeoutMillis: parseStrictPositiveIntegerEnv(
+      envMap,
+      'DB_STATEMENT_TIMEOUT_MS',
+      DB_POOL_DEFAULTS.statementTimeoutMillis,
+      DB_POOL_LIMITS.statementTimeoutMillis
+    ),
+  };
+}
+
+function isValidPemCertificate(pem: string): boolean {
+  const beginMarker = '-----BEGIN CERTIFICATE-----';
+  const endMarker = '-----END CERTIFICATE-----';
+  const beginIdx = pem.indexOf(beginMarker);
+  const endIdx = pem.indexOf(endMarker);
+  if (beginIdx === -1 || endIdx === -1 || endIdx <= beginIdx + beginMarker.length) {
+    return false;
+  }
+  const body = pem.slice(beginIdx + beginMarker.length, endIdx).replace(/\s+/g, '');
+  return body.length >= 16 && /^[A-Za-z0-9+/=]+$/.test(body);
+}
+
+function extractDatabaseUrlSslMode(rawUrl?: string): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed.startsWith('postgres://') && !trimmed.startsWith('postgresql://')) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const sslmode = parsed.searchParams.get('sslmode');
+    return sslmode ? sslmode.trim().toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates and resolves PostgreSQL TLS/SSL settings.
+ * - Local development defaults to SSL disabled when DATABASE_SSL is unset.
+ * - Enabling SSL always enforces certificate verification (rejectUnauthorized: true).
+ * - Supports optional custom PEM CA certificate via DATABASE_SSL_CA or DATABASE_SSL_CA_PATH.
+ * - Rejects malformed, insecure (no-verify), incomplete, or conflicting SSL configurations
+ *   without ever logging certificate contents or database credentials.
+ */
+export function parseDatabaseSslConfig(
+  envMap: NodeJS.ProcessEnv = process.env,
+  databaseUrlOverride?: string
+): DatabaseSslConfig {
+  let explicitSsl: boolean | undefined;
+
+  if (Object.prototype.hasOwnProperty.call(envMap, 'DATABASE_SSL') && envMap.DATABASE_SSL !== undefined) {
+    const rawTrimmed = String(envMap.DATABASE_SSL).trim();
+    if (rawTrimmed === '') {
+      throw new Error(
+        'Invalid DATABASE_SSL configuration: value must not be empty. Expected "true", "false", "verify-full", or "disable".'
+      );
+    }
+    if (!isContainerPlaceholderLiteral(rawTrimmed, 'DATABASE_SSL')) {
+      const normalized = rawTrimmed.toLowerCase();
+      if (normalized === 'true' || normalized === 'verify-full') {
+        explicitSsl = true;
+      } else if (normalized === 'false' || normalized === 'disable') {
+        explicitSsl = false;
+      } else {
+        throw new Error(
+          'Invalid DATABASE_SSL configuration. Expected "true", "false", "verify-full", or "disable". Disabling TLS certificate verification is not permitted.'
+        );
+      }
+    }
+  }
+
+  const effectiveUrl = databaseUrlOverride ?? envMap.DATABASE_URL;
+  const urlSslMode = extractDatabaseUrlSslMode(effectiveUrl);
+
+  if (urlSslMode === 'no-verify') {
+    throw new Error(
+      'Invalid DATABASE_URL sslmode="no-verify": disabling TLS certificate verification is not permitted.'
+    );
+  }
+
+  if (explicitSsl === true && urlSslMode === 'disable') {
+    throw new Error(
+      'Incompatible SSL configuration: DATABASE_SSL is enabled while DATABASE_URL specifies sslmode=disable.'
+    );
+  }
+
+  if (
+    explicitSsl === false &&
+    (urlSslMode === 'require' || urlSslMode === 'verify-ca' || urlSslMode === 'verify-full')
+  ) {
+    throw new Error(
+      'Incompatible SSL configuration: DATABASE_SSL is disabled while DATABASE_URL requires SSL via sslmode.'
+    );
+  }
+
+  const enabled =
+    explicitSsl !== undefined
+      ? explicitSsl
+      : urlSslMode === 'verify-full' || urlSslMode === 'verify-ca' || urlSslMode === 'require';
+
+  const hasInlineCa = !isUnsetEnvPlaceholder(envMap.DATABASE_SSL_CA, 'DATABASE_SSL_CA');
+  const hasCaPath = !isUnsetEnvPlaceholder(envMap.DATABASE_SSL_CA_PATH, 'DATABASE_SSL_CA_PATH');
+
+  if (hasInlineCa && hasCaPath) {
+    throw new Error(
+      'Incompatible SSL configuration: specify either DATABASE_SSL_CA or DATABASE_SSL_CA_PATH, not both.'
+    );
+  }
+
+  if ((hasInlineCa || hasCaPath) && !enabled) {
+    throw new Error(
+      'Incomplete SSL configuration: DATABASE_SSL_CA or DATABASE_SSL_CA_PATH requires DATABASE_SSL=true.'
+    );
+  }
+
+  if (!enabled) {
+    return {
+      enabled: false,
+      mode: 'disable',
+      rejectUnauthorized: true,
+    };
+  }
+
+  if (hasInlineCa) {
+    const normalizedPem = String(envMap.DATABASE_SSL_CA).trim().replace(/\\n/g, '\n');
+    if (!isValidPemCertificate(normalizedPem)) {
+      throw new Error(
+        'Invalid DATABASE_SSL_CA configuration: expected a valid PEM-encoded X.509 certificate.'
+      );
+    }
+    return {
+      enabled: true,
+      mode: 'verify-full',
+      rejectUnauthorized: true,
+      ca: normalizedPem,
+      caSource: 'inline',
+    };
+  }
+
+  if (hasCaPath) {
+    const resolvedCaPath = path.resolve(String(envMap.DATABASE_SSL_CA_PATH).trim());
+    let fileContent: string;
+    try {
+      const stat = fs.statSync(resolvedCaPath);
+      if (!stat.isFile()) {
+        throw new Error('Not a regular file');
+      }
+      fileContent = fs.readFileSync(resolvedCaPath, 'utf8').trim();
+    } catch {
+      throw new Error(
+        'Invalid DATABASE_SSL_CA_PATH configuration: CA certificate file does not exist or cannot be read.'
+      );
+    }
+
+    if (!isValidPemCertificate(fileContent)) {
+      throw new Error(
+        'Invalid DATABASE_SSL_CA_PATH configuration: file must contain a valid PEM-encoded X.509 certificate.'
+      );
+    }
+
+    return {
+      enabled: true,
+      mode: 'verify-full',
+      rejectUnauthorized: true,
+      ca: fileContent,
+      caSource: 'file',
+    };
+  }
+
+  return {
+    enabled: true,
+    mode: 'verify-full',
+    rejectUnauthorized: true,
+  };
+}
+
 /**
  * Validates critical security environment variables in production.
  * Fails fast if AUTH_SECRET / JWT_SECRET is missing or weak, if JWT_EXPIRES_IN
  * is explicitly configured with an invalid or over-limit duration, or if cookie/CSRF
- * security settings violate production invariants when NODE_ENV === 'production'.
+ * or database pool/SSL settings violate invariants.
  */
 export function validateProductionSecurityEnv(envMap: NodeJS.ProcessEnv = process.env): void {
-  // Always reject malformed CORS_ALLOWED_ORIGINS and invalid cookie/CSRF configuration at startup
+  // Always reject malformed CORS_ALLOWED_ORIGINS, cookie/CSRF, and database pool/SSL configuration at startup
   parseAllowedOrigins(envMap.CORS_ALLOWED_ORIGINS);
   parseCookieSecurityConfig(envMap);
+  parseDatabasePoolConfig(envMap);
+  parseDatabaseSslConfig(envMap);
 
   if (envMap.NODE_ENV !== 'production') return;
 

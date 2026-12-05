@@ -6,6 +6,7 @@ import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
 import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres';
 import { Pool, type PoolConfig } from 'pg';
 import * as schema from './schema.ts';
+import { parseDatabasePoolConfig, parseDatabaseSslConfig } from '../config/env.ts';
 
 let pgliteInstance: PGlite | null = null;
 let pgPoolInstance: Pool | null = null;
@@ -40,11 +41,13 @@ export interface DatabaseInitOptions {
   createPgPool?: (config: PoolConfig) => Pool;
   /** Override PGlite constructor (primarily for isolated automated testing). */
   createPglite?: (dataDir: string) => PGlite;
+  /** Optional sanitized logger callback for idle pg.Pool errors (primarily for testing). */
+  onPoolErrorLog?: (message: string) => void;
 }
 
 /**
- * Strips credentials and connection URLs from database errors before logging
- * so startup failure logs remain actionable without leaking secrets.
+ * Strips credentials, tokens, PEM certificates, SQL parameter values, and connection
+ * URLs from database errors before logging so logs remain actionable without leaking secrets.
  */
 export function sanitizeDatabaseErrorMessage(err: unknown): string {
   const rawMessage =
@@ -54,10 +57,18 @@ export function sanitizeDatabaseErrorMessage(err: unknown): string {
         ? err
         : 'Unexpected database error';
 
-  // Redact postgres:// or postgresql:// credentials (user:pass@host)
   const redacted = rawMessage
+    // Redact postgres:// or postgresql:// credentials (user:pass@host)
     .replace(/(postgres(?:ql)?:\/\/)([^/\s@]+@)/gi, '$1***:***@')
-    .replace(/password\s*=\s*[^\s;,'"]+/gi, 'password=***');
+    // Redact key=value password/secret/token parameters
+    .replace(/\b(password|passwd|pwd|secret|token|apikey|api_key)\s*[:=]\s*[^\s;,)'"]+/gi, '$1=***')
+    // Redact Bearer tokens
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer ***')
+    // Redact PEM certificate or private key blocks
+    .replace(/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/g, '[REDACTED_PEM]')
+    // Redact PostgreSQL constraint/parameter detail payloads
+    .replace(/\bparameters\s*:\s*\[[^\]]*\]/gi, 'parameters: [REDACTED]')
+    .replace(/\bKey\s*\([^)]+\)\s*=\s*\([^)]+\)/gi, 'Key ([REDACTED])=([REDACTED])');
 
   const pgCode =
     err && typeof err === 'object' && 'code' in err && typeof (err as any).code === 'string'
@@ -68,6 +79,54 @@ export function sanitizeDatabaseErrorMessage(err: unknown): string {
     return `[${pgCode}] ${redacted}`;
   }
   return redacted;
+}
+
+/**
+ * Builds a validated node-postgres PoolConfig from environment settings and connection URL.
+ * Enforces validated pool limits/timeouts and strict TLS certificate verification when SSL is enabled.
+ */
+export function buildPgPoolConfig(
+  connectionString: string,
+  envMap: NodeJS.ProcessEnv = process.env
+): PoolConfig {
+  const poolSettings = parseDatabasePoolConfig(envMap);
+  const sslSettings = parseDatabaseSslConfig(envMap, connectionString);
+
+  return {
+    connectionString,
+    max: poolSettings.max,
+    connectionTimeoutMillis: poolSettings.connectionTimeoutMillis,
+    idleTimeoutMillis: poolSettings.idleTimeoutMillis,
+    statement_timeout: poolSettings.statementTimeoutMillis,
+    ssl: sslSettings.enabled
+      ? {
+          rejectUnauthorized: true,
+          ...(sslSettings.ca ? { ca: sslSettings.ca } : {}),
+        }
+      : false,
+  };
+}
+
+/**
+ * Registers a non-throwing `error` listener immediately on a newly created pg.Pool
+ * so unexpected idle-client disconnects log sanitized diagnostics instead of crashing Node.js.
+ */
+export function registerPoolErrorListener(
+  pool: Pick<Pool, 'on'> | null | undefined,
+  logFn: (message: string) => void = (msg) => console.error(msg)
+): void {
+  if (!pool || typeof pool.on !== 'function') {
+    return;
+  }
+
+  pool.on('error', (err: unknown) => {
+    try {
+      const safeMessage = sanitizeDatabaseErrorMessage(err);
+      logFn(`[PostgreSQL Pool] Unexpected error on idle client: ${safeMessage}`);
+    } catch {
+      // Never allow an error event listener to throw another uncaught exception
+    }
+  });
 }
 
 export function isValidPostgresUrl(url?: string): boolean {
@@ -153,14 +212,13 @@ export async function getDb(options: DatabaseInitOptions = {}) {
         );
       }
 
+      const poolConfig = buildPgPoolConfig(rawDatabaseUrl, envMap);
+
       let pool: Pool | null = null;
       try {
         console.log('Connecting to PostgreSQL via DATABASE_URL (production mode)...');
-        pool = poolFactory({
-          connectionString: rawDatabaseUrl,
-          max: 10,
-          connectionTimeoutMillis: 3000,
-        });
+        pool = poolFactory(poolConfig);
+        registerPoolErrorListener(pool, options.onPoolErrorLog);
 
         const testClient = await pool.connect();
         try {
@@ -198,14 +256,13 @@ export async function getDb(options: DatabaseInitOptions = {}) {
       );
     }
   } else if (isValidPostgresUrl(rawDatabaseUrl)) {
+    const poolConfig = buildPgPoolConfig(rawDatabaseUrl, envMap);
+
     let pool: Pool | null = null;
     try {
       console.log('Attempting connection to PostgreSQL via DATABASE_URL...');
-      pool = poolFactory({
-        connectionString: rawDatabaseUrl,
-        max: 10,
-        connectionTimeoutMillis: 3000,
-      });
+      pool = poolFactory(poolConfig);
+      registerPoolErrorListener(pool, options.onPoolErrorLog);
 
       const testClient = await pool.connect();
       try {
