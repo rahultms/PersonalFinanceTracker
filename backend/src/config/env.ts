@@ -48,6 +48,7 @@ export interface DatabaseSslConfig {
   rejectUnauthorized: boolean;
   ca?: string;
   caSource?: 'inline' | 'file';
+  sslnegotiation?: 'postgres' | 'direct';
 }
 
 export interface ParsedOrigin {
@@ -879,28 +880,198 @@ function isValidPemCertificate(pem: string): boolean {
   return body.length >= 16 && /^[A-Za-z0-9+/=]+$/.test(body);
 }
 
-function extractDatabaseUrlSslMode(rawUrl?: string): string | null {
-  if (!rawUrl) return null;
-  const trimmed = rawUrl.trim();
-  if (!trimmed.startsWith('postgres://') && !trimmed.startsWith('postgresql://')) {
-    return null;
-  }
-  try {
-    const parsed = new URL(trimmed);
-    const sslmode = parsed.searchParams.get('sslmode');
-    return sslmode ? sslmode.trim().toLowerCase() : null;
-  } catch {
-    return null;
-  }
+const URL_SSL_PARAM_NAMES = new Set([
+  'ssl',
+  'sslmode',
+  'uselibpqcompat',
+  'sslrootcert',
+  'sslcert',
+  'sslkey',
+  'sslnegotiation',
+]);
+
+const VALID_URL_SSL_MODES = new Set([
+  'disable',
+  'allow',
+  'prefer',
+  'require',
+  'verify-ca',
+  'verify-full',
+]);
+
+const URL_SSL_ENABLE_MODES = new Set([
+  'allow',
+  'prefer',
+  'require',
+  'verify-ca',
+  'verify-full',
+]);
+
+interface ParsedUrlSslParams {
+  sslmode: string | null;
+  sslFlag: boolean | null;
+  sslnegotiation: 'postgres' | 'direct' | null;
 }
 
 /**
- * Validates and resolves PostgreSQL TLS/SSL settings.
- * - Local development defaults to SSL disabled when DATABASE_SSL is unset.
+ * Inspects all SSL-related query parameters in a PostgreSQL connection URL
+ * (case-insensitively across every entry, never relying on first-value-only `.get()`).
+ * Rejects duplicate, malformed, insecure (`no-verify`, `uselibpqcompat`), file-loading
+ * (`sslrootcert`, `sslcert`, `sslkey`), or internally conflicting SSL query parameters
+ * without ever echoing the connection URL or credentials in thrown errors.
+ */
+function inspectDatabaseUrlSslParams(rawUrl?: string): ParsedUrlSslParams {
+  if (!rawUrl) {
+    return { sslmode: null, sslFlag: null, sslnegotiation: null };
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed.startsWith('postgres://') && !trimmed.startsWith('postgresql://')) {
+    return { sslmode: null, sslFlag: null, sslnegotiation: null };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { sslmode: null, sslFlag: null, sslnegotiation: null };
+  }
+
+  const collected = new Map<string, string[]>();
+  for (const [rawKey, rawVal] of parsed.searchParams.entries()) {
+    const key = rawKey.trim().toLowerCase();
+    if (!URL_SSL_PARAM_NAMES.has(key)) continue;
+    const list = collected.get(key) ?? [];
+    list.push(rawVal.trim());
+    collected.set(key, list);
+  }
+
+  // Reject duplicate SSL parameters (prevents URL.searchParams.get() vs pg-connection-string last-wins mismatch)
+  for (const [key, values] of collected.entries()) {
+    if (values.length > 1) {
+      throw new Error(
+        `Ambiguous DATABASE_URL SSL configuration: duplicate "${key}" parameters are not permitted.`
+      );
+    }
+  }
+
+  // Reject uselibpqcompat (weakens require/prefer/verify-ca certificate or hostname verification in pg-connection-string)
+  if (collected.has('uselibpqcompat')) {
+    throw new Error(
+      'Invalid DATABASE_URL parameter "uselibpqcompat": libpq SSL downgrade compatibility mode is not permitted.'
+    );
+  }
+
+  // Reject URL-based TLS file parameters (prevents connection-string filesystem reads and PoolConfig.ssl overwrite)
+  for (const forbiddenFileParam of ['sslrootcert', 'sslcert', 'sslkey'] as const) {
+    if (collected.has(forbiddenFileParam)) {
+      throw new Error(
+        `Invalid DATABASE_URL parameter "${forbiddenFileParam}": configure custom TLS CA certificates explicitly using DATABASE_SSL=true with DATABASE_SSL_CA or DATABASE_SSL_CA_PATH.`
+      );
+    }
+  }
+
+  // Validate sslmode
+  let sslmode: string | null = null;
+  if (collected.has('sslmode')) {
+    const rawMode = collected.get('sslmode')![0].toLowerCase();
+    if (rawMode === 'no-verify') {
+      throw new Error(
+        'Invalid DATABASE_URL sslmode="no-verify": disabling TLS certificate verification is not permitted.'
+      );
+    }
+    if (!VALID_URL_SSL_MODES.has(rawMode)) {
+      throw new Error(
+        'Invalid DATABASE_URL "sslmode" parameter. Expected one of "disable", "allow", "prefer", "require", "verify-ca", or "verify-full".'
+      );
+    }
+    sslmode = rawMode;
+  }
+
+  // Validate ssl query parameter
+  let sslFlag: boolean | null = null;
+  if (collected.has('ssl')) {
+    const rawSsl = collected.get('ssl')![0].toLowerCase();
+    if (rawSsl === 'no-verify') {
+      throw new Error(
+        'Invalid DATABASE_URL ssl="no-verify": disabling TLS certificate verification is not permitted.'
+      );
+    }
+    if (rawSsl === 'true' || rawSsl === '1') {
+      sslFlag = true;
+    } else if (rawSsl === 'false' || rawSsl === '0') {
+      sslFlag = false;
+    } else {
+      throw new Error(
+        'Invalid DATABASE_URL "ssl" parameter. Expected "true", "false", "1", or "0".'
+      );
+    }
+  }
+
+  // Validate sslnegotiation
+  let sslnegotiation: 'postgres' | 'direct' | null = null;
+  if (collected.has('sslnegotiation')) {
+    const rawNeg = collected.get('sslnegotiation')![0].toLowerCase();
+    if (rawNeg !== 'postgres' && rawNeg !== 'direct') {
+      throw new Error(
+        'Invalid DATABASE_URL "sslnegotiation" parameter. Expected "postgres" or "direct".'
+      );
+    }
+    sslnegotiation = rawNeg;
+  }
+
+  // Reject internal URL contradictions (e.g., ssl=true&sslmode=disable or ssl=false&sslmode=require)
+  if (sslFlag === true && sslmode === 'disable') {
+    throw new Error(
+      'Incompatible DATABASE_URL SSL parameters: "ssl=true" conflicts with "sslmode=disable".'
+    );
+  }
+  if (sslFlag === false && sslmode !== null && URL_SSL_ENABLE_MODES.has(sslmode)) {
+    throw new Error(
+      'Incompatible DATABASE_URL SSL parameters: "ssl=false" conflicts with an SSL-enabling "sslmode".'
+    );
+  }
+  if (sslnegotiation === 'direct' && (sslFlag === false || sslmode === 'disable')) {
+    throw new Error(
+      'Incompatible DATABASE_URL SSL parameters: "sslnegotiation=direct" requires SSL to be enabled.'
+    );
+  }
+
+  return { sslmode, sslFlag, sslnegotiation };
+}
+
+/**
+ * Strips SSL-controlling query parameters from a PostgreSQL connection string so
+ * `pg` / `pg-connection-string` cannot override the authoritative `PoolConfig.ssl`
+ * object via `Object.assign({}, config, parse(config.connectionString))`.
+ * Preserves host, port, credentials, database name, and all unrelated query parameters.
+ * Never logs the input or output URL.
+ */
+export function normalizePgConnectionString(connectionString: string): string {
+  const trimmed = connectionString.trim();
+  const parsed = new URL(trimmed);
+
+  const keysToDelete: string[] = [];
+  for (const key of parsed.searchParams.keys()) {
+    if (URL_SSL_PARAM_NAMES.has(key.trim().toLowerCase())) {
+      keysToDelete.push(key);
+    }
+  }
+  for (const key of keysToDelete) {
+    parsed.searchParams.delete(key);
+  }
+
+  return parsed.toString();
+}
+
+/**
+ * Validates and resolves PostgreSQL TLS/SSL settings with DATABASE_SSL as the single
+ * authoritative policy.
+ * - Local development defaults to SSL disabled when DATABASE_SSL is unset and URL has no SSL params.
  * - Enabling SSL always enforces certificate verification (rejectUnauthorized: true).
  * - Supports optional custom PEM CA certificate via DATABASE_SSL_CA or DATABASE_SSL_CA_PATH.
- * - Rejects malformed, insecure (no-verify), incomplete, or conflicting SSL configurations
- *   without ever logging certificate contents or database credentials.
+ * - Rejects malformed, duplicate, insecure (no-verify / uselibpqcompat), URL file-based,
+ *   incomplete, or conflicting SSL configurations without ever logging certificate contents
+ *   or database credentials.
  */
 export function parseDatabaseSslConfig(
   envMap: NodeJS.ProcessEnv = process.env,
@@ -930,33 +1101,27 @@ export function parseDatabaseSslConfig(
   }
 
   const effectiveUrl = databaseUrlOverride ?? envMap.DATABASE_URL;
-  const urlSslMode = extractDatabaseUrlSslMode(effectiveUrl);
+  const urlSsl = inspectDatabaseUrlSslParams(effectiveUrl);
 
-  if (urlSslMode === 'no-verify') {
+  const urlDisablesSsl = urlSsl.sslmode === 'disable' || urlSsl.sslFlag === false;
+  const urlEnablesSsl =
+    (urlSsl.sslmode !== null && URL_SSL_ENABLE_MODES.has(urlSsl.sslmode)) ||
+    urlSsl.sslFlag === true ||
+    urlSsl.sslnegotiation === 'direct';
+
+  if (explicitSsl === true && urlDisablesSsl) {
     throw new Error(
-      'Invalid DATABASE_URL sslmode="no-verify": disabling TLS certificate verification is not permitted.'
+      'Incompatible SSL configuration: DATABASE_SSL is enabled while DATABASE_URL disables SSL.'
     );
   }
 
-  if (explicitSsl === true && urlSslMode === 'disable') {
+  if (explicitSsl === false && urlEnablesSsl) {
     throw new Error(
-      'Incompatible SSL configuration: DATABASE_SSL is enabled while DATABASE_URL specifies sslmode=disable.'
+      'Incompatible SSL configuration: DATABASE_SSL is disabled while DATABASE_URL specifies TLS/SSL parameters.'
     );
   }
 
-  if (
-    explicitSsl === false &&
-    (urlSslMode === 'require' || urlSslMode === 'verify-ca' || urlSslMode === 'verify-full')
-  ) {
-    throw new Error(
-      'Incompatible SSL configuration: DATABASE_SSL is disabled while DATABASE_URL requires SSL via sslmode.'
-    );
-  }
-
-  const enabled =
-    explicitSsl !== undefined
-      ? explicitSsl
-      : urlSslMode === 'verify-full' || urlSslMode === 'verify-ca' || urlSslMode === 'require';
+  const enabled = explicitSsl !== undefined ? explicitSsl : urlEnablesSsl;
 
   const hasInlineCa = !isUnsetEnvPlaceholder(envMap.DATABASE_SSL_CA, 'DATABASE_SSL_CA');
   const hasCaPath = !isUnsetEnvPlaceholder(envMap.DATABASE_SSL_CA_PATH, 'DATABASE_SSL_CA_PATH');
@@ -981,6 +1146,8 @@ export function parseDatabaseSslConfig(
     };
   }
 
+  const negotiationProp = urlSsl.sslnegotiation ? { sslnegotiation: urlSsl.sslnegotiation } : {};
+
   if (hasInlineCa) {
     const normalizedPem = String(envMap.DATABASE_SSL_CA).trim().replace(/\\n/g, '\n');
     if (!isValidPemCertificate(normalizedPem)) {
@@ -994,6 +1161,7 @@ export function parseDatabaseSslConfig(
       rejectUnauthorized: true,
       ca: normalizedPem,
       caSource: 'inline',
+      ...negotiationProp,
     };
   }
 
@@ -1024,6 +1192,7 @@ export function parseDatabaseSslConfig(
       rejectUnauthorized: true,
       ca: fileContent,
       caSource: 'file',
+      ...negotiationProp,
     };
   }
 
@@ -1031,6 +1200,7 @@ export function parseDatabaseSslConfig(
     enabled: true,
     mode: 'verify-full',
     rejectUnauthorized: true,
+    ...negotiationProp,
   };
 }
 

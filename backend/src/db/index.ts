@@ -6,7 +6,11 @@ import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
 import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres';
 import { Pool, type PoolConfig } from 'pg';
 import * as schema from './schema.ts';
-import { parseDatabasePoolConfig, parseDatabaseSslConfig } from '../config/env.ts';
+import {
+  normalizePgConnectionString,
+  parseDatabasePoolConfig,
+  parseDatabaseSslConfig,
+} from '../config/env.ts';
 
 let pgliteInstance: PGlite | null = null;
 let pgPoolInstance: Pool | null = null;
@@ -83,7 +87,9 @@ export function sanitizeDatabaseErrorMessage(err: unknown): string {
 
 /**
  * Builds a validated node-postgres PoolConfig from environment settings and connection URL.
- * Enforces validated pool limits/timeouts and strict TLS certificate verification when SSL is enabled.
+ * Normalizes the connectionString to strip SSL query parameters so `pg` / `pg-connection-string`
+ * cannot override the authoritative `PoolConfig.ssl` object (which enforces strict certificate
+ * verification and preserves custom CA certificates).
  */
 export function buildPgPoolConfig(
   connectionString: string,
@@ -91,9 +97,10 @@ export function buildPgPoolConfig(
 ): PoolConfig {
   const poolSettings = parseDatabasePoolConfig(envMap);
   const sslSettings = parseDatabaseSslConfig(envMap, connectionString);
+  const normalizedConnectionString = normalizePgConnectionString(connectionString);
 
   return {
-    connectionString,
+    connectionString: normalizedConnectionString,
     max: poolSettings.max,
     connectionTimeoutMillis: poolSettings.connectionTimeoutMillis,
     idleTimeoutMillis: poolSettings.idleTimeoutMillis,
@@ -104,6 +111,7 @@ export function buildPgPoolConfig(
           ...(sslSettings.ca ? { ca: sslSettings.ca } : {}),
         }
       : false,
+    ...(sslSettings.sslnegotiation ? { sslnegotiation: sslSettings.sslnegotiation } : {}),
   };
 }
 
