@@ -1,13 +1,19 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt, { SignOptions } from 'jsonwebtoken';
-import { env, validateProductionSecurityEnv } from '../config/env.ts';
+import { env, isUnsetEnvPlaceholder, validateProductionSecurityEnv } from '../config/env.ts';
 
 let ephemeralRuntimeSecret: string | null = null;
 
 function getJwtSecret(): string {
   validateProductionSecurityEnv(process.env);
-  const configured = (process.env.AUTH_SECRET || process.env.JWT_SECRET || '').trim();
+  const authSecret = isUnsetEnvPlaceholder(process.env.AUTH_SECRET, 'AUTH_SECRET')
+    ? ''
+    : String(process.env.AUTH_SECRET).trim();
+  const jwtSecret = isUnsetEnvPlaceholder(process.env.JWT_SECRET, 'JWT_SECRET')
+    ? ''
+    : String(process.env.JWT_SECRET).trim();
+  const configured = authSecret || jwtSecret;
   if (configured) {
     return configured;
   }

@@ -2,12 +2,14 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { getRawPgClient } from './index.ts';
 import { runMigrations } from './migrate.ts';
-import { env, isStrongDemoUserPassword } from '../config/env.ts';
+import { env, isStrongDemoUserPassword, isUnsetEnvPlaceholder } from '../config/env.ts';
 import { logSafeServerError } from '../middleware/error.middleware.ts';
 
 export function getDemoCredentials(): { email: string; password: string } {
   const email = 'demo@financetracker.dev';
-  const envPassword = (process.env.DEMO_USER_PASSWORD || '').trim();
+  const envPassword = isUnsetEnvPlaceholder(process.env.DEMO_USER_PASSWORD, 'DEMO_USER_PASSWORD')
+    ? ''
+    : String(process.env.DEMO_USER_PASSWORD).trim();
 
   if (process.env.NODE_ENV === 'production') {
     if (process.env.ENABLE_DEMO_SEED !== 'true') {

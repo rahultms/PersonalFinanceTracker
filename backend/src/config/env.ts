@@ -18,8 +18,10 @@ export interface ParsedOrigin {
 }
 
 const BODY_LIMIT_REGEX = /^\d+(?:\.\d+)?(?:b|kb|mb|gb)?$/i;
+const JWT_TIMESPAN_REGEX =
+  /^\d+(?:\.\d+)?\s*(?:ms|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?|y|yrs?|years?)$/i;
 
-function isUnsetEnvPlaceholder(raw: string | undefined, varName: string): boolean {
+export function isUnsetEnvPlaceholder(raw: string | undefined, varName: string): boolean {
   if (raw === undefined || raw === null) return true;
   const trimmed = String(raw).trim();
   return (
@@ -28,6 +30,22 @@ function isUnsetEnvPlaceholder(raw: string | undefined, varName: string): boolea
     trimmed === 'undefined' ||
     trimmed === 'null'
   );
+}
+
+/**
+ * Safely parses JWT_EXPIRES_IN so container placeholder strings (e.g. "JWT_EXPIRES_IN")
+ * or invalid timespans never crash jsonwebtoken.sign at runtime.
+ */
+export function parseJwtExpiresIn(raw: string | undefined, fallback = '24h'): string | number {
+  if (isUnsetEnvPlaceholder(raw, 'JWT_EXPIRES_IN')) {
+    return fallback;
+  }
+  const trimmed = String(raw).trim();
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : fallback;
+  }
+  return JWT_TIMESPAN_REGEX.test(trimmed) ? trimmed : fallback;
 }
 
 /**
@@ -276,9 +294,13 @@ export const env = {
   distPath: path.resolve(process.cwd(), 'dist'),
 
   // Authentication & JWT hardening
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '24h',
-  jwtIssuer: process.env.JWT_ISSUER || 'personal-finance-tracker',
-  jwtAudience: process.env.JWT_AUDIENCE || 'personal-finance-tracker-client',
+  jwtExpiresIn: parseJwtExpiresIn(process.env.JWT_EXPIRES_IN, '24h'),
+  jwtIssuer: isUnsetEnvPlaceholder(process.env.JWT_ISSUER, 'JWT_ISSUER')
+    ? 'personal-finance-tracker'
+    : String(process.env.JWT_ISSUER).trim(),
+  jwtAudience: isUnsetEnvPlaceholder(process.env.JWT_AUDIENCE, 'JWT_AUDIENCE')
+    ? 'personal-finance-tracker-client'
+    : String(process.env.JWT_AUDIENCE).trim(),
   bcryptRounds: Math.min(14, Math.max(10, Number(process.env.BCRYPT_ROUNDS) || 12)),
 
   // OTP & Password Reset Security
@@ -304,6 +326,7 @@ export function isWeakOrPlaceholderSecret(secret: string): boolean {
  * Validates whether a production demo-seed secret is sufficiently strong.
  */
 export function isStrongDemoSeedSecret(secret: string): boolean {
+  if (isUnsetEnvPlaceholder(secret, 'DEMO_SEED_SECRET')) return false;
   const trimmed = secret.trim();
   if (trimmed.length < 24) return false;
   if (PLACEHOLDER_SECRETS.has(trimmed.toLowerCase())) return false;
@@ -314,6 +337,7 @@ export function isStrongDemoSeedSecret(secret: string): boolean {
  * Validates whether a production demo user password is strong and non-default.
  */
 export function isStrongDemoUserPassword(password: string): boolean {
+  if (isUnsetEnvPlaceholder(password, 'DEMO_USER_PASSWORD')) return false;
   const trimmed = password.trim();
   if (trimmed.length < 12) return false;
   if (trimmed === DEFAULT_DEV_DEMO_PASSWORD) return false;
@@ -331,7 +355,13 @@ export function validateProductionSecurityEnv(envMap: NodeJS.ProcessEnv = proces
 
   if (envMap.NODE_ENV !== 'production') return;
 
-  const secret = (envMap.AUTH_SECRET || envMap.JWT_SECRET || '').trim();
+  const authSecret = isUnsetEnvPlaceholder(envMap.AUTH_SECRET, 'AUTH_SECRET')
+    ? ''
+    : String(envMap.AUTH_SECRET).trim();
+  const jwtSecret = isUnsetEnvPlaceholder(envMap.JWT_SECRET, 'JWT_SECRET')
+    ? ''
+    : String(envMap.JWT_SECRET).trim();
+  const secret = authSecret || jwtSecret;
   if (!secret) {
     throw new Error('AUTH_SECRET environment variable is strictly required in production.');
   }
