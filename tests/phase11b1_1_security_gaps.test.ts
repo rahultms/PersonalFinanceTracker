@@ -739,17 +739,41 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
         },
       });
 
-      const anonCsrfForClient = await fetchAnonCsrf();
+      const cookieJar = new Map<string, string>();
       const originalFetch = globalThis.fetch;
-      globalThis.fetch = ((input: any, init?: any) => {
+      globalThis.fetch = (async (input: any, init?: any) => {
         if (typeof input === 'string' && input.startsWith('/api/')) {
+          assert.equal(init?.credentials, 'include', `Expected credentials: 'include' for ${input}`);
           const nextHeaders: Record<string, string> = {
             ...(init?.headers || {}),
             Origin: baseUrl,
-            Cookie: `${anonCsrfForClient.cookieName}=${anonCsrfForClient.csrfToken}`,
-            'X-CSRF-Token': anonCsrfForClient.csrfToken,
           };
-          return originalFetch(`${baseUrl}${input}`, { ...init, headers: nextHeaders });
+          if (cookieJar.size > 0) {
+            nextHeaders.Cookie = Array.from(cookieJar.entries())
+              .map(([k, v]) => `${k}=${v}`)
+              .join('; ');
+          }
+          const res = await originalFetch(`${baseUrl}${input}`, { ...init, headers: nextHeaders });
+          const setCookies: string[] =
+            typeof (res.headers as any).getSetCookie === 'function'
+              ? (res.headers as any).getSetCookie()
+              : res.headers.get('set-cookie')
+                ? [res.headers.get('set-cookie')!]
+                : [];
+          for (const raw of setCookies) {
+            const pair = raw.split(';')[0];
+            const eq = pair.indexOf('=');
+            if (eq > 0) {
+              const name = pair.slice(0, eq).trim();
+              const value = pair.slice(eq + 1).trim();
+              if (!value || /Max-Age=0/i.test(raw)) {
+                cookieJar.delete(name);
+              } else {
+                cookieJar.set(name, value);
+              }
+            }
+          }
+          return res;
         }
         return originalFetch(input, init);
       }) as typeof fetch;

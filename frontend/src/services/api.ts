@@ -37,62 +37,288 @@ import {
   IdentifierChangePreview,
 } from '../types/index.ts';
 
-const TOKEN_KEY = 'finance_tracker_jwt_token';
+const LEGACY_TOKEN_KEY = 'finance_tracker_jwt_token';
+const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+export type CsrfScope = 'anonymous' | 'authenticated';
+
+export interface CsrfBootstrapResponse {
+  csrfToken: string;
+  scope: CsrfScope;
 }
 
-export function setStoredToken(token: string) {
-  localStorage.setItem(TOKEN_KEY, token);
+export interface AuthSessionResult {
+  user: User;
+  csrfToken: string;
 }
 
-export function clearStoredToken() {
-  localStorage.removeItem(TOKEN_KEY);
-}
+let inMemoryCsrfToken: string | null = null;
+let inMemoryCsrfScope: CsrfScope | null = null;
+let csrfBootstrapInFlight: Promise<CsrfBootstrapResponse> | null = null;
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const token = getStoredToken();
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-    ...(options.headers || {}),
-  };
-
-  if (token) {
-    (headers as any)['Authorization'] = `Bearer ${token}`;
-  }
-
-  const response = await fetch(endpoint, {
-    ...options,
-    headers,
-  });
-
-  const data: ApiResponse<T> = await response.json().catch(() => ({
-    success: false,
-    error: 'Server returned an invalid response',
-  }));
-
-  if (!response.ok || !data.success) {
-    if (response.status === 401) {
-      // Clear token on authentication failure
-      clearStoredToken();
-      window.dispatchEvent(new Event('auth_unauthorized'));
+/**
+ * One-time migration cleanup: removes only the legacy JWT localStorage key
+ * without touching unrelated browser storage entries (e.g. theme preferences).
+ */
+export function clearLegacyStoredJwt(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(LEGACY_TOKEN_KEY);
+    } else if (typeof globalThis !== 'undefined' && (globalThis as any).localStorage) {
+      (globalThis as any).localStorage.removeItem(LEGACY_TOKEN_KEY);
     }
-    throw new Error(data.error || 'An unexpected error occurred');
+  } catch {
+    // Ignore restricted storage environments (privacy mode, sandboxed iframes, SSR)
   }
+}
 
-  return data.data as T;
+export function getInMemoryCsrfToken(): string | null {
+  return inMemoryCsrfToken;
+}
+
+export function getInMemoryCsrfScope(): CsrfScope | null {
+  return inMemoryCsrfScope;
+}
+
+export function setInMemoryCsrfToken(token: string, scope: CsrfScope): void {
+  inMemoryCsrfToken = token;
+  inMemoryCsrfScope = scope;
+}
+
+export function clearInMemoryCsrfToken(): void {
+  inMemoryCsrfToken = null;
+  inMemoryCsrfScope = null;
+}
+
+function normalizeHttpMethod(method?: string): string {
+  return (method || 'GET').toUpperCase();
+}
+
+function isStateChangingMethod(method?: string): boolean {
+  return !SAFE_HTTP_METHODS.has(normalizeHttpMethod(method));
+}
+
+function handleUnauthorizedResponse(options?: {
+  suppressEvent?: boolean;
+  preserveAnonymousCsrf?: boolean;
+}): void {
+  if (!options?.preserveAnonymousCsrf || inMemoryCsrfScope === 'authenticated') {
+    clearInMemoryCsrfToken();
+  }
+  if (!options?.suppressEvent && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new Event('auth_unauthorized'));
+  }
+}
+
+function buildHeaders(
+  baseHeaders: HeadersInit | undefined,
+  extraHeaders?: Record<string, string>,
+  includeJsonContentType = true
+): Record<string, string> {
+  const merged: Record<string, string> = {};
+  if (includeJsonContentType) {
+    merged['Content-Type'] = 'application/json';
+  }
+  if (baseHeaders) {
+    if (typeof Headers !== 'undefined' && baseHeaders instanceof Headers) {
+      baseHeaders.forEach((value, key) => {
+        if (key.toLowerCase() !== 'authorization') {
+          merged[key] = value;
+        }
+      });
+    } else if (Array.isArray(baseHeaders)) {
+      for (const [key, value] of baseHeaders) {
+        if (key.toLowerCase() !== 'authorization') {
+          merged[key] = value;
+        }
+      }
+    } else {
+      for (const [key, value] of Object.entries(baseHeaders)) {
+        if (value !== undefined && key.toLowerCase() !== 'authorization') {
+          merged[key] = String(value);
+        }
+      }
+    }
+  }
+  if (extraHeaders) {
+    for (const [key, value] of Object.entries(extraHeaders)) {
+      if (key.toLowerCase() !== 'authorization') {
+        merged[key] = value;
+      }
+    }
+  }
+  return merged;
 }
 
 export class ApiRequestError extends Error {
   status?: number;
   retryAfterSeconds?: number;
+  code?: string;
 
-  constructor(message: string, status?: number, retryAfterSeconds?: number) {
+  constructor(message: string, status?: number, retryAfterSeconds?: number, code?: string) {
     super(message);
     this.name = 'ApiRequestError';
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.code = code;
+  }
+}
+
+/**
+ * Fetches a fresh CSRF token from GET /api/auth/csrf with credentials included
+ * and retains it strictly in memory. Concurrent callers share the in-flight request
+ * unless force=true is explicitly requested.
+ */
+export async function bootstrapCsrfToken(options?: { force?: boolean }): Promise<CsrfBootstrapResponse> {
+  const force = Boolean(options?.force);
+
+  if (!force && csrfBootstrapInFlight) {
+    return csrfBootstrapInFlight;
+  }
+
+  const promise = (async (): Promise<CsrfBootstrapResponse> => {
+    const response = await fetch('/api/auth/csrf', {
+      method: 'GET',
+      credentials: 'include',
+    });
+
+    const payload = (await response.json().catch(() => ({
+      success: false,
+      error: 'Failed to initialize security token',
+    }))) as {
+      success?: boolean;
+      csrfToken?: string;
+      scope?: CsrfScope;
+      error?: string;
+    };
+
+    if (
+      !response.ok ||
+      !payload.success ||
+      typeof payload.csrfToken !== 'string' ||
+      payload.csrfToken.length === 0 ||
+      (payload.scope !== 'anonymous' && payload.scope !== 'authenticated')
+    ) {
+      clearInMemoryCsrfToken();
+      throw new ApiRequestError(
+        payload.error || 'Failed to initialize CSRF security token',
+        response.status
+      );
+    }
+
+    setInMemoryCsrfToken(payload.csrfToken, payload.scope);
+    return {
+      csrfToken: payload.csrfToken,
+      scope: payload.scope,
+    };
+  })();
+
+  csrfBootstrapInFlight = promise;
+  try {
+    return await promise;
+  } finally {
+    if (csrfBootstrapInFlight === promise) {
+      csrfBootstrapInFlight = null;
+    }
+  }
+}
+
+async function ensureCsrfToken(requiredScope: CsrfScope): Promise<string> {
+  if (inMemoryCsrfToken && inMemoryCsrfScope === requiredScope) {
+    return inMemoryCsrfToken;
+  }
+
+  const bootstrapped = await bootstrapCsrfToken({
+    force: inMemoryCsrfToken !== null,
+  });
+  return bootstrapped.csrfToken;
+}
+
+interface InternalRequestConfig {
+  csrfScope?: CsrfScope;
+  suppressUnauthorizedEvent?: boolean;
+  preserveAnonymousCsrfOn401?: boolean;
+  skipUnauthorizedForErrorMessage?: string;
+}
+
+async function request<T>(
+  endpoint: string,
+  options: RequestInit = {},
+  config: InternalRequestConfig = {}
+): Promise<T> {
+  const method = normalizeHttpMethod(options.method);
+  const mutating = isStateChangingMethod(method);
+  const csrfScope: CsrfScope = config.csrfScope ?? 'authenticated';
+
+  let csrfToken: string | undefined;
+  if (mutating) {
+    csrfToken = await ensureCsrfToken(csrfScope);
+  }
+
+  let hasRetriedCsrf = false;
+
+  while (true) {
+    const headers = buildHeaders(
+      options.headers,
+      mutating && csrfToken ? { 'X-CSRF-Token': csrfToken } : undefined,
+      true
+    );
+
+    const response = await fetch(endpoint, {
+      ...options,
+      method,
+      credentials: 'include',
+      headers,
+    });
+
+    const data = (await response.json().catch(() => ({
+      success: false,
+      error: 'Server returned an invalid response',
+    }))) as ApiResponse<T> & { code?: string };
+
+    if (!response.ok || !data.success) {
+      if (
+        mutating &&
+        !hasRetriedCsrf &&
+        response.status === 403 &&
+        data.code === 'CSRF_INVALID'
+      ) {
+        hasRetriedCsrf = true;
+        const refreshed = await bootstrapCsrfToken({ force: true });
+        if (csrfScope === 'authenticated' && refreshed.scope !== 'authenticated') {
+          throw new ApiRequestError(
+            data.error || 'Invalid or missing CSRF token.',
+            response.status,
+            undefined,
+            data.code
+          );
+        }
+        csrfToken = refreshed.csrfToken;
+        continue;
+      }
+
+      if (response.status === 401) {
+        const isExpectedCredentialError =
+          Boolean(config.skipUnauthorizedForErrorMessage) &&
+          data.error === config.skipUnauthorizedForErrorMessage;
+
+        if (!isExpectedCredentialError) {
+          handleUnauthorizedResponse({
+            suppressEvent: config.suppressUnauthorizedEvent,
+            preserveAnonymousCsrf: config.preserveAnonymousCsrfOn401 ?? true,
+          });
+        }
+      }
+
+      throw new ApiRequestError(
+        data.error || 'An unexpected error occurred',
+        response.status,
+        undefined,
+        data.code
+      );
+    }
+
+    return data.data as T;
   }
 }
 
@@ -100,40 +326,71 @@ async function publicAuthRequest<T>(
   endpoint: string,
   body: Record<string, unknown>
 ): Promise<{ message: string; data: T }> {
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
+  let csrfToken = await ensureCsrfToken('anonymous');
+  let hasRetriedCsrf = false;
+
+  while (true) {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify(body),
+    });
+
+    const payload = (await response.json().catch(() => ({
+      success: false,
+      error: 'Server returned an invalid response',
+    }))) as ApiResponse<T> & { retryAfterSeconds?: number; code?: string };
+
+    if (!response.ok || !payload.success) {
+      if (!hasRetriedCsrf && response.status === 403 && payload.code === 'CSRF_INVALID') {
+        hasRetriedCsrf = true;
+        const refreshed = await bootstrapCsrfToken({ force: true });
+        csrfToken = refreshed.csrfToken;
+        continue;
+      }
+
+      const retryHeader = response.headers.get('retry-after');
+      const parsedHeader = retryHeader ? Number.parseInt(retryHeader, 10) : NaN;
+      const retryAfterSeconds =
+        typeof payload.retryAfterSeconds === 'number' && Number.isFinite(payload.retryAfterSeconds)
+          ? payload.retryAfterSeconds
+          : Number.isFinite(parsedHeader)
+            ? parsedHeader
+            : undefined;
+
+      throw new ApiRequestError(
+        payload.error || 'An unexpected error occurred',
+        response.status,
+        retryAfterSeconds,
+        payload.code
+      );
+    }
+
+    return {
+      message: payload.message || '',
+      data: payload.data as T,
+    };
+  }
+}
+
+async function downloadAuthenticatedBlob(endpoint: string, fallbackError: string): Promise<Blob> {
+  const res = await fetch(endpoint, {
+    method: 'GET',
+    credentials: 'include',
   });
 
-  const payload = (await response.json().catch(() => ({
-    success: false,
-    error: 'Server returned an invalid response',
-  }))) as ApiResponse<T> & { retryAfterSeconds?: number };
-
-  if (!response.ok || !payload.success) {
-    const retryHeader = response.headers.get('retry-after');
-    const parsedHeader = retryHeader ? Number.parseInt(retryHeader, 10) : NaN;
-    const retryAfterSeconds =
-      typeof payload.retryAfterSeconds === 'number' && Number.isFinite(payload.retryAfterSeconds)
-        ? payload.retryAfterSeconds
-        : Number.isFinite(parsedHeader)
-          ? parsedHeader
-          : undefined;
-
-    throw new ApiRequestError(
-      payload.error || 'An unexpected error occurred',
-      response.status,
-      retryAfterSeconds
-    );
+  if (!res.ok) {
+    if (res.status === 401) {
+      handleUnauthorizedResponse({ preserveAnonymousCsrf: true });
+    }
+    throw new ApiRequestError(fallbackError, res.status);
   }
 
-  return {
-    message: payload.message || '',
-    data: payload.data as T,
-  };
+  return res.blob();
 }
 
 export interface PasswordResetRequestResult {
@@ -156,30 +413,98 @@ export interface PasswordResetConfirmResult {
 export const api = {
   // Auth API
   auth: {
-    register: (body: { name: string; email: string; password: string; currency?: string; timezone?: string }) =>
-      request<{ user: User; token: string }>('/api/auth/register', {
-        method: 'POST',
-        body: JSON.stringify(body),
-      }),
-    login: (body: { email: string; password: string }) =>
-      request<{ user: User; token: string }>('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify(body),
-      }),
-    me: () => request<User>('/api/auth/me'),
+    getCsrf: (options?: { force?: boolean }) => bootstrapCsrfToken(options),
+    register: async (body: {
+      name: string;
+      email: string;
+      password: string;
+      currency?: string;
+      timezone?: string;
+    }): Promise<AuthSessionResult> => {
+      const result = await request<AuthSessionResult>(
+        '/api/auth/register',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+        {
+          csrfScope: 'anonymous',
+          suppressUnauthorizedEvent: true,
+          preserveAnonymousCsrfOn401: true,
+        }
+      );
+      if (result?.csrfToken) {
+        setInMemoryCsrfToken(result.csrfToken, 'authenticated');
+      }
+      return result;
+    },
+    login: async (body: { email: string; password: string }): Promise<AuthSessionResult> => {
+      const result = await request<AuthSessionResult>(
+        '/api/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+        {
+          csrfScope: 'anonymous',
+          suppressUnauthorizedEvent: true,
+          preserveAnonymousCsrfOn401: true,
+        }
+      );
+      if (result?.csrfToken) {
+        setInMemoryCsrfToken(result.csrfToken, 'authenticated');
+      }
+      return result;
+    },
+    me: () =>
+      request<User>(
+        '/api/auth/me',
+        { method: 'GET' },
+        { suppressUnauthorizedEvent: true, preserveAnonymousCsrfOn401: true }
+      ),
     updateProfile: (body: { name?: string; currency?: string; timezone?: string }) =>
       request<User>('/api/auth/profile', {
         method: 'PUT',
         body: JSON.stringify(body),
       }),
-    logout: () =>
-      request<{ message: string }>('/api/auth/logout', {
-        method: 'POST',
-      }),
-    logoutAll: () =>
-      request<{ message: string }>('/api/auth/logout-all', {
-        method: 'POST',
-      }),
+    changePassword: async (body: {
+      currentPassword: string;
+      newPassword: string;
+    }): Promise<{ csrfToken: string }> => {
+      const result = await request<{ csrfToken: string }>(
+        '/api/auth/change-password',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+        {
+          csrfScope: 'authenticated',
+          skipUnauthorizedForErrorMessage: 'Current password is incorrect.',
+        }
+      );
+      if (result?.csrfToken) {
+        setInMemoryCsrfToken(result.csrfToken, 'authenticated');
+      }
+      return result;
+    },
+    logout: async () => {
+      try {
+        return await request<{ message: string }>('/api/auth/logout', {
+          method: 'POST',
+        });
+      } finally {
+        clearInMemoryCsrfToken();
+      }
+    },
+    logoutAll: async () => {
+      try {
+        return await request<{ message: string }>('/api/auth/logout-all', {
+          method: 'POST',
+        });
+      } finally {
+        clearInMemoryCsrfToken();
+      }
+    },
     requestPasswordReset: async (email: string): Promise<PasswordResetRequestResult> => {
       const res = await publicAuthRequest<{
         expiresInMinutes: number;
@@ -213,6 +538,7 @@ export const api = {
       newPassword: string;
     }): Promise<PasswordResetConfirmResult> => {
       const res = await publicAuthRequest<undefined>('/api/auth/password-reset/confirm', body);
+      clearInMemoryCsrfToken();
       return {
         message: res.message || 'Password has been reset successfully.',
       };
@@ -393,10 +719,23 @@ export const api = {
 
   // Seed Demo API
   seed: {
-    demo: () =>
-      request<{ user: User; token: string }>('/api/seed/demo', {
-        method: 'POST',
-      }),
+    demo: async (): Promise<AuthSessionResult> => {
+      const result = await request<AuthSessionResult>(
+        '/api/seed/demo',
+        {
+          method: 'POST',
+        },
+        {
+          csrfScope: 'anonymous',
+          suppressUnauthorizedEvent: true,
+          preserveAnonymousCsrfOn401: true,
+        }
+      );
+      if (result?.csrfToken) {
+        setInMemoryCsrfToken(result.csrfToken, 'authenticated');
+      }
+      return result;
+    },
   },
 
   // Investments API
@@ -756,12 +1095,7 @@ export const api = {
         body: JSON.stringify(params),
       }),
     downloadBackup: async () => {
-      const token = getStoredToken();
-      const res = await fetch('/api/export/backup', {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error('Failed to export backup');
-      const blob = await res.blob();
+      const blob = await downloadAuthenticatedBlob('/api/export/backup', 'Failed to export backup');
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -772,12 +1106,10 @@ export const api = {
       window.URL.revokeObjectURL(url);
     },
     downloadTransactionsCsv: async () => {
-      const token = getStoredToken();
-      const res = await fetch('/api/export/transactions.csv', {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error('Failed to export transactions CSV');
-      const blob = await res.blob();
+      const blob = await downloadAuthenticatedBlob(
+        '/api/export/transactions.csv',
+        'Failed to export transactions CSV'
+      );
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -788,12 +1120,10 @@ export const api = {
       window.URL.revokeObjectURL(url);
     },
     downloadInvestmentsCsv: async () => {
-      const token = getStoredToken();
-      const res = await fetch('/api/export/investments.csv', {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error('Failed to export investments CSV');
-      const blob = await res.blob();
+      const blob = await downloadAuthenticatedBlob(
+        '/api/export/investments.csv',
+        'Failed to export investments CSV'
+      );
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -825,16 +1155,10 @@ export const api = {
         body: JSON.stringify({ financialYear }),
       }),
     exportReport: async (financialYear: string, format: 'csv' | 'json') => {
-      const token = getStoredToken();
-      const res = await fetch(
+      return downloadAuthenticatedBlob(
         `/api/tax/export?financialYear=${encodeURIComponent(financialYear)}&format=${format}`,
-        {
-          credentials: 'include',
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        }
+        'Export failed'
       );
-      if (!res.ok) throw new Error(`Export failed (${res.statusText || res.status})`);
-      return res.blob();
     },
   },
 };
