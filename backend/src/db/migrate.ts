@@ -1,12 +1,27 @@
 import crypto from 'crypto';
-import { getRawPgClient } from './index.ts';
+import {
+  getRawPgClient,
+  withPostgresMigrationLock,
+  type MigrationLockOptions,
+  type RawSqlClient,
+} from './index.ts';
 import { logSafeServerError } from '../middleware/error.middleware.ts';
 
-export async function runMigrations() {
-  console.log('Running PostgreSQL database migrations...');
-  const client = await getRawPgClient();
+export interface RunMigrationsOptions extends MigrationLockOptions {
+  /** Optional custom migration body override (strictly for isolated lock/concurrency tests). */
+  migrationStepFn?: (client: RawSqlClient) => Promise<void>;
+}
 
-  // Create tables using pure standard PostgreSQL DDL
+export async function runMigrations(options: RunMigrationsOptions = {}) {
+  console.log('Running PostgreSQL database migrations...');
+
+  await withPostgresMigrationLock(async (client) => {
+    if (options.migrationStepFn) {
+      await options.migrationStepFn(client);
+      return;
+    }
+
+    // Create tables using pure standard PostgreSQL DDL
   const migrationSql = `
     -- Users Table
     CREATE TABLE IF NOT EXISTS users (
@@ -888,21 +903,22 @@ export async function runMigrations() {
     { name: 'Other Expense', type: 'EXPENSE', icon: 'MoreHorizontal', color: '#64748B', isSystem: true },
   ];
 
-  for (const cat of defaultCategories) {
-    const check = await client.query(
-      `SELECT id FROM categories WHERE name = $1 AND is_system = TRUE LIMIT 1`,
-      [cat.name]
-    );
-    if (check.rows.length === 0) {
-      const catId = crypto.randomUUID();
-      await client.query(
-        `INSERT INTO categories (id, name, type, icon, color, is_system) VALUES ($1, $2, $3, $4, $5, $6)`,
-        [catId, cat.name, cat.type, cat.icon, cat.color, cat.isSystem]
+    for (const cat of defaultCategories) {
+      const check = await client.query(
+        `SELECT id FROM categories WHERE name = $1 AND is_system = TRUE LIMIT 1`,
+        [cat.name]
       );
+      if (check.rows.length === 0) {
+        const catId = crypto.randomUUID();
+        await client.query(
+          `INSERT INTO categories (id, name, type, icon, color, is_system) VALUES ($1, $2, $3, $4, $5, $6)`,
+          [catId, cat.name, cat.type, cat.icon, cat.color, cat.isSystem]
+        );
+      }
     }
-  }
 
-  console.log('Database migrations and system categories initialized successfully!');
+    console.log('Database migrations and system categories initialized successfully!');
+  }, options);
 }
 
 export async function getPeriodProtectionStatus(): Promise<{

@@ -8,6 +8,7 @@ import { Pool, type PoolConfig } from 'pg';
 import * as schema from './schema.ts';
 import {
   normalizePgConnectionString,
+  parseDatabaseOperationalConfig,
   parseDatabasePoolConfig,
   parseDatabaseSslConfig,
 } from '../config/env.ts';
@@ -22,7 +23,35 @@ export type DatabaseErrorCode =
   | 'PRODUCTION_DATABASE_REQUIRED'
   | 'PRODUCTION_POSTGRES_CONNECTION_FAILED'
   | 'PGLITE_INIT_FAILED'
-  | 'DATABASE_NOT_INITIALIZED';
+  | 'DATABASE_NOT_INITIALIZED'
+  | 'MIGRATION_LOCK_TIMEOUT'
+  | 'MIGRATION_LOCK_CONNECTION_FAILED';
+
+/**
+ * Stable, documented PostgreSQL session-level advisory lock key pair for startup migrations:
+ * - Class ID: 0x5046544D (1346786381, ASCII "PFTM" = Personal Finance Tracker Migrations)
+ * - Object ID: 1
+ * Using two signed 32-bit integers avoids JS 53-bit precision ambiguity and namespaces
+ * the lock safely away from per-email/per-instrument advisory locks used elsewhere.
+ */
+export const POSTGRES_MIGRATION_ADVISORY_LOCK_KEY = {
+  classId: 0x5046544d,
+  objId: 1,
+} as const;
+
+export interface RawSqlClient {
+  query: (sqlText: string, params?: any[]) => Promise<{ rows: any[] }>;
+  exec: (sqlText: string) => Promise<void>;
+}
+
+export interface MigrationLockOptions {
+  /** Bounded timeout in ms to wait for the PostgreSQL migration advisory lock. */
+  lockTimeoutMs?: number;
+  /** Polling interval in ms between pg_try_advisory_lock attempts. */
+  pollIntervalMs?: number;
+  /** Optional sanitized logger callback (primarily for isolated tests). */
+  onLockLog?: (message: string) => void;
+}
 
 export class DatabaseInitializationError extends Error {
   public readonly code: DatabaseErrorCode;
@@ -371,6 +400,222 @@ export async function closeDb() {
   }
   dbInstance = null;
   activeBackend = null;
+}
+
+/**
+ * Executes a lightweight live database connectivity check (`SELECT 1`) with a strictly
+ * bounded timeout. Returns `true` only if the active database responds within `timeoutMs`.
+ * Never throws and never exposes credentials or raw internal database error details.
+ */
+export async function pingDatabase(
+  timeoutMs: number = parseDatabaseOperationalConfig(process.env).healthCheckTimeoutMillis
+): Promise<boolean> {
+  if (!isDatabaseConnected()) {
+    return false;
+  }
+
+  const effectiveTimeoutMs = Math.max(50, Math.floor(timeoutMs));
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const probePromise: Promise<boolean> = (async () => {
+    try {
+      if (pgPoolInstance) {
+        await pgPoolInstance.query('SELECT 1');
+        return true;
+      }
+      if (pgliteInstance) {
+        await pgliteInstance.query('SELECT 1');
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  })();
+
+  // Prevent unhandled rejection if probe settles after timeout
+  probePromise.catch(() => {});
+
+  const timeoutPromise = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), effectiveTimeoutMs);
+  });
+
+  try {
+    return await Promise.race([probePromise, timeoutPromise]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * Executes a migration callback under a PostgreSQL session-level advisory lock using a
+ * single dedicated checked-out PoolClient for lock acquisition, all migration SQL, and
+ * guaranteed lock release in `finally`.
+ *
+ * - PostgreSQL path: acquires `pg_try_advisory_lock(classId, objId)` within a bounded
+ *   timeout, runs `callback(dedicatedClient)`, releases via `pg_advisory_unlock` on the
+ *   same connection, and destroys the client (`release(true)`) if connection loss occurs
+ *   so no poisoned or still-locked session can ever return to the pool.
+ * - PGlite path: bypasses PostgreSQL advisory-lock SQL completely and runs `callback`
+ *   against the PGlite client directly.
+ */
+export async function withPostgresMigrationLock<T>(
+  callback: (client: RawSqlClient) => Promise<T>,
+  options: MigrationLockOptions = {}
+): Promise<T> {
+  await getDb();
+
+  // PGlite path: never execute PostgreSQL multi-instance advisory-lock SQL against PGlite
+  if (!pgPoolInstance) {
+    if (!pgliteInstance) {
+      throw new DatabaseInitializationError('DATABASE_NOT_INITIALIZED', 'Database not initialized');
+    }
+    const pgliteClient: RawSqlClient = {
+      query: async (sqlText: string, params: any[] = []) => {
+        const res = await pgliteInstance!.query(sqlText, params);
+        return { rows: res.rows };
+      },
+      exec: async (sqlText: string) => {
+        await pgliteInstance!.exec(sqlText);
+      },
+    };
+    return await callback(pgliteClient);
+  }
+
+  const configuredLockTimeout = parseDatabaseOperationalConfig(process.env).migrationLockTimeoutMillis;
+  const lockTimeoutMs = Math.max(50, Math.floor(options.lockTimeoutMs ?? configuredLockTimeout));
+  const pollIntervalMs = Math.max(10, Math.floor(options.pollIntervalMs ?? 100));
+  const logFn = options.onLockLog ?? ((msg: string) => console.error(msg));
+  const { classId, objId } = POSTGRES_MIGRATION_ADVISORY_LOCK_KEY;
+
+  let dedicatedClient: any;
+  try {
+    dedicatedClient = await pgPoolInstance.connect();
+  } catch (connectErr) {
+    throw new DatabaseInitializationError(
+      'MIGRATION_LOCK_CONNECTION_FAILED',
+      `Failed to acquire dedicated PostgreSQL connection for migration lock (${sanitizeDatabaseErrorMessage(connectErr)}).`
+    );
+  }
+
+  let lockAcquired = false;
+  let clientBroken = false;
+
+  const onClientError = (err: unknown) => {
+    clientBroken = true;
+    try {
+      logFn(
+        `[PostgreSQL Migration Lock] Connection error on dedicated migration client: ${sanitizeDatabaseErrorMessage(err)}`
+      );
+    } catch {
+      // Never throw from client error listener
+    }
+  };
+
+  if (typeof dedicatedClient.on === 'function') {
+    dedicatedClient.on('error', onClientError);
+  }
+
+  try {
+    const deadline = Date.now() + lockTimeoutMs;
+
+    while (!lockAcquired) {
+      if (clientBroken) {
+        throw new DatabaseInitializationError(
+          'MIGRATION_LOCK_CONNECTION_FAILED',
+          'Dedicated PostgreSQL connection was lost while acquiring the migration advisory lock.'
+        );
+      }
+
+      let lockRes: { rows?: Array<{ locked?: boolean }> };
+      try {
+        lockRes = await dedicatedClient.query(
+          'SELECT pg_try_advisory_lock($1::integer, $2::integer) AS locked',
+          [classId, objId]
+        );
+      } catch (lockErr) {
+        clientBroken = true;
+        throw new DatabaseInitializationError(
+          'MIGRATION_LOCK_CONNECTION_FAILED',
+          `Failed while acquiring PostgreSQL migration advisory lock (${sanitizeDatabaseErrorMessage(lockErr)}).`
+        );
+      }
+
+      if (Boolean(lockRes?.rows?.[0]?.locked)) {
+        lockAcquired = true;
+        break;
+      }
+
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        throw new DatabaseInitializationError(
+          'MIGRATION_LOCK_TIMEOUT',
+          `Timed out after ${lockTimeoutMs}ms waiting to acquire PostgreSQL migration advisory lock (${classId}, ${objId}). Another instance may still be running migrations.`
+        );
+      }
+
+      await new Promise((resolve) => {
+        setTimeout(resolve, Math.min(pollIntervalMs, remainingMs));
+      });
+    }
+
+    const lockedClient: RawSqlClient = {
+      query: async (sqlText: string, params: any[] = []) => {
+        if (clientBroken) {
+          throw new DatabaseInitializationError(
+            'MIGRATION_LOCK_CONNECTION_FAILED',
+            'Dedicated PostgreSQL connection was lost while holding the migration advisory lock.'
+          );
+        }
+        const res = await dedicatedClient.query(sqlText, params);
+        return { rows: res.rows };
+      },
+      exec: async (sqlText: string) => {
+        if (clientBroken) {
+          throw new DatabaseInitializationError(
+            'MIGRATION_LOCK_CONNECTION_FAILED',
+            'Dedicated PostgreSQL connection was lost while holding the migration advisory lock.'
+          );
+        }
+        await dedicatedClient.query(sqlText);
+      },
+    };
+
+    return await callback(lockedClient);
+  } finally {
+    if (lockAcquired && !clientBroken) {
+      try {
+        await dedicatedClient.query(
+          'SELECT pg_advisory_unlock($1::integer, $2::integer) AS unlocked',
+          [classId, objId]
+        );
+      } catch (unlockErr) {
+        clientBroken = true;
+        try {
+          logFn(
+            `[PostgreSQL Migration Lock] Failed to unlock advisory lock cleanly; destroying dedicated client (${sanitizeDatabaseErrorMessage(unlockErr)}).`
+          );
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    if (typeof dedicatedClient.removeListener === 'function') {
+      dedicatedClient.removeListener('error', onClientError);
+    } else if (typeof dedicatedClient.off === 'function') {
+      dedicatedClient.off('error', onClientError);
+    }
+
+    try {
+      // Passing `true` destroys a broken/potentially-locked connection instead of returning it to the pool
+      dedicatedClient.release(clientBroken ? true : undefined);
+    } catch {
+      // ignore release errors during cleanup
+    }
+  }
 }
 
 export async function getRawPgClient() {

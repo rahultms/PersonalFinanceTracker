@@ -2,8 +2,8 @@ import express, { type Express } from 'express';
 import type { Server } from 'http';
 import path from 'path';
 import { env, validateProductionSecurityEnv, type TrustProxyConfig } from './config/env.ts';
-import { createApp } from './app.ts';
-import { initDb, closeDb, sanitizeDatabaseErrorMessage } from './db/index.ts';
+import { createApp, type StartupLifecyclePhase } from './app.ts';
+import { initDb, closeDb, pingDatabase, sanitizeDatabaseErrorMessage } from './db/index.ts';
 import { runMigrations } from './db/migrate.ts';
 import { SIPSchedulerService } from './services/sip-scheduler.service.ts';
 
@@ -84,11 +84,13 @@ export interface StartServerOptions {
   isProduction?: boolean;
   /** Optional public frontend build directory override (defaults to env.clientDistPath). */
   clientDistPath?: string;
-  /** Dependency overrides for deterministic startup/migration/Vite testing. */
+  /** Dependency overrides for deterministic startup/migration/Vite/health testing. */
   initDbFn?: () => Promise<void>;
   runMigrationsFn?: () => Promise<void>;
   closeDbFn?: () => Promise<void>;
   loadViteFn?: () => Promise<{ createServer: typeof import('vite').createServer }>;
+  checkDatabaseHealth?: (timeoutMs: number) => Promise<boolean>;
+  healthCheckTimeoutMs?: number;
 }
 
 /**
@@ -102,14 +104,20 @@ export interface StartServerOptions {
  */
 export async function startServer(options: StartServerOptions = {}): Promise<Server> {
   let databaseConnected = false;
+  let migrationsRunning = false;
   let migrationsCompleted = false;
   let applicationReady = false;
+  let startupFailed = false;
+  let phase: StartupLifecyclePhase = 'db_init_pending';
 
   const doInitDb = options.initDbFn ?? (() => initDb());
   const doRunMigrations = options.runMigrationsFn ?? (() => runMigrations());
   const doCloseDb = options.closeDbFn ?? (() => closeDb());
   const loadVite = options.loadViteFn ?? (() => import('vite'));
   const isProd = options.isProduction ?? (process.env.NODE_ENV === 'production' || env.isProduction);
+  const liveDbCheck =
+    options.checkDatabaseHealth ??
+    (options.initDbFn ? undefined : (timeoutMs: number) => pingDatabase(timeoutMs));
 
   try {
     // Step 1: Fail fast on invalid production security configuration
@@ -120,17 +128,25 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
     databaseConnected = true;
 
     // Step 3: Run all required migrations BEFORE starting the HTTP server
+    migrationsRunning = true;
+    phase = 'migrations_running';
     await doRunMigrations();
+    migrationsRunning = false;
     migrationsCompleted = true;
     console.log('Database initialized and migrations completed successfully.');
 
-    // Step 4: Build Express app with live readiness state
+    // Step 4: Build Express app with live readiness state & bounded DB probe
     const app = createApp({
       trustProxy: options.trustProxy,
+      checkDatabaseHealth: liveDbCheck,
+      healthCheckTimeoutMs: options.healthCheckTimeoutMs,
       getReadinessState: () => ({
         databaseConnected,
+        migrationsRunning,
         migrationsCompleted,
         applicationReady,
+        startupFailed,
+        phase,
       }),
     });
 
@@ -156,6 +172,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
     const server = await new Promise<Server>((resolve, reject) => {
       const srv = app.listen(listenPort, listenHost, () => {
         applicationReady = true;
+        phase = 'ready';
         const addr = srv.address();
         const boundPort = typeof addr === 'object' && addr ? addr.port : listenPort;
         console.log(`Finance Tracker server running at http://${listenHost}:${boundPort}`);
@@ -189,7 +206,10 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 
     return server;
   } catch (err) {
+    phase = migrationsRunning ? 'migration_failed' : 'startup_failed';
+    migrationsRunning = false;
     applicationReady = false;
+    startupFailed = true;
     console.error('Server startup aborted:', sanitizeDatabaseErrorMessage(err));
     if (databaseConnected) {
       await doCloseDb().catch(() => {});

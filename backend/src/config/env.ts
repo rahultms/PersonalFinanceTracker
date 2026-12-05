@@ -40,6 +40,21 @@ export interface DatabasePoolConfig {
   statementTimeoutMillis: number;
 }
 
+export const DB_OPERATIONAL_DEFAULTS = {
+  healthCheckTimeoutMillis: 2_000,
+  migrationLockTimeoutMillis: 30_000,
+} as const;
+
+export const DB_OPERATIONAL_LIMITS = {
+  healthCheckTimeoutMillis: { min: 250, max: 30_000 },
+  migrationLockTimeoutMillis: { min: 1_000, max: 300_000 },
+} as const;
+
+export interface DatabaseOperationalConfig {
+  healthCheckTimeoutMillis: number;
+  migrationLockTimeoutMillis: number;
+}
+
 export type DatabaseSslMode = 'disable' | 'verify-full';
 
 export interface DatabaseSslConfig {
@@ -676,8 +691,9 @@ export const env = {
   // HttpOnly Cookie & CSRF Security Policy (Phase 11B.1.6 Step 2)
   cookieSecurity: parseCookieSecurityConfig(process.env),
 
-  // PostgreSQL Pool & SSL/TLS Configuration (Phase 11B.1.7 Step 3A)
+  // PostgreSQL Pool, Operational Timeouts & SSL/TLS Configuration (Phase 11B.1.7 Step 3A / 3B.1)
   dbPool: parseDatabasePoolConfig(process.env),
+  dbOps: parseDatabaseOperationalConfig(process.env),
   dbSsl: parseDatabaseSslConfig(process.env),
 } as const;
 
@@ -864,6 +880,29 @@ export function parseDatabasePoolConfig(
       'DB_STATEMENT_TIMEOUT_MS',
       DB_POOL_DEFAULTS.statementTimeoutMillis,
       DB_POOL_LIMITS.statementTimeoutMillis
+    ),
+  };
+}
+
+/**
+ * Validates and resolves bounded database operational timeouts (live readiness probe
+ * and PostgreSQL migration advisory-lock acquisition).
+ */
+export function parseDatabaseOperationalConfig(
+  envMap: NodeJS.ProcessEnv = process.env
+): DatabaseOperationalConfig {
+  return {
+    healthCheckTimeoutMillis: parseStrictPositiveIntegerEnv(
+      envMap,
+      'DB_HEALTH_CHECK_TIMEOUT_MS',
+      DB_OPERATIONAL_DEFAULTS.healthCheckTimeoutMillis,
+      DB_OPERATIONAL_LIMITS.healthCheckTimeoutMillis
+    ),
+    migrationLockTimeoutMillis: parseStrictPositiveIntegerEnv(
+      envMap,
+      'DB_MIGRATION_LOCK_TIMEOUT_MS',
+      DB_OPERATIONAL_DEFAULTS.migrationLockTimeoutMillis,
+      DB_OPERATIONAL_LIMITS.migrationLockTimeoutMillis
     ),
   };
 }
@@ -1211,10 +1250,11 @@ export function parseDatabaseSslConfig(
  * or database pool/SSL settings violate invariants.
  */
 export function validateProductionSecurityEnv(envMap: NodeJS.ProcessEnv = process.env): void {
-  // Always reject malformed CORS_ALLOWED_ORIGINS, cookie/CSRF, and database pool/SSL configuration at startup
+  // Always reject malformed CORS_ALLOWED_ORIGINS, cookie/CSRF, and database pool/SSL/timeout configuration at startup
   parseAllowedOrigins(envMap.CORS_ALLOWED_ORIGINS);
   parseCookieSecurityConfig(envMap);
   parseDatabasePoolConfig(envMap);
+  parseDatabaseOperationalConfig(envMap);
   parseDatabaseSslConfig(envMap);
 
   if (envMap.NODE_ENV !== 'production') return;

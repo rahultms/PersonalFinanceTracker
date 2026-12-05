@@ -5,6 +5,7 @@ import {
   originsMatchStrictly,
   parseAllowedOrigins,
   parseCookieSecurityConfig,
+  parseDatabaseOperationalConfig,
   parseOptionalAppOrigin,
   parseStrictOrigin,
   parseTrustProxyConfig,
@@ -12,13 +13,27 @@ import {
   type ParsedOrigin,
   type TrustProxyConfig,
 } from './config/env.ts';
+import { pingDatabase } from './db/index.ts';
 import { apiRouter } from './routes/index.ts';
 import { apiNotFoundHandler, centralizedErrorHandler } from './middleware/error.middleware.ts';
+
+export type StartupLifecyclePhase =
+  | 'db_init_pending'
+  | 'migrations_running'
+  | 'ready'
+  | 'startup_failed'
+  | 'migration_failed';
 
 export interface HealthReadinessState {
   databaseConnected: boolean;
   migrationsCompleted: boolean;
   applicationReady: boolean;
+  /** Optional explicit startup lifecycle phase; inferred safely when omitted. */
+  phase?: StartupLifecyclePhase;
+  /** True while startup migrations are actively running. */
+  migrationsRunning?: boolean;
+  /** True if startup or migrations failed. */
+  startupFailed?: boolean;
 }
 
 export interface CreateAppOptions {
@@ -28,6 +43,10 @@ export interface CreateAppOptions {
   isDbReady?: () => boolean;
   /** Structured readiness provider distinguishing DB connection, migrations, and application readiness. */
   getReadinessState?: () => HealthReadinessState;
+  /** Live bounded DB probe callback (defaults to pingDatabase for /api/health/ready). */
+  checkDatabaseHealth?: (timeoutMs: number) => Promise<boolean>;
+  /** Bounded timeout in ms for live DB health probes (defaults to DB_HEALTH_CHECK_TIMEOUT_MS). */
+  healthCheckTimeoutMs?: number;
   /** Explicit trusted reverse-proxy policy override (never permits blind `true` wildcard trust). */
   trustProxy?: TrustProxyConfig;
   /** Explicit CORS allowed origins override (validated strictly; defaults to CORS_ALLOWED_ORIGINS env). */
@@ -318,23 +337,146 @@ export function createApp(options: CreateAppOptions) {
     };
   };
 
-  // Health & readiness endpoint (never leaks internal DB credentials, SQL errors, or sensitive config)
-  app.get('/api/health', (_req, res) => {
-    const state = readState();
-    const dbReady = Boolean(state.databaseConnected && state.migrationsCompleted);
-    const isReady = Boolean(dbReady && state.applicationReady);
+  const resolveHealthTimeoutMs = (): number => {
+    if (options.healthCheckTimeoutMs !== undefined) {
+      return Math.max(50, Math.floor(options.healthCheckTimeoutMs));
+    }
+    try {
+      return parseDatabaseOperationalConfig(process.env).healthCheckTimeoutMillis;
+    } catch {
+      return env.dbOps.healthCheckTimeoutMillis;
+    }
+  };
 
-    return res.status(isReady ? 200 : 503).json({
-      status: isReady ? 'ok' : 'not_ready',
-      ready: isReady,
-      dbReady,
-      checks: {
-        database: state.databaseConnected ? 'ready' : 'unavailable',
-        migrations: state.migrationsCompleted ? 'ready' : 'pending',
-        application: state.applicationReady ? 'ready' : 'starting',
+  const runBoundedDbHealthCheck = async (
+    probeFn: (timeoutMs: number) => Promise<boolean>,
+    timeoutMs: number
+  ): Promise<boolean> => {
+    const effectiveTimeout = Math.max(50, Math.floor(timeoutMs));
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const probePromise: Promise<boolean> = Promise.resolve()
+      .then(() => probeFn(effectiveTimeout))
+      .then((ok) => Boolean(ok))
+      .catch(() => false);
+
+    const timeoutPromise = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), effectiveTimeout);
+      if (typeof timer.unref === 'function') {
+        timer.unref();
+      }
+    });
+
+    try {
+      return await Promise.race([probePromise, timeoutPromise]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+  };
+
+  const resolveLifecyclePhase = (state: HealthReadinessState): StartupLifecyclePhase => {
+    if (state.phase) {
+      return state.phase;
+    }
+    if (state.startupFailed) {
+      return state.databaseConnected && !state.migrationsCompleted
+        ? 'migration_failed'
+        : 'startup_failed';
+    }
+    if (state.migrationsRunning) {
+      return 'migrations_running';
+    }
+    if (state.databaseConnected && state.migrationsCompleted && state.applicationReady) {
+      return 'ready';
+    }
+    if (state.databaseConnected && !state.migrationsCompleted) {
+      return 'migrations_running';
+    }
+    return 'db_init_pending';
+  };
+
+  const evaluateReadinessPayload = async (liveProbeFn?: (timeoutMs: number) => Promise<boolean>) => {
+    const state = readState();
+    const phase = resolveLifecyclePhase(state);
+    const hasFailed =
+      Boolean(state.startupFailed) ||
+      phase === 'startup_failed' ||
+      phase === 'migration_failed';
+    const isMigrating = Boolean(state.migrationsRunning) || state.phase === 'migrations_running';
+
+    const startupComplete =
+      !hasFailed &&
+      !isMigrating &&
+      Boolean(state.databaseConnected) &&
+      Boolean(state.migrationsCompleted) &&
+      Boolean(state.applicationReady);
+
+    let dbHealthy = Boolean(state.databaseConnected);
+    if (liveProbeFn && state.databaseConnected && !hasFailed) {
+      dbHealthy = await runBoundedDbHealthCheck(liveProbeFn, resolveHealthTimeoutMs());
+    }
+
+    const dbReady = Boolean(dbHealthy && state.migrationsCompleted && !hasFailed && !isMigrating);
+    const isReady = Boolean(startupComplete && dbHealthy);
+
+    const migrationsCheck =
+      phase === 'migration_failed'
+        ? 'failed'
+        : isMigrating
+          ? 'running'
+          : state.migrationsCompleted
+            ? 'ready'
+            : 'pending';
+
+    const applicationCheck = hasFailed
+      ? 'failed'
+      : isReady
+        ? 'ready'
+        : state.applicationReady && !dbHealthy
+          ? 'not_ready'
+          : 'starting';
+
+    return {
+      statusCode: isReady ? 200 : 503,
+      body: {
+        status: isReady ? 'ok' : 'not_ready',
+        ready: isReady,
+        dbReady,
+        checks: {
+          database: dbHealthy ? 'ready' : 'unavailable',
+          migrations: migrationsCheck,
+          application: applicationCheck,
+        },
+        time: new Date().toISOString(),
       },
+    };
+  };
+
+  // Liveness endpoint: confirms Node.js process is alive without depending on DB or migrations
+  app.get('/api/health/live', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({
+      status: 'ok',
+      live: true,
       time: new Date().toISOString(),
     });
+  });
+
+  // Readiness endpoint: requires startup migrations + live bounded DB connectivity probe (SELECT 1)
+  app.get('/api/health/ready', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const probeFn = options.checkDatabaseHealth ?? ((timeoutMs: number) => pingDatabase(timeoutMs));
+    const result = await evaluateReadinessPayload(probeFn);
+    return res.status(result.statusCode).json(result.body);
+  });
+
+  // Backward-compatible health endpoint (preserves existing response fields; runs live probe when supplied)
+  app.get('/api/health', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const result = await evaluateReadinessPayload(options.checkDatabaseHealth);
+    return res.status(result.statusCode).json(result.body);
   });
 
   // Gate all operational API routes until database initialization and migrations complete
