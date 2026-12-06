@@ -1,17 +1,34 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { User } from '../types/index.ts';
 import {
   api,
   ApiRequestError,
   clearInMemoryCsrfToken,
   clearLegacyStoredJwt,
+  isApiTimeoutError,
+  isRequestAbortError,
 } from '../services/api.ts';
 import { getSafeErrorMessage, isDemoLoginEnabled } from '../utils/runtimeEnv.ts';
 
+export type AuthInitStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'error';
+
 export interface AuthBootstrapResult {
+  status: Exclude<AuthInitStatus, 'loading'>;
   user: User | null;
   authInitError: string | null;
 }
+
+export interface AuthSessionState {
+  user: User | null;
+  authInitStatus: AuthInitStatus;
+  authInitError: string | null;
+}
+
+export const INITIAL_AUTH_SESSION_STATE: Readonly<AuthSessionState> = Object.freeze({
+  user: null,
+  authInitStatus: 'loading',
+  authInitError: null,
+});
 
 export interface LogoutResult {
   success: boolean;
@@ -19,10 +36,17 @@ export interface LogoutResult {
   error?: Error;
 }
 
+export interface InitializeAuthSessionOptions {
+  force?: boolean;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  authInitStatus: AuthInitStatus;
   authInitError: string | null;
   login: (email: string, password: string) => Promise<void>;
   register: (data: { name: string; email: string; password: string; currency?: string }) => Promise<void>;
@@ -32,65 +56,164 @@ interface AuthContextType {
   updateProfile: (data: { name?: string; currency?: string; timezone?: string }) => Promise<void>;
   loadDemoUser: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  retryAuthInit: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 let authBootstrapInFlight: Promise<AuthBootstrapResult> | null = null;
 
+function createAbortError(): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const error = new Error('The operation was aborted.');
+  error.name = 'AbortError';
+  return error;
+}
+
+function getAbortReason(signal: AbortSignal): unknown {
+  return signal.reason !== undefined ? signal.reason : createAbortError();
+}
+
+function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(getAbortReason(signal));
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(getAbortReason(signal));
+    };
+
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
+function isValidSessionUser(candidate: unknown): candidate is User {
+  if (!candidate || typeof candidate !== 'object') {
+    return false;
+  }
+  const record = candidate as Record<string, unknown>;
+  return (
+    typeof record.id === 'string' &&
+    record.id.trim().length > 0 &&
+    typeof record.name === 'string' &&
+    record.name.trim().length > 0 &&
+    typeof record.email === 'string' &&
+    record.email.trim().length > 0
+  );
+}
+
+/**
+ * Maps any non-401 auth initialization failure to a fixed, user-safe message.
+ * Never returns raw server responses, exception text, or stack traces.
+ */
+export function classifyAuthInitError(err: unknown): string {
+  if (isApiTimeoutError(err)) {
+    return getSafeErrorMessage('auth_init_timeout');
+  }
+  return getSafeErrorMessage('auth_init');
+}
+
 /**
  * Performs cookie-based session bootstrap:
  * 1. One-time cleanup of only the legacy JWT localStorage key.
- * 2. GET /api/auth/csrf (credentials: include) to retain CSRF token in memory.
- * 3. GET /api/auth/me (credentials: include) to restore any active session.
- *    - 401 means unauthenticated (user: null, authInitError: null).
- *    - 5xx, network errors, or unexpected non-401 errors keep user: null and surface authInitError.
- * Deduplicates concurrent calls (e.g. React StrictMode double-effect mounts).
+ * 2. GET /api/auth/csrf (credentials: include) under the bounded API timeout.
+ * 3. GET /api/auth/me (credentials: include) under the bounded API timeout.
+ *    - Valid user payload -> authenticated (status: 'authenticated', user, authInitError: null).
+ *    - HTTP 401 -> confirmed unauthenticated (status: 'unauthenticated', user: null, authInitError: null),
+ *      preserving anonymous CSRF tokens while clearing any authenticated CSRF token.
+ *    - Timeout, network failure, HTTP 403/5xx, or invalid payload -> clears stale in-memory CSRF
+ *      and returns status: 'error' with a fixed safe message.
+ * Deduplicates concurrent initialization calls and releases the in-flight lock in every completion path.
  */
-export async function initializeAuthSession(options?: {
-  force?: boolean;
-}): Promise<AuthBootstrapResult> {
-  const force = Boolean(options?.force);
+export async function initializeAuthSession(
+  options?: InitializeAuthSessionOptions
+): Promise<AuthBootstrapResult> {
+  const forceCsrf = Boolean(options?.force);
+  const callerSignal = options?.signal;
 
-  if (!force && authBootstrapInFlight) {
-    return authBootstrapInFlight;
+  if (callerSignal?.aborted) {
+    throw getAbortReason(callerSignal);
   }
+
+  if (authBootstrapInFlight) {
+    return callerSignal ? raceWithSignal(authBootstrapInFlight, callerSignal) : authBootstrapInFlight;
+  }
+
+  const requestOptions = {
+    timeoutMs: options?.timeoutMs,
+    signal: callerSignal,
+  };
 
   const promise = (async (): Promise<AuthBootstrapResult> => {
     clearLegacyStoredJwt();
 
     try {
-      await api.auth.getCsrf({ force });
-    } catch (err: any) {
+      await api.auth.getCsrf({
+        force: forceCsrf,
+        timeoutMs: requestOptions.timeoutMs,
+        signal: requestOptions.signal,
+      });
+    } catch (err: unknown) {
+      if (isRequestAbortError(err) || callerSignal?.aborted) {
+        throw err;
+      }
       clearInMemoryCsrfToken();
       return {
+        status: 'error',
         user: null,
-        authInitError:
-          err?.message || 'Unable to initialize secure session. Please refresh and try again.',
+        authInitError: classifyAuthInitError(err),
       };
     }
 
     try {
-      const userData = await api.auth.me();
+      const userData = await api.auth.me(requestOptions);
+      if (!isValidSessionUser(userData)) {
+        clearInMemoryCsrfToken();
+        return {
+          status: 'error',
+          user: null,
+          authInitError: getSafeErrorMessage('auth_init'),
+        };
+      }
       return {
+        status: 'authenticated',
         user: userData,
         authInitError: null,
       };
-    } catch (err: any) {
-      if (err instanceof ApiRequestError && err.status === 401) {
-        // Explicit 401 indicates no valid authenticated session
+    } catch (err: unknown) {
+      if (isRequestAbortError(err) || callerSignal?.aborted) {
+        throw err;
+      }
+      if (err instanceof ApiRequestError && !isApiTimeoutError(err) && err.status === 401) {
+        // Confirmed unauthenticated session (anonymous CSRF preserved by api.ts)
         return {
+          status: 'unauthenticated',
           user: null,
           authInitError: null,
         };
       }
 
-      // Network failure, 5xx, or other unexpected non-401 error:
-      // keep user null and report an explicit initialization failure
+      // Timeout, network failure, HTTP 403/5xx, or unexpected non-401 error:
+      // clear stale in-memory CSRF and surface a fixed safe initialization error
+      clearInMemoryCsrfToken();
       return {
+        status: 'error',
         user: null,
-        authInitError:
-          err?.message || 'Unable to verify session status. Please check your connection and try again.',
+        authInitError: classifyAuthInitError(err),
       };
     }
   })();
@@ -103,6 +226,181 @@ export async function initializeAuthSession(options?: {
       authBootstrapInFlight = null;
     }
   }
+}
+
+export interface AuthStateController {
+  getState: () => AuthSessionState;
+  getGeneration: () => number;
+  activate: () => void;
+  deactivate: () => void;
+  dispose: () => void;
+  runInit: (options?: InitializeAuthSessionOptions) => Promise<AuthBootstrapResult | null>;
+  beginAuthAction: () => number;
+  applyAuthenticated: (user: User, actionGeneration?: number) => boolean;
+  applyUnauthenticated: (actionGeneration?: number) => boolean;
+  applyProfileUpdate: (user: User, expectedGeneration: number) => boolean;
+}
+
+/**
+ * Pure generation-guarded state controller for AuthProvider.
+ * Prevents stale initialization responses from overwriting newer login,
+ * register, demo login, logout, or unauthorized state transitions, and
+ * prevents duplicate concurrent initialization/retry calls.
+ */
+export function createAuthStateController(
+  onStateChange?: (nextState: AuthSessionState) => void
+): AuthStateController {
+  let state: AuthSessionState = { ...INITIAL_AUTH_SESSION_STATE };
+  let generation = 0;
+  let active = true;
+  let disposed = false;
+  let activeInitPromise: Promise<AuthBootstrapResult | null> | null = null;
+  let activeInitGeneration: number | null = null;
+
+  const commit = (next: AuthSessionState): boolean => {
+    if (!active || disposed) {
+      return false;
+    }
+    state = next;
+    onStateChange?.(state);
+    return true;
+  };
+
+  return {
+    getState: () => state,
+    getGeneration: () => generation,
+    activate: () => {
+      if (!disposed) {
+        active = true;
+      }
+    },
+    deactivate: () => {
+      active = false;
+    },
+    dispose: () => {
+      disposed = true;
+      active = false;
+      generation += 1;
+    },
+    runInit: (options?: InitializeAuthSessionOptions): Promise<AuthBootstrapResult | null> => {
+      if (disposed) {
+        return Promise.resolve(null);
+      }
+
+      const callerSignal = options?.signal;
+      if (callerSignal?.aborted) {
+        return Promise.reject(getAbortReason(callerSignal));
+      }
+
+      if (activeInitPromise && activeInitGeneration === generation) {
+        return callerSignal ? raceWithSignal(activeInitPromise, callerSignal) : activeInitPromise;
+      }
+
+      const requestGen = ++generation;
+      if (state.authInitStatus !== 'loading') {
+        commit({
+          user: null,
+          authInitStatus: 'loading',
+          authInitError: null,
+        });
+      }
+
+      const runPromise = (async (): Promise<AuthBootstrapResult | null> => {
+        try {
+          const result = await initializeAuthSession(options);
+          if (disposed || !active || requestGen !== generation) {
+            return null;
+          }
+          commit({
+            user: result.user,
+            authInitStatus: result.status,
+            authInitError: result.authInitError,
+          });
+          return result;
+        } catch (err: unknown) {
+          if (isRequestAbortError(err) || callerSignal?.aborted) {
+            throw err;
+          }
+          if (disposed || !active || requestGen !== generation) {
+            return null;
+          }
+          clearInMemoryCsrfToken();
+          const safeError = classifyAuthInitError(err);
+          const fallbackResult: AuthBootstrapResult = {
+            status: 'error',
+            user: null,
+            authInitError: safeError,
+          };
+          commit({
+            user: null,
+            authInitStatus: 'error',
+            authInitError: safeError,
+          });
+          return fallbackResult;
+        } finally {
+          if (activeInitPromise === runPromise) {
+            activeInitPromise = null;
+            activeInitGeneration = null;
+          }
+        }
+      })();
+
+      activeInitPromise = runPromise;
+      activeInitGeneration = requestGen;
+      return runPromise;
+    },
+    beginAuthAction: () => {
+      generation += 1;
+      return generation;
+    },
+    applyAuthenticated: (user: User, actionGeneration?: number) => {
+      if (disposed || !active) {
+        return false;
+      }
+      if (actionGeneration !== undefined) {
+        if (actionGeneration !== generation) {
+          return false;
+        }
+      } else {
+        generation += 1;
+      }
+      return commit({
+        user,
+        authInitStatus: 'authenticated',
+        authInitError: null,
+      });
+    },
+    applyUnauthenticated: (actionGeneration?: number) => {
+      if (disposed || !active) {
+        return false;
+      }
+      if (actionGeneration !== undefined) {
+        if (actionGeneration !== generation) {
+          return false;
+        }
+      } else {
+        generation += 1;
+      }
+      return commit({
+        user: null,
+        authInitStatus: 'unauthenticated',
+        authInitError: null,
+      });
+    },
+    applyProfileUpdate: (user: User, expectedGeneration: number) => {
+      if (disposed || !active || expectedGeneration !== generation) {
+        return false;
+      }
+      if (state.authInitStatus !== 'authenticated') {
+        return false;
+      }
+      return commit({
+        user,
+        authInitStatus: 'authenticated',
+        authInitError: null,
+      });
+    },
+  };
 }
 
 /**
@@ -135,21 +433,6 @@ export async function executeLogoutSession(
     clearInMemoryCsrfToken();
     onClearLocalState?.();
   }
-}
-
-function isValidSessionUser(candidate: unknown): candidate is User {
-  if (!candidate || typeof candidate !== 'object') {
-    return false;
-  }
-  const record = candidate as Record<string, unknown>;
-  return (
-    typeof record.id === 'string' &&
-    record.id.trim().length > 0 &&
-    typeof record.name === 'string' &&
-    record.name.trim().length > 0 &&
-    typeof record.email === 'string' &&
-    record.email.trim().length > 0
-  );
 }
 
 /**
@@ -190,31 +473,39 @@ export async function executeDemoLoginSession(): Promise<User> {
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [authInitError, setAuthInitError] = useState<string | null>(null);
+  const [authState, setAuthState] = useState<AuthSessionState>(() => ({
+    ...INITIAL_AUTH_SESSION_STATE,
+  }));
 
-  const restoreSession = useCallback(async (force = false) => {
-    const result = await initializeAuthSession({ force });
-    setUser(result.user);
-    setAuthInitError(result.authInitError);
-    setIsLoading(false);
-    return result;
+  const controllerRef = useRef<AuthStateController | null>(null);
+  if (!controllerRef.current) {
+    controllerRef.current = createAuthStateController((nextState) => {
+      setAuthState(nextState);
+    });
+  }
+
+  const runAuthBootstrap = useCallback(async (force = false) => {
+    const controller = controllerRef.current;
+    if (!controller) return;
+    try {
+      await controller.runInit({ force });
+    } catch (err: unknown) {
+      if (isRequestAbortError(err)) {
+        return;
+      }
+      // Errors are handled and stored safely inside controller.runInit
+    }
   }, []);
 
   useEffect(() => {
-    let isMounted = true;
+    const controller = controllerRef.current;
+    if (!controller) return;
 
-    initializeAuthSession().then((result) => {
-      if (!isMounted) return;
-      setUser(result.user);
-      setAuthInitError(result.authInitError);
-      setIsLoading(false);
-    });
+    controller.activate();
+    void runAuthBootstrap(false);
 
     const handleUnauthorized = () => {
-      if (!isMounted) return;
-      setUser(null);
+      controller.applyUnauthenticated();
     };
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -222,41 +513,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     return () => {
-      isMounted = false;
+      controller.deactivate();
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('auth_unauthorized', handleUnauthorized);
       }
     };
-  }, []);
+  }, [runAuthBootstrap]);
 
   const login = async (email: string, password: string) => {
-    setIsLoading(true);
-    try {
-      const { user: loggedInUser } = await api.auth.login({ email, password });
-      setUser(loggedInUser);
-      setAuthInitError(null);
-    } finally {
-      setIsLoading(false);
-    }
+    const controller = controllerRef.current!;
+    const actionGen = controller.beginAuthAction();
+    const { user: loggedInUser } = await api.auth.login({ email, password });
+    controller.applyAuthenticated(loggedInUser, actionGen);
   };
 
   const register = async (data: { name: string; email: string; password: string; currency?: string }) => {
-    setIsLoading(true);
-    try {
-      const { user: registeredUser } = await api.auth.register(data);
-      setUser(registeredUser);
-      setAuthInitError(null);
-    } finally {
-      setIsLoading(false);
-    }
+    const controller = controllerRef.current!;
+    const actionGen = controller.beginAuthAction();
+    const { user: registeredUser } = await api.auth.register(data);
+    controller.applyAuthenticated(registeredUser, actionGen);
   };
 
   const logout = async (): Promise<LogoutResult> => {
-    return executeLogoutSession('single', () => setUser(null));
+    const controller = controllerRef.current!;
+    const actionGen = controller.beginAuthAction();
+    return executeLogoutSession('single', () => {
+      controller.applyUnauthenticated(actionGen);
+    });
   };
 
   const logoutAll = async (): Promise<LogoutResult> => {
-    return executeLogoutSession('all', () => setUser(null));
+    const controller = controllerRef.current!;
+    const actionGen = controller.beginAuthAction();
+    return executeLogoutSession('all', () => {
+      controller.applyUnauthenticated(actionGen);
+    });
   };
 
   const changePassword = async (data: { currentPassword: string; newPassword: string }) => {
@@ -264,35 +555,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateProfile = async (data: { name?: string; currency?: string; timezone?: string }) => {
+    const controller = controllerRef.current!;
+    const expectedGen = controller.getGeneration();
     const updated = await api.auth.updateProfile(data);
-    setUser(updated);
+    controller.applyProfileUpdate(updated, expectedGen);
   };
 
   const loadDemoUser = async () => {
     if (!isDemoLoginEnabled()) {
       throw new Error(getSafeErrorMessage('demo_disabled'));
     }
-    setIsLoading(true);
-    try {
-      const demoUser = await executeDemoLoginSession();
-      setUser(demoUser);
-      setAuthInitError(null);
-    } finally {
-      setIsLoading(false);
-    }
+    const controller = controllerRef.current!;
+    const actionGen = controller.beginAuthAction();
+    const demoUser = await executeDemoLoginSession();
+    controller.applyAuthenticated(demoUser, actionGen);
   };
 
-  const refreshUser = async () => {
-    await restoreSession(true);
-  };
+  const retryAuthInit = useCallback(async () => {
+    await runAuthBootstrap(true);
+  }, [runAuthBootstrap]);
+
+  const refreshUser = useCallback(async () => {
+    await runAuthBootstrap(true);
+  }, [runAuthBootstrap]);
+
+  const isLoading = authState.authInitStatus === 'loading';
+  const isAuthenticated =
+    authState.authInitStatus === 'authenticated' && authState.user !== null;
 
   return (
     <AuthContext.Provider
       value={{
-        user,
-        isAuthenticated: !!user,
+        user: authState.user,
+        isAuthenticated,
         isLoading,
-        authInitError,
+        authInitStatus: authState.authInitStatus,
+        authInitError: authState.authInitError,
         login,
         register,
         logout,
@@ -301,6 +599,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateProfile,
         loadDemoUser,
         refreshUser,
+        retryAuthInit,
       }}
     >
       {children}

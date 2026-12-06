@@ -59,6 +59,7 @@ import {
   handleSignOutAction,
   LOGOUT_FAILURE_TOAST_MESSAGE,
 } from '../frontend/src/components/layout/Header.tsx';
+import { getSafeErrorMessage } from '../frontend/src/utils/runtimeEnv.ts';
 
 interface RecordedFetchCall {
   url: string;
@@ -442,7 +443,8 @@ describe('Phase 11B.1.6 — Step 4: Frontend Cookie Authentication & CSRF Cutove
       clearInMemoryCsrfToken();
       const failedInit = await initializeAuthSession({ force: true });
       assert.equal(failedInit.user, null);
-      assert.ok(failedInit.authInitError && failedInit.authInitError.includes('CSRF service unavailable'));
+      assert.equal(failedInit.authInitError, getSafeErrorMessage('auth_init'));
+      assert.ok(!failedInit.authInitError?.includes('CSRF service unavailable'));
       assert.equal(getInMemoryCsrfToken(), null);
     } finally {
       globalThis.fetch = liveFetch;
@@ -900,13 +902,16 @@ describe('Phase 11B.1.6 — Step 4: Frontend Cookie Authentication & CSRF Cutove
 
       const res500 = await initializeAuthSession({ force: true });
       assert.equal(res500.user, null);
-      assert.ok(
-        res500.authInitError && res500.authInitError.includes('Database temporarily unavailable'),
-        '500 from /api/auth/me must produce an explicit authInitError'
+      assert.equal(
+        res500.authInitError,
+        getSafeErrorMessage('auth_init'),
+        '500 from /api/auth/me must produce the fixed safe authInitError'
       );
+      assert.ok(!res500.authInitError?.includes('Database temporarily unavailable'));
+      assert.equal(getInMemoryCsrfToken(), null);
       assert.equal(meCalls500, 1, 'Must not retry /api/auth/me indefinitely on 500');
 
-      // 14c. Network failure -> user: null, explicit authInitError
+      // 14c. Network failure -> user: null, explicit safe authInitError
       let meCallsNetwork = 0;
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -925,10 +930,13 @@ describe('Phase 11B.1.6 — Step 4: Frontend Cookie Authentication & CSRF Cutove
 
       const resNetwork = await initializeAuthSession({ force: true });
       assert.equal(resNetwork.user, null);
-      assert.ok(
-        resNetwork.authInitError && resNetwork.authInitError.includes('Failed to fetch'),
-        'Network failure on /api/auth/me must produce an explicit authInitError'
+      assert.equal(
+        resNetwork.authInitError,
+        getSafeErrorMessage('auth_init'),
+        'Network failure on /api/auth/me must produce the fixed safe authInitError'
       );
+      assert.ok(!resNetwork.authInitError?.includes('Failed to fetch'));
+      assert.equal(getInMemoryCsrfToken(), null);
       assert.equal(meCallsNetwork, 1, 'Must not retry /api/auth/me indefinitely on network failure');
     } finally {
       globalThis.fetch = liveFetch;
