@@ -1,21 +1,40 @@
-import { getRawPgClient } from '../backend/src/db/index.ts';
+import { closeDb, getRawPgClient } from '../backend/src/db/index.ts';
 import { runMigrations } from '../backend/src/db/migrate.ts';
+import { logSafeServerError } from '../backend/src/middleware/error.middleware.ts';
+import {
+  DemoSeedGuardError,
+  INVESTMENT_DEMO_EMAIL,
+  assertAllowedDemoEmail,
+  assertCliDemoAllowed,
+  assertCliResetConfirmed,
+  assertDemoOperationAllowed,
+  isDirectScriptExecution,
+  resolveCliServerUrl,
+  validateLocalDemoServerUrl,
+} from '../backend/src/utils/demo-seed-guard.ts';
 
-export const DEMO_USER_EMAIL = 'demo@example.local';
+export const DEMO_USER_EMAIL = INVESTMENT_DEMO_EMAIL;
 
 /**
- * Resets and purges only the demo user's investment data, ensuring
+ * Resets and purges only an allowlisted demo user's investment data, ensuring
  * real user data, transactions, accounts, and market prices are untouched.
  */
 export async function resetDemoInvestments(demoEmail = DEMO_USER_EMAIL) {
-  console.log(`[RESET DEMO] Purging investment demo data for user: ${demoEmail}...`);
+  assertDemoOperationAllowed(process.env);
+  const normalizedDemoEmail = assertAllowedDemoEmail(demoEmail);
+
+  console.log(`[RESET DEMO] Purging investment demo data for user: ${normalizedDemoEmail}...`);
   await runMigrations();
   const client = await getRawPgClient();
 
   // 1. Locate demo user
-  const userRes = await client.query(`SELECT id, email FROM users WHERE email = $1`, [demoEmail]);
+  const userRes = await client.query(`SELECT id, email FROM users WHERE email = $1`, [
+    normalizedDemoEmail,
+  ]);
   if (userRes.rows.length === 0) {
-    console.log(`[RESET DEMO] No demo user found with email ${demoEmail}. Nothing to purge.`);
+    console.log(
+      `[RESET DEMO] No demo user found with email ${normalizedDemoEmail}. Nothing to purge.`
+    );
     return { purged: false, userId: null };
   }
 
@@ -72,36 +91,98 @@ export async function resetDemoInvestments(demoEmail = DEMO_USER_EMAIL) {
     );
   }
 
-  console.log(`[RESET DEMO] Successfully purged investment demo data and restored Demo Bank Account balance to ₹500,000 for ${demoEmail} (${userId}).`);
-  return { purged: true, userId, email: demoEmail };
+  console.log(
+    `[RESET DEMO] Successfully purged investment demo data and restored Demo Bank Account balance to ₹500,000 for ${normalizedDemoEmail} (${userId}).`
+  );
+  return { purged: true, userId, email: normalizedDemoEmail };
+}
+
+export interface ResetDemoInvestmentsCliOptions {
+  argv?: readonly string[];
+  envMap?: NodeJS.ProcessEnv;
+  demoEmail?: string;
+  serverUrl?: string;
+  httpHeaders?: Record<string, string>;
+  fetchImpl?: typeof fetch;
+  resetFn?: (demoEmail?: string) => Promise<any>;
+  closeDatabase?: boolean;
+}
+
+/**
+ * Production-safe CLI entry point for destructive demo investment reset.
+ * - Unconditionally rejects production and missing/unrecognized NODE_ENV.
+ * - Requires explicit operator confirmation (--confirm-reset, --confirm, or CONFIRM_DEMO_RESET=true).
+ * - If an explicit local serverUrl is provided, calls the HTTP endpoint only and
+ *   NEVER falls back to direct database deletion when the HTTP request fails or is rejected.
+ */
+export async function runResetDemoInvestmentsCli(options: ResetDemoInvestmentsCliOptions = {}) {
+  const argv = options.argv ?? process.argv;
+  const envMap = options.envMap ?? process.env;
+
+  assertCliDemoAllowed('reset:demo', envMap);
+  assertCliResetConfirmed(argv, envMap);
+
+  const targetEmail = assertAllowedDemoEmail(options.demoEmail ?? DEMO_USER_EMAIL);
+  const rawServerUrl = options.serverUrl ?? resolveCliServerUrl(argv, envMap);
+
+  if (rawServerUrl) {
+    const safeOrigin = validateLocalDemoServerUrl(rawServerUrl);
+    const fetchFn = options.fetchImpl ?? fetch;
+    let res: Response;
+    try {
+      res = await fetchFn(`${safeOrigin}/api/seed/reset-demo-investments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options.httpHeaders ?? {}),
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch {
+      throw new DemoSeedGuardError(
+        'HTTP_FAILED',
+        'HTTP demo investment reset request failed. Aborting without destructive CLI fallback.',
+        502
+      );
+    }
+
+    if (!res.ok) {
+      throw new DemoSeedGuardError(
+        'HTTP_FAILED',
+        `HTTP demo investment reset request was rejected with status ${res.status}. Aborting without destructive CLI fallback.`,
+        res.status
+      );
+    }
+
+    const body = (await res.json()) as any;
+    console.log(
+      '[RESET DEMO] Successfully reset demo investments via server:',
+      body.message || 'OK'
+    );
+    return { mode: 'http' as const, response: body };
+  }
+
+  const shouldCloseDb = options.closeDatabase ?? true;
+  const doReset = options.resetFn ?? resetDemoInvestments;
+  try {
+    const result = await doReset(targetEmail);
+    console.log('[RESET DEMO] Finished successfully.');
+    return { mode: 'direct' as const, result };
+  } finally {
+    if (shouldCloseDb) {
+      await closeDb().catch(() => {});
+    }
+  }
 }
 
 // Allow direct CLI execution
-if (process.argv.some((arg) => arg.includes('reset-demo-investments'))) {
-  (async () => {
-    // If the server is running on port 3000, reset through the server to operate on the active process
-    try {
-      const healthCheck = await fetch('http://localhost:3000/api/health', { signal: AbortSignal.timeout(1500) });
-      if (healthCheck.ok) {
-        const res = await fetch('http://localhost:3000/api/seed/reset-demo-investments', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-        });
-        if (res.ok) {
-          const body = (await res.json()) as any;
-          console.log('[RESET DEMO] Successfully reset demo investments via server:', body.message || 'OK');
-          process.exit(0);
-        }
-      }
-    } catch {
-      // Server not reachable; proceed with direct database reset
-    }
-
-    await resetDemoInvestments();
-    console.log('[RESET DEMO] Finished successfully.');
-    process.exit(0);
-  })().catch((err) => {
-    console.error('[RESET DEMO] Failed:', err);
-    process.exit(1);
-  });
+if (isDirectScriptExecution('scripts/reset-demo-investments.ts')) {
+  runResetDemoInvestmentsCli()
+    .then(() => {
+      process.exit(0);
+    })
+    .catch((err) => {
+      logSafeServerError('CLI:ResetDemoInvestments', err);
+      process.exit(1);
+    });
 }

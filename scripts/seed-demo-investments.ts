@@ -1,7 +1,20 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { getRawPgClient } from '../backend/src/db/index.ts';
+import { closeDb, getRawPgClient } from '../backend/src/db/index.ts';
 import { runMigrations } from '../backend/src/db/migrate.ts';
+import { env } from '../backend/src/config/env.ts';
+import { logSafeServerError } from '../backend/src/middleware/error.middleware.ts';
+import {
+  DemoSeedGuardError,
+  INVESTMENT_DEMO_EMAIL,
+  assertAllowedDemoEmail,
+  assertCliDemoAllowed,
+  assertDemoOperationAllowed,
+  isDirectScriptExecution,
+  resolveCliServerUrl,
+  resolveRuntimeDemoPassword,
+  validateLocalDemoServerUrl,
+} from '../backend/src/utils/demo-seed-guard.ts';
 import { InvestmentAccountsService } from '../backend/src/services/investment-accounts.service.ts';
 import { InvestmentInstrumentsService } from '../backend/src/services/investment-instruments.service.ts';
 import { InvestmentTransactionsService } from '../backend/src/services/investment-transactions.service.ts';
@@ -9,31 +22,37 @@ import { MarketDataService } from '../backend/src/services/market-data.service.t
 import { PortfolioService } from '../backend/src/services/portfolio.service.ts';
 import { resetDemoInvestments } from './reset-demo-investments.ts';
 
-export const DEMO_USER_EMAIL = 'demo@example.local';
+export const DEMO_USER_EMAIL = INVESTMENT_DEMO_EMAIL;
 
 export async function seedDemoInvestments(demoEmail = DEMO_USER_EMAIL) {
-  console.log(`[SEED DEMO] Seeding isolated demo investment dataset for ${demoEmail}...`);
+  assertDemoOperationAllowed(process.env);
+  const normalizedDemoEmail = assertAllowedDemoEmail(demoEmail);
+
+  console.log(`[SEED DEMO] Seeding isolated demo investment dataset for ${normalizedDemoEmail}...`);
   await runMigrations();
   const client = await getRawPgClient();
 
-  // 1. Check or create demo user
-  const passwordHash = await bcrypt.hash('Demo@12345', 10);
-  let userRes = await client.query(`SELECT id, name, email FROM users WHERE email = $1`, [demoEmail]);
+  // 1. Check or create demo user (never use hardcoded credentials)
+  let userRes = await client.query(`SELECT id, name, email FROM users WHERE email = $1`, [
+    normalizedDemoEmail,
+  ]);
   let userId: string;
 
   if (userRes.rows.length === 0) {
+    const demoPassword = resolveRuntimeDemoPassword(process.env);
+    const passwordHash = await bcrypt.hash(demoPassword, env.bcryptRounds);
     userId = crypto.randomUUID();
     await client.query(
       `INSERT INTO users (id, name, email, password_hash, currency, timezone)
        VALUES ($1, $2, $3, $4, $5, $6)`,
-      [userId, 'Demo Investor', demoEmail, passwordHash, 'INR', 'Asia/Kolkata']
+      [userId, 'Demo Investor', normalizedDemoEmail, passwordHash, 'INR', 'Asia/Kolkata']
     );
-    console.log(`[SEED DEMO] Created demo user: ${demoEmail} (${userId})`);
+    console.log(`[SEED DEMO] Created demo user: ${normalizedDemoEmail} (${userId})`);
   } else {
     userId = userRes.rows[0].id;
-    console.log(`[SEED DEMO] Found existing demo user: ${demoEmail} (${userId})`);
+    console.log(`[SEED DEMO] Found existing demo user: ${normalizedDemoEmail} (${userId})`);
     // Idempotent: Purge previous demo investment data for this user
-    await resetDemoInvestments(demoEmail);
+    await resetDemoInvestments(normalizedDemoEmail);
   }
 
   // 2. Ensure a linked Bank Account exists for double-entry cash movements
@@ -683,7 +702,7 @@ export async function seedDemoInvestments(demoEmail = DEMO_USER_EMAIL) {
 
   return {
     userId,
-    email: demoEmail,
+    email: normalizedDemoEmail,
     investmentAccountId,
     instruments: {
       tcsId: tcs.id,
@@ -698,32 +717,89 @@ export async function seedDemoInvestments(demoEmail = DEMO_USER_EMAIL) {
   };
 }
 
-// Allow direct CLI execution
-if (process.argv.some((arg) => arg.includes('seed-demo-investments'))) {
-  (async () => {
-    // If the server is running on port 3000, seed through the server to populate the active process
+export interface SeedDemoInvestmentsCliOptions {
+  argv?: readonly string[];
+  envMap?: NodeJS.ProcessEnv;
+  demoEmail?: string;
+  serverUrl?: string;
+  httpHeaders?: Record<string, string>;
+  fetchImpl?: typeof fetch;
+  seedFn?: (demoEmail?: string) => Promise<any>;
+  closeDatabase?: boolean;
+}
+
+/**
+ * Production-safe CLI entry point for seeding demo investments.
+ * - Unconditionally rejects production and missing/unrecognized NODE_ENV.
+ * - If an explicit local serverUrl is provided, calls the HTTP endpoint only and
+ *   NEVER falls back to direct database execution if the HTTP call fails or is rejected.
+ */
+export async function runSeedDemoInvestmentsCli(options: SeedDemoInvestmentsCliOptions = {}) {
+  const argv = options.argv ?? process.argv;
+  const envMap = options.envMap ?? process.env;
+  assertCliDemoAllowed('seed:demo', envMap);
+
+  const targetEmail = assertAllowedDemoEmail(options.demoEmail ?? DEMO_USER_EMAIL);
+  const rawServerUrl = options.serverUrl ?? resolveCliServerUrl(argv, envMap);
+
+  if (rawServerUrl) {
+    const safeOrigin = validateLocalDemoServerUrl(rawServerUrl);
+    const fetchFn = options.fetchImpl ?? fetch;
+    let res: Response;
     try {
-      const healthCheck = await fetch('http://localhost:3000/api/health', { signal: AbortSignal.timeout(1500) });
-      if (healthCheck.ok) {
-        const res = await fetch('http://localhost:3000/api/seed/demo-investments', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-        });
-        if (res.ok) {
-          const body = (await res.json()) as any;
-          console.log('[SEED DEMO] Successfully seeded demo investments via server:', body.data?.email || DEMO_USER_EMAIL);
-          process.exit(0);
-        }
-      }
+      res = await fetchFn(`${safeOrigin}/api/seed/demo-investments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options.httpHeaders ?? {}),
+        },
+        signal: AbortSignal.timeout(5000),
+      });
     } catch {
-      // Server not reachable; proceed with direct database seed
+      throw new DemoSeedGuardError(
+        'HTTP_FAILED',
+        'HTTP demo investment seed request failed. Aborting without direct database fallback.',
+        502
+      );
     }
 
-    const res = await seedDemoInvestments();
-    console.log('[SEED DEMO] Successfully completed demo investments seed for', res.email);
-    process.exit(0);
-  })().catch((err) => {
-    console.error('[SEED DEMO] Failed:', err);
-    process.exit(1);
-  });
+    if (!res.ok) {
+      throw new DemoSeedGuardError(
+        'HTTP_FAILED',
+        `HTTP demo investment seed request was rejected with status ${res.status}. Aborting without direct database fallback.`,
+        res.status
+      );
+    }
+
+    const body = (await res.json()) as any;
+    console.log(
+      '[SEED DEMO] Successfully seeded demo investments via server:',
+      body.data?.email || targetEmail
+    );
+    return { mode: 'http' as const, response: body };
+  }
+
+  const shouldCloseDb = options.closeDatabase ?? true;
+  const doSeed = options.seedFn ?? seedDemoInvestments;
+  try {
+    const result = await doSeed(targetEmail);
+    console.log('[SEED DEMO] Successfully completed demo investments seed for', result.email);
+    return { mode: 'direct' as const, result };
+  } finally {
+    if (shouldCloseDb) {
+      await closeDb().catch(() => {});
+    }
+  }
+}
+
+// Allow direct CLI execution
+if (isDirectScriptExecution('scripts/seed-demo-investments.ts')) {
+  runSeedDemoInvestmentsCli()
+    .then(() => {
+      process.exit(0);
+    })
+    .catch((err) => {
+      logSafeServerError('CLI:SeedDemoInvestments', err);
+      process.exit(1);
+    });
 }

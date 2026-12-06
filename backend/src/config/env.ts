@@ -696,9 +696,12 @@ export const env = {
   otpMaxAttempts: Math.max(1, Math.min(10, Number(process.env.OTP_MAX_ATTEMPTS) || 5)),
   otpResendCooldownSeconds: Math.max(5, Math.min(600, Number(process.env.OTP_RESEND_COOLDOWN_SECONDS) || 60)),
 
-  // CORS & Demo Seed Guards
+  // CORS & Demo Seed Guards (fail-closed: only explicit development/test or production with ENABLE_DEMO_SEED=true)
   corsAllowedOrigins: parseAllowedOrigins(process.env.CORS_ALLOWED_ORIGINS),
-  enableDemoSeed: process.env.ENABLE_DEMO_SEED === 'true' || process.env.NODE_ENV !== 'production',
+  enableDemoSeed:
+    process.env.NODE_ENV === 'development' ||
+    process.env.NODE_ENV === 'test' ||
+    (process.env.NODE_ENV === 'production' && process.env.ENABLE_DEMO_SEED === 'true'),
 
   // HttpOnly Cookie & CSRF Security Policy (Phase 11B.1.6 Step 2)
   cookieSecurity: parseCookieSecurityConfig(process.env),
@@ -712,7 +715,8 @@ export const env = {
   shutdown: parseProcessShutdownConfig(process.env),
 } as const;
 
-const DEFAULT_DEV_DEMO_PASSWORD = ['Demo', '@12345'].join('');
+const WEAK_DEMO_PASSWORD_PATTERN =
+  /^(?:demo|password|admin|changeme|letmein|welcome|qwerty|default)[@!#$%^&*_.-]*\d*$/i;
 
 export function isWeakOrPlaceholderSecret(secret: string): boolean {
   const trimmed = secret.trim();
@@ -739,7 +743,7 @@ export function isStrongDemoUserPassword(password: string): boolean {
   if (isUnsetEnvPlaceholder(password, 'DEMO_USER_PASSWORD')) return false;
   const trimmed = password.trim();
   if (trimmed.length < 12) return false;
-  if (trimmed === DEFAULT_DEV_DEMO_PASSWORD) return false;
+  if (WEAK_DEMO_PASSWORD_PATTERN.test(trimmed)) return false;
   if (PLACEHOLDER_SECRETS.has(trimmed.toLowerCase())) return false;
   return true;
 }
@@ -1315,4 +1319,29 @@ export function validateProductionSecurityEnv(envMap: NodeJS.ProcessEnv = proces
     fallback: DEFAULT_JWT_EXPIRES_IN,
     isProduction: true,
   });
+
+  // Fail fast if production ENABLE_DEMO_SEED is invalid or enabled without strong credentials/secrets
+  const demoSeedEnabledInProd = parseStrictBooleanEnv(
+    envMap.ENABLE_DEMO_SEED,
+    'ENABLE_DEMO_SEED',
+    false
+  );
+  if (demoSeedEnabledInProd) {
+    const demoPassword = isUnsetEnvPlaceholder(envMap.DEMO_USER_PASSWORD, 'DEMO_USER_PASSWORD')
+      ? ''
+      : String(envMap.DEMO_USER_PASSWORD).trim();
+    if (!isStrongDemoUserPassword(demoPassword)) {
+      throw new Error(
+        'DEMO_USER_PASSWORD must be configured with a strong, non-default password (at least 12 characters) when ENABLE_DEMO_SEED=true in production.'
+      );
+    }
+    const demoSeedSecret = isUnsetEnvPlaceholder(envMap.DEMO_SEED_SECRET, 'DEMO_SEED_SECRET')
+      ? ''
+      : String(envMap.DEMO_SEED_SECRET).trim();
+    if (!isStrongDemoSeedSecret(demoSeedSecret)) {
+      throw new Error(
+        'DEMO_SEED_SECRET must be configured with a strong, non-placeholder secret (at least 24 characters) when ENABLE_DEMO_SEED=true in production.'
+      );
+    }
+  }
 }

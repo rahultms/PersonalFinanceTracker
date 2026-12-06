@@ -9,70 +9,62 @@ import {
   requireAuthenticatedCsrf,
 } from '../middleware/csrf.middleware.ts';
 import { seedRateLimiter } from '../middleware/rate-limit.middleware.ts';
-import { isStrongDemoSeedSecret, isStrongDemoUserPassword } from '../config/env.ts';
-import { constantTimeEqualSecret } from '../utils/auth.ts';
 import { logSafeServerError } from '../middleware/error.middleware.ts';
 import { issueSessionCookies } from '../utils/auth-cookies.ts';
+import {
+  DemoSeedGuardError,
+  assertDemoOperationAllowed,
+  assertProductionDemoSeedSecretHeader,
+  classifyDemoEnvironment,
+} from '../utils/demo-seed-guard.ts';
 
 const router = Router();
 
 /**
- * Blocks demo seed endpoints in production unless ENABLE_DEMO_SEED=true AND strong
- * production demo configuration is present.
+ * Fail-closed guard for all demo seed/reset endpoints:
+ * - Allows explicit development/test environments.
+ * - Fails closed when NODE_ENV is missing, empty, placeholder, or unrecognized.
+ * - In production, blocks all demo endpoints unless ENABLE_DEMO_SEED=true AND both
+ *   strong DEMO_USER_PASSWORD and strong DEMO_SEED_SECRET are configured.
  */
 function requireDemoSeedAllowed(_req: Request, res: Response, next: NextFunction) {
-  if (process.env.NODE_ENV !== 'production') {
+  try {
+    assertDemoOperationAllowed(process.env);
     return next();
-  }
-
-  if (process.env.ENABLE_DEMO_SEED !== 'true') {
+  } catch (err) {
+    if (err instanceof DemoSeedGuardError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        error: err.message,
+      });
+    }
     return res.status(403).json({
       success: false,
-      error: 'Demo seeding endpoints are disabled in production.',
+      error: 'Demo seeding endpoints are disabled.',
     });
   }
-
-  const demoPassword = (process.env.DEMO_USER_PASSWORD || '').trim();
-  if (!isStrongDemoUserPassword(demoPassword)) {
-    return res.status(403).json({
-      success: false,
-      error:
-        'Production demo seeding requires a strong, non-default DEMO_USER_PASSWORD (minimum 12 characters).',
-    });
-  }
-
-  return next();
 }
 
 /**
- * In production, POST /api/seed/demo must be explicitly authorized via a strong DEMO_SEED_SECRET
- * passed in the X-Demo-Seed-Secret header so enabling ENABLE_DEMO_SEED cannot expose
- * unrestricted anonymous demo-account creation or resets.
+ * In production, all /api/seed/* endpoints must be explicitly authorized via a strong
+ * DEMO_SEED_SECRET passed in the X-Demo-Seed-Secret header using constant-time verification.
  */
 function requireProductionSeedSecret(req: Request, res: Response, next: NextFunction) {
-  if (process.env.NODE_ENV !== 'production') {
+  try {
+    assertProductionDemoSeedSecretHeader(req.headers['x-demo-seed-secret'], process.env);
     return next();
-  }
-
-  const configuredSecret = (process.env.DEMO_SEED_SECRET || '').trim();
-  if (!isStrongDemoSeedSecret(configuredSecret)) {
-    return res.status(403).json({
-      success: false,
-      error:
-        'Production demo seeding requires a strong DEMO_SEED_SECRET (minimum 24 characters) to be configured.',
-    });
-  }
-
-  const rawHeader = req.headers['x-demo-seed-secret'];
-  const providedSecret = typeof rawHeader === 'string' ? rawHeader.trim() : '';
-  if (!providedSecret || !constantTimeEqualSecret(providedSecret, configuredSecret)) {
+  } catch (err) {
+    if (err instanceof DemoSeedGuardError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        error: err.message,
+      });
+    }
     return res.status(403).json({
       success: false,
       error: 'Unauthorized demo seed request.',
     });
   }
-
-  return next();
 }
 
 /**
@@ -84,7 +76,7 @@ function requireProductionSeedSecret(req: Request, res: Response, next: NextFunc
  *   issues authentication or CSRF cookies.
  */
 function requirePreAuthCsrfForBrowserDemoSeed(req: Request, res: Response, next: NextFunction) {
-  if (process.env.NODE_ENV === 'production') {
+  if (classifyDemoEnvironment(process.env).mode === 'production') {
     return next();
   }
   return requirePreAuthCsrf(req, res, next);
@@ -104,7 +96,7 @@ router.post(
 
       // In production, never issue a session token or auth cookie from a seed endpoint;
       // callers must authenticate through standard POST /api/auth/login.
-      if (process.env.NODE_ENV === 'production') {
+      if (classifyDemoEnvironment(process.env).mode === 'production') {
         return res.json({
           success: true,
           message: 'Demo dataset populated. Sign in via standard authentication to start a session.',
@@ -139,9 +131,10 @@ router.post(
   }
 );
 
-// POST /api/seed/demo-investments (requires authenticated demo user + authenticated CSRF)
+// POST /api/seed/demo-investments (requires authenticated demo user + authenticated CSRF + prod secret in production)
 router.post(
   '/demo-investments',
+  requireProductionSeedSecret,
   requireAuth,
   requireAuthenticatedCsrf,
   seedRateLimiter,
@@ -175,9 +168,10 @@ router.post(
   }
 );
 
-// POST /api/seed/reset-demo-investments (requires authenticated demo user + authenticated CSRF)
+// POST /api/seed/reset-demo-investments (requires authenticated demo user + authenticated CSRF + prod secret in production)
 router.post(
   '/reset-demo-investments',
+  requireProductionSeedSecret,
   requireAuth,
   requireAuthenticatedCsrf,
   seedRateLimiter,

@@ -1,40 +1,33 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { getRawPgClient } from './index.ts';
+import { closeDb, getRawPgClient } from './index.ts';
 import { runMigrations } from './migrate.ts';
-import { env, isStrongDemoUserPassword, isUnsetEnvPlaceholder } from '../config/env.ts';
+import { env } from '../config/env.ts';
 import { logSafeServerError } from '../middleware/error.middleware.ts';
+import {
+  PRIMARY_DEMO_EMAIL,
+  assertAllowedDemoEmail,
+  assertCliDemoAllowed,
+  assertDemoOperationAllowed,
+  isDirectScriptExecution,
+  resolveRuntimeDemoPassword,
+} from '../utils/demo-seed-guard.ts';
 
 export function getDemoCredentials(): { email: string; password: string } {
-  const email = 'demo@financetracker.dev';
-  const envPassword = isUnsetEnvPlaceholder(process.env.DEMO_USER_PASSWORD, 'DEMO_USER_PASSWORD')
-    ? ''
-    : String(process.env.DEMO_USER_PASSWORD).trim();
-
-  if (process.env.NODE_ENV === 'production') {
-    if (process.env.ENABLE_DEMO_SEED !== 'true') {
-      throw new Error('Demo credentials are disabled in production.');
-    }
-    if (!isStrongDemoUserPassword(envPassword)) {
-      throw new Error(
-        'DEMO_USER_PASSWORD must be configured with a strong, non-default password (at least 12 characters) when ENABLE_DEMO_SEED=true in production.'
-      );
-    }
-    return { email, password: envPassword };
-  }
-
-  if (envPassword) {
-    return { email, password: envPassword };
-  }
-  return { email, password: ['Demo', '@12345'].join('') };
+  const email = assertAllowedDemoEmail(PRIMARY_DEMO_EMAIL);
+  const password = resolveRuntimeDemoPassword(process.env);
+  return { email, password };
 }
 
 export async function seedDemoData() {
+  assertDemoOperationAllowed(process.env);
+  const { email: demoEmail, password: demoPassword } = getDemoCredentials();
+  assertAllowedDemoEmail(demoEmail);
+
   console.log('Seeding Demo Financial Data...');
   await runMigrations();
   const client = await getRawPgClient();
 
-  const { email: demoEmail, password: demoPassword } = getDemoCredentials();
   const passwordHash = await bcrypt.hash(demoPassword, env.bcryptRounds);
 
   // Check if demo user already exists, or create
@@ -338,9 +331,30 @@ export async function seedDemoData() {
   return { userId, email: demoEmail };
 }
 
+export interface SeedDemoDataCliOptions {
+  envMap?: NodeJS.ProcessEnv;
+  closeDatabase?: boolean;
+  seedFn?: () => Promise<{ userId: string; email: string }>;
+}
+
+export async function runSeedDemoDataCli(options: SeedDemoDataCliOptions = {}) {
+  const envMap = options.envMap ?? process.env;
+  assertCliDemoAllowed('db:seed', envMap);
+
+  const shouldCloseDb = options.closeDatabase ?? true;
+  const doSeed = options.seedFn ?? seedDemoData;
+  try {
+    return await doSeed();
+  } finally {
+    if (shouldCloseDb) {
+      await closeDb().catch(() => {});
+    }
+  }
+}
+
 // Allow direct execution
-if (process.argv[1] && process.argv[1].endsWith('seed.ts')) {
-  seedDemoData()
+if (isDirectScriptExecution('backend/src/db/seed.ts')) {
+  runSeedDemoDataCli()
     .then(() => {
       console.log('Seed finished successfully.');
       process.exit(0);
