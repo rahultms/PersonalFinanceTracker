@@ -1,5 +1,4 @@
 import express, { Request, Response, NextFunction } from 'express';
-import helmet from 'helmet';
 import {
   env,
   originsMatchStrictly,
@@ -13,6 +12,7 @@ import {
   type ParsedOrigin,
   type TrustProxyConfig,
 } from './config/env.ts';
+import { createSecurityHeadersMiddleware } from './config/security-headers.ts';
 import { pingDatabase } from './db/index.ts';
 import { apiRouter } from './routes/index.ts';
 import { apiNotFoundHandler, centralizedErrorHandler } from './middleware/error.middleware.ts';
@@ -248,18 +248,11 @@ export function createApp(options: CreateAppOptions) {
   // Hide Express fingerprint header
   app.disable('x-powered-by');
 
-  // Security headers via Helmet (iframe-safe for embedded preview, strict HSTS in production)
-  app.use(
-    helmet({
-      frameguard: false,
-      contentSecurityPolicy: false,
-      crossOriginEmbedderPolicy: false,
-      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
-      hsts: env.isProduction
-        ? { maxAge: 31536000, includeSubDomains: true }
-        : false,
-    })
-  );
+  // Security headers via Helmet + Permissions-Policy (evaluated from runtime process.env.NODE_ENV;
+  // mounted before CORS, body parsers, API routes, Vite dev middleware, and static assets)
+  for (const securityMiddleware of createSecurityHeadersMiddleware(process.env)) {
+    app.use(securityMiddleware);
+  }
 
   // Strict CORS policy:
   // - Exact protocol + hostname + port validation via URL API
