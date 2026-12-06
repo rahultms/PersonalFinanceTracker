@@ -136,6 +136,7 @@ export interface StartServerOptions {
  * original startup error.
  */
 export async function startServer(options: StartServerOptions = {}): Promise<Server> {
+  let databaseInitAttempted = false;
   let databaseConnected = false;
   let migrationsRunning = false;
   let migrationsCompleted = false;
@@ -171,6 +172,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
       options.shutdownTimeoutMs ?? parseProcessShutdownConfig(process.env).timeoutMillis;
 
     // Step 2: Initialize database connection BEFORE running migrations
+    databaseInitAttempted = true;
     await doInitDb();
     databaseConnected = true;
 
@@ -336,7 +338,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
       }
     }
 
-    if (databaseConnected) {
+    if (databaseInitAttempted || databaseConnected) {
       try {
         await doCloseDb();
       } catch (cleanupErr) {

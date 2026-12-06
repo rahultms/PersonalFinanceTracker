@@ -399,6 +399,48 @@ export async function initDb(options: DatabaseInitOptions = {}): Promise<void> {
   await client.query('SELECT 1');
 }
 
+/**
+ * Closes all supplied database handles, continuing through every resource even if an
+ * earlier close fails. Propagates the original error if one cleanup fails, or a
+ * sanitized AggregateError if multiple cleanups fail.
+ */
+export async function closeDatabaseResources(resources: {
+  pool?: Pick<Pool, 'end'> | null;
+  pglite?: Pick<PGlite, 'close'> | null;
+}): Promise<void> {
+  const closeErrors: unknown[] = [];
+
+  if (resources.pool) {
+    try {
+      await resources.pool.end();
+    } catch (poolErr) {
+      closeErrors.push(poolErr);
+    }
+  }
+
+  if (resources.pglite) {
+    try {
+      await resources.pglite.close();
+    } catch (pgliteErr) {
+      closeErrors.push(pgliteErr);
+    }
+  }
+
+  if (closeErrors.length === 1) {
+    throw closeErrors[0];
+  }
+
+  if (closeErrors.length > 1) {
+    const sanitizedSummary = closeErrors
+      .map((err) => sanitizeDatabaseErrorMessage(err))
+      .join('; ');
+    throw new AggregateError(
+      closeErrors,
+      `Multiple database cleanup failures occurred: ${sanitizedSummary}`
+    );
+  }
+}
+
 export async function closeDb(): Promise<void> {
   if (closeDbPromise) {
     return await closeDbPromise;
@@ -422,12 +464,10 @@ export async function closeDb(): Promise<void> {
 
   closeDbPromise = (async () => {
     try {
-      if (poolToClose) {
-        await poolToClose.end().catch(() => {});
-      }
-      if (pgliteToClose) {
-        await pgliteToClose.close().catch(() => {});
-      }
+      await closeDatabaseResources({
+        pool: poolToClose,
+        pglite: pgliteToClose,
+      });
     } finally {
       closeDbPromise = null;
     }
