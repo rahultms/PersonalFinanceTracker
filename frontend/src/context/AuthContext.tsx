@@ -6,6 +6,11 @@ import {
   clearInMemoryCsrfToken,
   clearLegacyStoredJwt,
 } from '../services/api.ts';
+import {
+  getSafeErrorMessage,
+  isDemoLoginEnabled,
+  type RuntimeBuildEnv,
+} from '../utils/runtimeEnv.ts';
 
 export interface AuthBootstrapResult {
   user: User | null;
@@ -136,6 +141,60 @@ export async function executeLogoutSession(
   }
 }
 
+function isValidSessionUser(candidate: unknown): candidate is User {
+  if (!candidate || typeof candidate !== 'object') {
+    return false;
+  }
+  const record = candidate as Record<string, unknown>;
+  return (
+    typeof record.id === 'string' &&
+    record.id.trim().length > 0 &&
+    typeof record.name === 'string' &&
+    record.name.trim().length > 0 &&
+    typeof record.email === 'string' &&
+    record.email.trim().length > 0
+  );
+}
+
+/**
+ * Executes development-only demo login with strict build-time gating,
+ * response-shape validation, and fixed user-safe error messages.
+ * Backend `/api/seed/*` production guards remain the authoritative control.
+ */
+export async function executeDemoLoginSession(options?: {
+  buildEnv?: RuntimeBuildEnv;
+}): Promise<User> {
+  if (!isDemoLoginEnabled(options?.buildEnv)) {
+    throw new Error(getSafeErrorMessage('demo_disabled'));
+  }
+
+  let res: unknown;
+  try {
+    res = await api.seed.demo();
+  } catch (err: unknown) {
+    if (
+      err instanceof ApiRequestError &&
+      (err.status === 403 || err.status === 404) &&
+      err.code !== 'CSRF_INVALID' &&
+      err.code !== 'CSRF_SCOPE_MISMATCH'
+    ) {
+      throw new Error(getSafeErrorMessage('demo_disabled'));
+    }
+    throw new Error(getSafeErrorMessage('demo_failed'));
+  }
+
+  const payload = res as { user?: unknown; csrfToken?: unknown } | null | undefined;
+  const hasValidCsrfToken =
+    typeof payload?.csrfToken === 'string' && payload.csrfToken.trim().length > 0;
+
+  if (!payload || !isValidSessionUser(payload.user) || !hasValidCsrfToken) {
+    clearInMemoryCsrfToken();
+    throw new Error(getSafeErrorMessage('demo_failed'));
+  }
+
+  return payload.user;
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -216,10 +275,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loadDemoUser = async () => {
+    if (!isDemoLoginEnabled()) {
+      throw new Error(getSafeErrorMessage('demo_disabled'));
+    }
     setIsLoading(true);
     try {
-      const res = await api.seed.demo();
-      setUser(res.user);
+      const demoUser = await executeDemoLoginSession();
+      setUser(demoUser);
       setAuthInitError(null);
     } finally {
       setIsLoading(false);

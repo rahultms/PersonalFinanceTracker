@@ -5,9 +5,19 @@ import { Input } from '../../../components/common/Input.tsx';
 import { Select } from '../../../components/common/Select.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { ForgotPasswordFlow } from '../components/ForgotPasswordFlow.tsx';
+import {
+  getSafeErrorMessage,
+  isDemoLoginEnabled,
+  type RuntimeBuildEnv,
+} from '../../../utils/runtimeEnv.ts';
 import { Zap, Sparkles, Lock, Mail, User as UserIcon, Shield, ArrowRight } from 'lucide-react';
 
-export const AuthScreen: React.FC = () => {
+export interface AuthScreenProps {
+  /** Optional build-time environment metadata (defaults to Vite build env; used by unit tests). */
+  buildEnv?: RuntimeBuildEnv;
+}
+
+export const AuthScreen: React.FC<AuthScreenProps> = ({ buildEnv }) => {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot-password'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -16,6 +26,7 @@ export const AuthScreen: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [isDemoLoading, setIsDemoLoading] = useState(false);
 
+  const demoLoginEnabled = isDemoLoginEnabled(buildEnv);
   const { login, register, loadDemoUser } = useAuth();
   const { error: toastError, success: toastSuccess } = useToast();
 
@@ -39,12 +50,24 @@ export const AuthScreen: React.FC = () => {
   };
 
   const handleLaunchDemo = async () => {
+    if (!demoLoginEnabled) {
+      toastError(getSafeErrorMessage('demo_disabled'));
+      return;
+    }
+
     setIsDemoLoading(true);
     try {
       await loadDemoUser();
       toastSuccess('Demo portfolio loaded successfully!');
-    } catch (err: any) {
-      toastError(err.message || 'Failed to initialize demo data.');
+    } catch (err: unknown) {
+      const demoDisabledMessage = getSafeErrorMessage('demo_disabled');
+      const demoFailedMessage = getSafeErrorMessage('demo_failed');
+      const safeMessage =
+        err instanceof Error &&
+        (err.message === demoDisabledMessage || err.message === demoFailedMessage)
+          ? err.message
+          : demoFailedMessage;
+      toastError(safeMessage);
     } finally {
       setIsDemoLoading(false);
     }
@@ -98,29 +121,31 @@ export const AuthScreen: React.FC = () => {
           />
         ) : (
           <>
-            {/* 1-Click Instant Demo Button */}
-            <div className="mb-6 p-3 rounded-2xl bg-gradient-to-r from-amber-500/10 via-indigo-500/10 to-emerald-500/10 border border-amber-200 dark:border-amber-500/20">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <Sparkles className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
-                  <div className="text-left">
-                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">Instant Evaluation</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Try with realistic demo data</p>
+            {/* 1-Click Instant Demo Button (strictly development-only; backend guards remain authoritative) */}
+            {demoLoginEnabled && (
+              <div className="mb-6 p-3 rounded-2xl bg-gradient-to-r from-amber-500/10 via-indigo-500/10 to-emerald-500/10 border border-amber-200 dark:border-amber-500/20">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Sparkles className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
+                    <div className="text-left">
+                      <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">Instant Evaluation</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Try with realistic demo data</p>
+                    </div>
                   </div>
+                  <Button
+                    type="button"
+                    onClick={handleLaunchDemo}
+                    disabled={isDemoLoading || isLoading}
+                    isLoading={isDemoLoading}
+                    size="sm"
+                    variant="secondary"
+                    className="border-amber-300 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-xs shrink-0"
+                  >
+                    Demo Login
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  onClick={handleLaunchDemo}
-                  disabled={isDemoLoading || isLoading}
-                  isLoading={isDemoLoading}
-                  size="sm"
-                  variant="secondary"
-                  className="border-amber-300 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-xs shrink-0"
-                >
-                  Demo Login
-                </Button>
               </div>
-            </div>
+            )}
 
             {/* Form */}
             <form onSubmit={handleSubmit} className="space-y-4">
