@@ -26,6 +26,7 @@ interface InFlightHealthProbe {
 }
 
 let inFlightHealthProbe: InFlightHealthProbe | null = null;
+let closeDbPromise: Promise<void> | null = null;
 
 export type DatabaseErrorCode =
   | 'INVALID_DATABASE_URL'
@@ -398,21 +399,41 @@ export async function initDb(options: DatabaseInitOptions = {}): Promise<void> {
   await client.query('SELECT 1');
 }
 
-export async function closeDb() {
+export async function closeDb(): Promise<void> {
+  if (closeDbPromise) {
+    return await closeDbPromise;
+  }
+
   if (inFlightHealthProbe) {
     inFlightHealthProbe.timedOut = true;
     inFlightHealthProbe = null;
   }
-  if (pgPoolInstance) {
-    await pgPoolInstance.end().catch(() => {});
-    pgPoolInstance = null;
+
+  if (!pgPoolInstance && !pgliteInstance && !dbInstance && !activeBackend) {
+    return;
   }
-  if (pgliteInstance) {
-    await pgliteInstance.close().catch(() => {});
-    pgliteInstance = null;
-  }
+
+  const poolToClose = pgPoolInstance;
+  const pgliteToClose = pgliteInstance;
+  pgPoolInstance = null;
+  pgliteInstance = null;
   dbInstance = null;
   activeBackend = null;
+
+  closeDbPromise = (async () => {
+    try {
+      if (poolToClose) {
+        await poolToClose.end().catch(() => {});
+      }
+      if (pgliteToClose) {
+        await pgliteToClose.close().catch(() => {});
+      }
+    } finally {
+      closeDbPromise = null;
+    }
+  })();
+
+  return await closeDbPromise;
 }
 
 function detachClientErrorListener(client: any, listener: (err: unknown) => void): void {

@@ -1,11 +1,22 @@
 import express, { type Express } from 'express';
 import type { Server } from 'http';
 import path from 'path';
-import { env, validateProductionSecurityEnv, type TrustProxyConfig } from './config/env.ts';
+import {
+  env,
+  parseProcessShutdownConfig,
+  validateProductionSecurityEnv,
+  type TrustProxyConfig,
+} from './config/env.ts';
 import { createApp, type StartupLifecyclePhase } from './app.ts';
 import { initDb, closeDb, pingDatabase, sanitizeDatabaseErrorMessage } from './db/index.ts';
 import { runMigrations } from './db/migrate.ts';
 import { SIPSchedulerService } from './services/sip-scheduler.service.ts';
+import {
+  ShutdownCoordinator,
+  type ClosableViteServer,
+  type ProcessEventTarget,
+  type ShutdownLogger,
+} from './lifecycle/shutdown-coordinator.ts';
 
 export const HASHED_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 export const INDEX_HTML_CACHE_CONTROL = 'no-cache, no-store, must-revalidate';
@@ -80,27 +91,49 @@ export interface StartServerOptions {
   startSipScheduler?: boolean;
   /** Disable SIGTERM/SIGINT listeners (primarily for isolated tests). */
   registerSignalHandlers?: boolean;
+  /** Disable uncaughtException/unhandledRejection listeners (defaults to registerSignalHandlers !== false). */
+  registerProcessErrorHandlers?: boolean;
+  /** Optional process event target for isolated signal/error handler testing (defaults to global process). */
+  processTarget?: ProcessEventTarget;
+  /** Optional global shutdown deadline override in ms (defaults to SHUTDOWN_TIMEOUT_MS env). */
+  shutdownTimeoutMs?: number;
+  /** Optional exit hook override for isolated shutdown testing (defaults to process.exit). */
+  onExit?: (code: number) => void;
+  /** Optional sanitized logger hook override for shutdown coordinator testing. */
+  shutdownLogger?: ShutdownLogger;
+  /** Optional callback receiving the created ShutdownCoordinator once server starts. */
+  onShutdownCoordinator?: (coordinator: ShutdownCoordinator) => void;
   /** Optional production mode override (defaults to NODE_ENV === 'production'). */
   isProduction?: boolean;
   /** Optional public frontend build directory override (defaults to env.clientDistPath). */
   clientDistPath?: string;
-  /** Dependency overrides for deterministic startup/migration/Vite/health testing. */
+  /** Dependency overrides for deterministic startup/migration/Vite/health/scheduler testing. */
   initDbFn?: () => Promise<void>;
   runMigrationsFn?: () => Promise<void>;
   closeDbFn?: () => Promise<void>;
   loadViteFn?: () => Promise<{ createServer: typeof import('vite').createServer }>;
   checkDatabaseHealth?: (timeoutMs: number) => Promise<boolean>;
   healthCheckTimeoutMs?: number;
+  startSipSchedulerFn?: () => boolean;
+  stopFutureSipSchedulerFn?: () => void;
+  waitForActiveSipCycleFn?: (
+    remainingMs: number
+  ) => Promise<{ completed: boolean; timedOut: boolean } | void>;
 }
 
 /**
  * Starts the Personal Finance Tracker server with strict fail-fast sequencing:
- * 1. Validate production security environment variables.
+ * 1. Validate production security & process configuration environment variables.
  * 2. Initialize and verify database connectivity.
  * 3. Execute all required database migrations (errors are NEVER swallowed).
  * 4. Construct Express app and frontend middleware.
  * 5. Bind HTTP listener only after DB init + migrations succeed.
- * 6. Mark application ready and start background SIP scheduler.
+ * 6. Mark application ready, start background SIP scheduler, and attach centralized
+ *    re-entrant shutdown coordinator + process signal/error handlers.
+ *
+ * If startup fails at any point, every partially initialized resource (scheduler,
+ * HTTP server, Vite dev server, database) is closed safely without masking the
+ * original startup error.
  */
 export async function startServer(options: StartServerOptions = {}): Promise<Server> {
   let databaseConnected = false;
@@ -110,18 +143,32 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
   let startupFailed = false;
   let phase: StartupLifecyclePhase = 'db_init_pending';
 
+  let viteServer: ClosableViteServer | null = null;
+  let boundServer: Server | null = null;
+  let schedulerStarted = false;
+  let coordinator: ShutdownCoordinator | null = null;
+
   const doInitDb = options.initDbFn ?? (() => initDb());
   const doRunMigrations = options.runMigrationsFn ?? (() => runMigrations());
   const doCloseDb = options.closeDbFn ?? (() => closeDb());
   const loadVite = options.loadViteFn ?? (() => import('vite'));
+  const doStartScheduler = options.startSipSchedulerFn ?? (() => SIPSchedulerService.start());
+  const doStopFutureScheduler =
+    options.stopFutureSipSchedulerFn ?? (() => SIPSchedulerService.beginShutdown());
+  const doWaitForActiveSipCycle =
+    options.waitForActiveSipCycleFn ??
+    ((remainingMs: number) => SIPSchedulerService.waitForActiveCycle(remainingMs));
+
   const isProd = options.isProduction ?? (process.env.NODE_ENV === 'production' || env.isProduction);
   const liveDbCheck =
     options.checkDatabaseHealth ??
     (options.initDbFn ? undefined : (timeoutMs: number) => pingDatabase(timeoutMs));
 
   try {
-    // Step 1: Fail fast on invalid production security configuration
+    // Step 1: Fail fast on invalid production security, DB pool/SSL, or shutdown configuration
     validateProductionSecurityEnv(process.env);
+    const resolvedShutdownTimeoutMs =
+      options.shutdownTimeoutMs ?? parseProcessShutdownConfig(process.env).timeoutMillis;
 
     // Step 2: Initialize database connection BEFORE running migrations
     await doInitDb();
@@ -159,6 +206,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
           server: { middlewareMode: true },
           appType: 'spa',
         });
+        viteServer = vite;
         app.use(vite.middlewares);
       } else {
         mountProductionStaticAssets(app, options.clientDistPath ?? env.clientDistPath);
@@ -171,8 +219,6 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 
     const server = await new Promise<Server>((resolve, reject) => {
       const srv = app.listen(listenPort, listenHost, () => {
-        applicationReady = true;
-        phase = 'ready';
         const addr = srv.address();
         const boundPort = typeof addr === 'object' && addr ? addr.port : listenPort;
         console.log(`Finance Tracker server running at http://${listenHost}:${boundPort}`);
@@ -182,27 +228,53 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
         reject(listenErr);
       });
     });
+    boundServer = server;
 
-    // Step 6: Start background jobs only after server is ready
+    // Step 6: Start background jobs only after HTTP listener is bound
     if (options.startSipScheduler !== false) {
-      SIPSchedulerService.start();
+      doStartScheduler();
+      schedulerStarted = true;
     }
 
-    if (options.registerSignalHandlers !== false) {
-      const shutdown = () => {
+    // Mark application ready only after all startup resources initialized cleanly
+    applicationReady = true;
+    phase = 'ready';
+
+    // Wire centralized re-entrant shutdown coordinator
+    coordinator = new ShutdownCoordinator({
+      server,
+      viteServer,
+      onMarkNotReady: () => {
         applicationReady = false;
-        console.log('Stopping server and background jobs...');
-        SIPSchedulerService.stop();
-        server.close(async () => {
-          await doCloseDb().catch(() => {});
-          console.log('HTTP server and database connections closed.');
-          process.exit(0);
-        });
-      };
+      },
+      stopFutureSchedulerWork: () => {
+        if (schedulerStarted || options.stopFutureSipSchedulerFn) {
+          doStopFutureScheduler();
+        }
+      },
+      waitForActiveSchedulerWork: async (remainingMs) => {
+        if (schedulerStarted || options.waitForActiveSipCycleFn) {
+          return await doWaitForActiveSipCycle(remainingMs);
+        }
+        return { completed: true, timedOut: false };
+      },
+      closeDb: () => doCloseDb(),
+      shutdownTimeoutMs: resolvedShutdownTimeoutMs,
+      onExit: options.onExit,
+      logger: options.shutdownLogger,
+    });
 
-      process.on('SIGTERM', shutdown);
-      process.on('SIGINT', shutdown);
+    const registerSignals = options.registerSignalHandlers !== false;
+    const registerProcessErrors = options.registerProcessErrorHandlers ?? registerSignals;
+
+    if (registerSignals || registerProcessErrors) {
+      coordinator.registerProcessHandlers(options.processTarget ?? process, {
+        registerSignals,
+        registerProcessErrors,
+      });
     }
+
+    options.onShutdownCoordinator?.(coordinator);
 
     return server;
   } catch (err) {
@@ -211,9 +283,70 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
     applicationReady = false;
     startupFailed = true;
     console.error('Server startup aborted:', sanitizeDatabaseErrorMessage(err));
-    if (databaseConnected) {
-      await doCloseDb().catch(() => {});
+
+    // Clean up all partially initialized resources without masking the original startup error
+    if (coordinator) {
+      try {
+        coordinator.unregisterProcessHandlers();
+      } catch {
+        // Ignore cleanup errors
+      }
     }
+
+    if (schedulerStarted) {
+      try {
+        doStopFutureScheduler();
+      } catch (cleanupErr) {
+        console.error(
+          'Startup failure cleanup: scheduler stop failed:',
+          sanitizeDatabaseErrorMessage(cleanupErr)
+        );
+      }
+    }
+
+    if (boundServer) {
+      try {
+        const srv = boundServer;
+        await new Promise<void>((resolve) => {
+          try {
+            if (typeof (srv as any).closeAllConnections === 'function') {
+              (srv as any).closeAllConnections();
+            }
+            srv.close(() => resolve());
+          } catch {
+            resolve();
+          }
+        });
+      } catch (cleanupErr) {
+        console.error(
+          'Startup failure cleanup: HTTP server close failed:',
+          sanitizeDatabaseErrorMessage(cleanupErr)
+        );
+      }
+    }
+
+    if (viteServer) {
+      try {
+        await viteServer.close();
+      } catch (cleanupErr) {
+        console.error(
+          'Startup failure cleanup: Vite server close failed:',
+          sanitizeDatabaseErrorMessage(cleanupErr)
+        );
+      }
+    }
+
+    if (databaseConnected) {
+      try {
+        await doCloseDb();
+      } catch (cleanupErr) {
+        console.error(
+          'Startup failure cleanup: database close failed:',
+          sanitizeDatabaseErrorMessage(cleanupErr)
+        );
+      }
+    }
+
     throw err;
   }
 }

@@ -55,6 +55,18 @@ export interface DatabaseOperationalConfig {
   migrationLockTimeoutMillis: number;
 }
 
+export const PROCESS_SHUTDOWN_DEFAULTS = {
+  timeoutMillis: 15_000,
+} as const;
+
+export const PROCESS_SHUTDOWN_LIMITS = {
+  timeoutMillis: { min: 1_000, max: 120_000 },
+} as const;
+
+export interface ProcessShutdownConfig {
+  timeoutMillis: number;
+}
+
 export type DatabaseSslMode = 'disable' | 'verify-full';
 
 export interface DatabaseSslConfig {
@@ -695,6 +707,9 @@ export const env = {
   dbPool: parseDatabasePoolConfig(process.env),
   dbOps: parseDatabaseOperationalConfig(process.env),
   dbSsl: parseDatabaseSslConfig(process.env),
+
+  // Graceful Process Shutdown Configuration (Phase 11B.1.7 Step 3C)
+  shutdown: parseProcessShutdownConfig(process.env),
 } as const;
 
 const DEFAULT_DEV_DEMO_PASSWORD = ['Demo', '@12345'].join('');
@@ -903,6 +918,24 @@ export function parseDatabaseOperationalConfig(
       'DB_MIGRATION_LOCK_TIMEOUT_MS',
       DB_OPERATIONAL_DEFAULTS.migrationLockTimeoutMillis,
       DB_OPERATIONAL_LIMITS.migrationLockTimeoutMillis
+    ),
+  };
+}
+
+/**
+ * Validates and resolves the global hard deadline for graceful process shutdown
+ * (`SHUTDOWN_TIMEOUT_MS`). Rejects empty, non-integer, negative, zero, decimal,
+ * and out-of-range values.
+ */
+export function parseProcessShutdownConfig(
+  envMap: NodeJS.ProcessEnv = process.env
+): ProcessShutdownConfig {
+  return {
+    timeoutMillis: parseStrictPositiveIntegerEnv(
+      envMap,
+      'SHUTDOWN_TIMEOUT_MS',
+      PROCESS_SHUTDOWN_DEFAULTS.timeoutMillis,
+      PROCESS_SHUTDOWN_LIMITS.timeoutMillis
     ),
   };
 }
@@ -1250,12 +1283,13 @@ export function parseDatabaseSslConfig(
  * or database pool/SSL settings violate invariants.
  */
 export function validateProductionSecurityEnv(envMap: NodeJS.ProcessEnv = process.env): void {
-  // Always reject malformed CORS_ALLOWED_ORIGINS, cookie/CSRF, and database pool/SSL/timeout configuration at startup
+  // Always reject malformed CORS_ALLOWED_ORIGINS, cookie/CSRF, database pool/SSL/timeout, and shutdown config at startup
   parseAllowedOrigins(envMap.CORS_ALLOWED_ORIGINS);
   parseCookieSecurityConfig(envMap);
   parseDatabasePoolConfig(envMap);
   parseDatabaseOperationalConfig(envMap);
   parseDatabaseSslConfig(envMap);
+  parseProcessShutdownConfig(envMap);
 
   if (envMap.NODE_ENV !== 'production') return;
 

@@ -34,8 +34,11 @@ export interface SIPSchedulerCycleResult {
  */
 export class SIPSchedulerService {
   private static timer: NodeJS.Timeout | null = null;
+  private static startupImmediate: NodeJS.Immediate | null = null;
   private static isRunning: boolean = false;
   private static isStarted: boolean = false;
+  private static shuttingDown: boolean = false;
+  private static activeCyclePromise: Promise<SIPSchedulerCycleResult> | null = null;
   private static lastResult: SIPSchedulerCycleResult | null = null;
 
   /**
@@ -43,6 +46,27 @@ export class SIPSchedulerService {
    */
   static isSchedulerRunning(): boolean {
     return this.isStarted;
+  }
+
+  /**
+   * Check if a SIP execution cycle is currently in progress
+   */
+  static isCycleActive(): boolean {
+    return this.isRunning || this.activeCyclePromise !== null;
+  }
+
+  /**
+   * Check if the scheduler has entered graceful shutdown and is refusing new cycles
+   */
+  static isShuttingDown(): boolean {
+    return this.shuttingDown;
+  }
+
+  /**
+   * Reset shutdown flag (for isolated test teardown between lifecycles)
+   */
+  static resetShutdownState(): void {
+    this.shuttingDown = false;
   }
 
   /**
@@ -88,10 +112,14 @@ export class SIPSchedulerService {
     }
 
     const intervalMs = this.getIntervalMs();
+    this.shuttingDown = false;
     this.isStarted = true;
     console.log(`[SIPScheduler] Starting automatic SIP scheduler (interval: ${intervalMs}ms)...`);
 
     this.timer = setInterval(() => {
+      if (!this.isStarted || this.shuttingDown) {
+        return;
+      }
       this.runCycle().catch((err) => {
         logSafeServerError('SIPScheduler:PeriodicTick', err);
       });
@@ -102,8 +130,12 @@ export class SIPSchedulerService {
       this.timer.unref();
     }
 
-    // Trigger an immediate initial check asynchronously after boot
-    setImmediate(() => {
+    // Trigger an immediate initial check asynchronously after boot (tracked so stop() cancels it cleanly)
+    this.startupImmediate = setImmediate(() => {
+      this.startupImmediate = null;
+      if (!this.isStarted || this.shuttingDown) {
+        return;
+      }
       this.runCycle().catch((err) => {
         logSafeServerError('SIPScheduler:StartupCheck', err);
       });
@@ -120,9 +152,74 @@ export class SIPSchedulerService {
       clearInterval(this.timer);
       this.timer = null;
     }
+    if (this.startupImmediate) {
+      clearImmediate(this.startupImmediate);
+      this.startupImmediate = null;
+    }
     this.isStarted = false;
     console.log('[SIPScheduler] Automatic SIP scheduler stopped.');
     return true;
+  }
+
+  /**
+   * Enter graceful shutdown mode synchronously: clears future timers/immediates
+   * and blocks any new SIP cycle from starting while allowing an active cycle to finish.
+   */
+  static beginShutdown(): void {
+    this.shuttingDown = true;
+    this.stop();
+  }
+
+  /**
+   * Waits for any currently running SIP cycle to finish cleanly (optionally bounded by timeoutMs).
+   * Never cancels or aborts an already-running financial transaction.
+   */
+  static async waitForActiveCycle(timeoutMs?: number): Promise<{ completed: boolean; timedOut: boolean }> {
+    const activePromise = this.activeCyclePromise;
+    if (!activePromise) {
+      return { completed: true, timedOut: false };
+    }
+
+    if (timeoutMs === undefined) {
+      await activePromise.catch(() => {});
+      return { completed: true, timedOut: false };
+    }
+
+    const boundedMs = Math.max(0, Math.floor(timeoutMs));
+    if (boundedMs === 0) {
+      return { completed: false, timedOut: true };
+    }
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const outcome = await Promise.race<'completed' | 'timed_out'>([
+        activePromise.then(
+          () => 'completed' as const,
+          () => 'completed' as const
+        ),
+        new Promise<'timed_out'>((resolve) => {
+          timer = setTimeout(() => resolve('timed_out'), boundedMs);
+        }),
+      ]);
+      return outcome === 'completed'
+        ? { completed: true, timedOut: false }
+        : { completed: false, timedOut: true };
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  /**
+   * Gracefully stops future scheduled SIP cycles and awaits completion of any active cycle
+   * within an optional timeout bound.
+   */
+  static async stopGracefully(options?: {
+    timeoutMs?: number;
+  }): Promise<{ completed: boolean; timedOut: boolean }> {
+    this.beginShutdown();
+    return await this.waitForActiveCycle(options?.timeoutMs);
   }
 
   /**
@@ -135,6 +232,23 @@ export class SIPSchedulerService {
     asOfDate?: string | Date;
     executionDate?: string;
   }): Promise<SIPSchedulerCycleResult> {
+    // Refuse to start new cycles once graceful shutdown has begun
+    if (this.shuttingDown) {
+      console.log('[SIPScheduler] Shutdown in progress. Refusing to start new scheduler cycle.');
+      return {
+        cycleId: 'skipped',
+        startedAt: new Date().toISOString(),
+        completedAt: new Date().toISOString(),
+        durationMs: 0,
+        scanned: 0,
+        attempted: 0,
+        executed: 0,
+        skipped: 0,
+        failed: 0,
+        details: [],
+      };
+    }
+
     // In-process lock: prevent overlapping cycles within this Node process
     if (this.isRunning) {
       console.log('[SIPScheduler] Previous scheduler cycle is still in progress. Skipping overlapping tick.');
@@ -153,6 +267,22 @@ export class SIPSchedulerService {
     }
 
     this.isRunning = true;
+    const cyclePromise = this.executeCycleInternal(options);
+    this.activeCyclePromise = cyclePromise;
+    try {
+      return await cyclePromise;
+    } finally {
+      if (this.activeCyclePromise === cyclePromise) {
+        this.activeCyclePromise = null;
+      }
+      this.isRunning = false;
+    }
+  }
+
+  private static async executeCycleInternal(options?: {
+    asOfDate?: string | Date;
+    executionDate?: string;
+  }): Promise<SIPSchedulerCycleResult> {
     const cycleId = crypto.randomUUID();
     const startTime = Date.now();
     const startedAt = new Date().toISOString();
