@@ -18,6 +18,15 @@ let pgPoolInstance: Pool | null = null;
 let dbInstance: any = null;
 let activeBackend: 'postgres' | 'pglite' | null = null;
 
+interface InFlightHealthProbe {
+  backend: Pool | PGlite;
+  timedOut: boolean;
+  /** Resolves to true only if the underlying DB probe succeeds cleanly before timeout. */
+  probePromise: Promise<boolean>;
+}
+
+let inFlightHealthProbe: InFlightHealthProbe | null = null;
+
 export type DatabaseErrorCode =
   | 'INVALID_DATABASE_URL'
   | 'PRODUCTION_DATABASE_REQUIRED'
@@ -390,6 +399,10 @@ export async function initDb(options: DatabaseInitOptions = {}): Promise<void> {
 }
 
 export async function closeDb() {
+  if (inFlightHealthProbe) {
+    inFlightHealthProbe.timedOut = true;
+    inFlightHealthProbe = null;
+  }
   if (pgPoolInstance) {
     await pgPoolInstance.end().catch(() => {});
     pgPoolInstance = null;
@@ -402,10 +415,30 @@ export async function closeDb() {
   activeBackend = null;
 }
 
+function detachClientErrorListener(client: any, listener: (err: unknown) => void): void {
+  if (!client) {
+    return;
+  }
+  if (typeof client.removeListener === 'function') {
+    client.removeListener('error', listener);
+  } else if (typeof client.off === 'function') {
+    client.off('error', listener);
+  }
+}
+
 /**
  * Executes a lightweight live database connectivity check (`SELECT 1`) with a strictly
- * bounded timeout. Returns `true` only if the active database responds within `timeoutMs`.
- * Never throws and never exposes credentials or raw internal database error details.
+ * bounded timeout and single-flight concurrency protection.
+ *
+ * Resource safety guarantees:
+ * - At most one health probe query is in-flight per active database backend at any time;
+ *   repeated or concurrent timed-out probes never pile up unbounded pool queries.
+ * - On PostgreSQL, checks out a single PoolClient, releases it cleanly when healthy
+ *   (never destroying healthy shared pool connections), and destroys ONLY a hung/broken
+ *   client (`release(true)`) if the active `SELECT 1` query times out or errors.
+ * - A timed-out or failed probe can never resolve `true`.
+ * - Preserves PGlite behavior cleanly.
+ * - Never throws and never exposes credentials or raw internal database error details.
  */
 export async function pingDatabase(
   timeoutMs: number = parseDatabaseOperationalConfig(process.env).healthCheckTimeoutMillis
@@ -414,39 +447,142 @@ export async function pingDatabase(
     return false;
   }
 
+  const currentBackend = pgPoolInstance ?? pgliteInstance;
+  if (!currentBackend) {
+    return false;
+  }
+
   const effectiveTimeoutMs = Math.max(50, Math.floor(timeoutMs));
+
+  // Single-flight protection: coalesce concurrent health checks onto the active probe and
+  // prevent repeated timed-out probes from queueing unbounded queries on the pool.
+  if (inFlightHealthProbe && inFlightHealthProbe.backend === currentBackend) {
+    const existing = inFlightHealthProbe;
+    if (existing.timedOut) {
+      return false;
+    }
+
+    let callerTimer: ReturnType<typeof setTimeout> | null = null;
+    const callerTimeoutPromise = new Promise<boolean>((resolve) => {
+      callerTimer = setTimeout(() => resolve(false), effectiveTimeoutMs);
+    });
+
+    try {
+      const ok = await Promise.race([existing.probePromise, callerTimeoutPromise]);
+      return Boolean(ok && !existing.timedOut);
+    } finally {
+      if (callerTimer) {
+        clearTimeout(callerTimer);
+      }
+    }
+  }
+
+  const isPgPool = Boolean(pgPoolInstance && currentBackend === pgPoolInstance);
+  let dedicatedClient: any = null;
+  let clientReleased = false;
+  let clientBroken = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
-  const probePromise: Promise<boolean> = (async () => {
+  const onClientError = () => {
+    clientBroken = true;
+  };
+
+  const releaseClient = (destroy: boolean) => {
+    if (!dedicatedClient || clientReleased) {
+      return;
+    }
+    clientReleased = true;
+    detachClientErrorListener(dedicatedClient, onClientError);
     try {
-      if (pgPoolInstance) {
-        await pgPoolInstance.query('SELECT 1');
-        return true;
-      }
-      if (pgliteInstance) {
-        await pgliteInstance.query('SELECT 1');
-        return true;
-      }
-      return false;
+      dedicatedClient.release(destroy ? true : undefined);
     } catch {
+      // Never throw during health-probe cleanup
+    }
+  };
+
+  let resolveProbe!: (ok: boolean) => void;
+  let probeResolved = false;
+  const finishProbe = (ok: boolean) => {
+    if (probeResolved) {
+      return;
+    }
+    probeResolved = true;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    resolveProbe(Boolean(ok && !entry.timedOut));
+  };
+
+  const entry: InFlightHealthProbe = {
+    backend: currentBackend,
+    timedOut: false,
+    probePromise: new Promise<boolean>((resolve) => {
+      resolveProbe = resolve;
+    }),
+  };
+
+  inFlightHealthProbe = entry;
+
+  timer = setTimeout(() => {
+    entry.timedOut = true;
+    // If a PostgreSQL client is currently checked out running a hung SELECT 1,
+    // destroy ONLY that hung client so the pool slot is reclaimed and the query stops.
+    if (dedicatedClient && !clientReleased) {
+      releaseClient(true);
+    }
+    finishProbe(false);
+  }, effectiveTimeoutMs);
+
+  const settlePromise: Promise<boolean> = (async () => {
+    try {
+      if (isPgPool && typeof (currentBackend as Pool).connect === 'function') {
+        const pool = currentBackend as Pool;
+        dedicatedClient = await pool.connect();
+
+        // If the timeout already fired while waiting on pool.connect(), return this late
+        // client cleanly without running SELECT 1 and without destroying a healthy connection.
+        if (entry.timedOut) {
+          releaseClient(false);
+          return false;
+        }
+
+        if (typeof dedicatedClient.on === 'function') {
+          dedicatedClient.on('error', onClientError);
+        }
+
+        await dedicatedClient.query('SELECT 1');
+
+        if (entry.timedOut || clientBroken) {
+          releaseClient(true);
+          return false;
+        }
+
+        // Healthy query completed within timeout: return healthy connection cleanly to pool.
+        releaseClient(false);
+        return true;
+      }
+
+      // PGlite path (or fallback pool without explicit connect)
+      await (currentBackend as any).query('SELECT 1');
+      return !entry.timedOut;
+    } catch {
+      releaseClient(true);
       return false;
+    } finally {
+      if (inFlightHealthProbe === entry) {
+        inFlightHealthProbe = null;
+      }
     }
   })();
 
-  // Prevent unhandled rejection if probe settles after timeout
-  probePromise.catch(() => {});
+  // Settle caller promise if underlying probe finishes before timeout; swallow late rejections
+  settlePromise.then(
+    (ok) => finishProbe(ok),
+    () => finishProbe(false)
+  );
 
-  const timeoutPromise = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), effectiveTimeoutMs);
-  });
-
-  try {
-    return await Promise.race([probePromise, timeoutPromise]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
+  return await entry.probePromise;
 }
 
 /**
@@ -455,9 +591,10 @@ export async function pingDatabase(
  * guaranteed lock release in `finally`.
  *
  * - PostgreSQL path: acquires `pg_try_advisory_lock(classId, objId)` within a bounded
- *   timeout, runs `callback(dedicatedClient)`, releases via `pg_advisory_unlock` on the
- *   same connection, and destroys the client (`release(true)`) if connection loss occurs
- *   so no poisoned or still-locked session can ever return to the pool.
+ *   timeout, runs `callback(dedicatedClient)`, re-checks connection health after callback
+ *   completion, validates `pg_advisory_unlock` returns `true` on the same connection, and
+ *   destroys the client (`release(true)`) if connection loss or unlock failure occurs so
+ *   no poisoned or still-locked session can ever return to the pool.
  * - PGlite path: bypasses PostgreSQL advisory-lock SQL completely and runs `callback`
  *   against the PGlite client directly.
  */
@@ -502,6 +639,9 @@ export async function withPostgresMigrationLock<T>(
 
   let lockAcquired = false;
   let clientBroken = false;
+  let unlockUnsuccessful = false;
+  let callbackFailed = false;
+  let callbackResult!: T;
 
   const onClientError = (err: unknown) => {
     clientBroken = true;
@@ -583,16 +723,41 @@ export async function withPostgresMigrationLock<T>(
       },
     };
 
-    return await callback(lockedClient);
+    try {
+      callbackResult = await callback(lockedClient);
+    } catch (callbackErr) {
+      callbackFailed = true;
+      throw callbackErr;
+    }
+
+    // Re-check connection state after callback completion so async connection errors
+    // emitted after the callback's final SQL can never return a successful result.
+    if (clientBroken) {
+      throw new DatabaseInitializationError(
+        'MIGRATION_LOCK_CONNECTION_FAILED',
+        'Dedicated PostgreSQL connection was lost before migration advisory lock cleanup completed.'
+      );
+    }
   } finally {
     if (lockAcquired && !clientBroken) {
       try {
-        await dedicatedClient.query(
+        const unlockRes = await dedicatedClient.query(
           'SELECT pg_advisory_unlock($1::integer, $2::integer) AS unlocked',
           [classId, objId]
         );
+        const unlocked = Boolean(unlockRes?.rows?.[0]?.unlocked);
+        if (!unlocked) {
+          unlockUnsuccessful = true;
+          try {
+            logFn(
+              `[PostgreSQL Migration Lock] pg_advisory_unlock(${classId}, ${objId}) returned false; treating cleanup as unsuccessful and destroying dedicated client.`
+            );
+          } catch {
+            // ignore
+          }
+        }
       } catch (unlockErr) {
-        clientBroken = true;
+        unlockUnsuccessful = true;
         try {
           logFn(
             `[PostgreSQL Migration Lock] Failed to unlock advisory lock cleanly; destroying dedicated client (${sanitizeDatabaseErrorMessage(unlockErr)}).`
@@ -603,19 +768,27 @@ export async function withPostgresMigrationLock<T>(
       }
     }
 
-    if (typeof dedicatedClient.removeListener === 'function') {
-      dedicatedClient.removeListener('error', onClientError);
-    } else if (typeof dedicatedClient.off === 'function') {
-      dedicatedClient.off('error', onClientError);
-    }
+    detachClientErrorListener(dedicatedClient, onClientError);
 
+    const mustDestroyClient = clientBroken || unlockUnsuccessful;
     try {
-      // Passing `true` destroys a broken/potentially-locked connection instead of returning it to the pool
-      dedicatedClient.release(clientBroken ? true : undefined);
+      // Passing `true` destroys a broken or potentially-locked connection instead of returning it to the pool
+      dedicatedClient.release(mustDestroyClient ? true : undefined);
     } catch {
       // ignore release errors during cleanup
     }
   }
+
+  // Re-check after cleanup: if an async connection error fired during unlock before cleanup completed,
+  // never return a successful migration result.
+  if (!callbackFailed && clientBroken) {
+    throw new DatabaseInitializationError(
+      'MIGRATION_LOCK_CONNECTION_FAILED',
+      'Dedicated PostgreSQL connection was lost before migration advisory lock cleanup completed.'
+    );
+  }
+
+  return callbackResult;
 }
 
 export async function getRawPgClient() {

@@ -132,6 +132,14 @@ class MockDedicatedPgClient extends EventEmitter {
     }
 
     if (sql.trim().toUpperCase() === 'SELECT 1') {
+      if (this.pool.pingMode === 'fail') {
+        throw new Error(
+          'FATAL: connection refused to postgresql://admin:TopSecretDbPwd99@db.internal:5432/prod'
+        );
+      }
+      if (this.pool.pingMode === 'hang') {
+        return await new Promise(() => {});
+      }
       return { rows: [{ '?column?': 1 }] };
     }
 
