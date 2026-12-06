@@ -150,6 +150,15 @@ function buildHeaders(
   return merged;
 }
 
+export const DEFAULT_API_TIMEOUT_MS = 15_000;
+const MAX_API_TIMEOUT_MS = 60_000;
+export const API_TIMEOUT_ERROR_CODE = 'REQUEST_TIMEOUT';
+
+export interface ApiRequestOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
 export class ApiRequestError extends Error {
   status?: number;
   retryAfterSeconds?: number;
@@ -164,33 +173,244 @@ export class ApiRequestError extends Error {
   }
 }
 
+export class ApiTimeoutError extends ApiRequestError {
+  readonly timeoutMs: number;
+
+  constructor(
+    timeoutMs: number,
+    message = 'Request timed out. Please check your connection and try again.'
+  ) {
+    super(message, undefined, undefined, API_TIMEOUT_ERROR_CODE);
+    this.name = 'ApiTimeoutError';
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+export function isApiTimeoutError(error: unknown): error is ApiTimeoutError {
+  return (
+    error instanceof ApiTimeoutError ||
+    (error instanceof ApiRequestError && error.code === API_TIMEOUT_ERROR_CODE)
+  );
+}
+
+export function isRequestAbortError(error: unknown): boolean {
+  if (isApiTimeoutError(error)) {
+    return false;
+  }
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  return (error as { name?: unknown }).name === 'AbortError';
+}
+
+function resolveTimeoutMs(timeoutMs?: number): number {
+  if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return DEFAULT_API_TIMEOUT_MS;
+  }
+  return Math.min(timeoutMs, MAX_API_TIMEOUT_MS);
+}
+
+function createAbortError(): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const error = new Error('The operation was aborted.');
+  error.name = 'AbortError';
+  return error;
+}
+
+function getCallerAbortReason(signal: AbortSignal): unknown {
+  return signal.reason !== undefined ? signal.reason : createAbortError();
+}
+
+/**
+ * Executes a fetch request and its response body consumption under a single
+ * bounded AbortController timeout while preserving any caller-provided AbortSignal.
+ * Guarantees timer and event-listener cleanup on success, HTTP error, network error,
+ * timeout, and caller-triggered cancellation.
+ */
+async function runTimedFetch<T>(
+  input: RequestInfo | URL,
+  init: RequestInit,
+  options: ApiRequestOptions | undefined,
+  consumeResponse: (response: Response, assertNotAborted: () => void) => Promise<T>
+): Promise<T> {
+  const timeoutMs = resolveTimeoutMs(options?.timeoutMs);
+  const callerSignals: AbortSignal[] = [];
+  if (init.signal) {
+    callerSignals.push(init.signal);
+  }
+  if (options?.signal && options.signal !== init.signal) {
+    callerSignals.push(options.signal);
+  }
+
+  for (const sig of callerSignals) {
+    if (sig.aborted) {
+      throw getCallerAbortReason(sig);
+    }
+  }
+
+  const controller = new AbortController();
+  let didTimeout = false;
+  let abortedByCaller = false;
+  let callerAbortReason: unknown;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+  let rejectOnAbort: ((reason?: unknown) => void) | null = null;
+  const abortPromise = new Promise<never>((_resolve, reject) => {
+    rejectOnAbort = reject;
+  });
+  abortPromise.catch(() => {});
+
+  const clearTimer = () => {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+  };
+
+  const callerListeners: Array<{ signal: AbortSignal; listener: () => void }> = [];
+  for (const sig of callerSignals) {
+    const listener = () => {
+      if (didTimeout || abortedByCaller) {
+        return;
+      }
+      abortedByCaller = true;
+      callerAbortReason = getCallerAbortReason(sig);
+      clearTimer();
+      controller.abort(callerAbortReason);
+      rejectOnAbort?.(callerAbortReason);
+    };
+    sig.addEventListener('abort', listener, { once: true });
+    callerListeners.push({ signal: sig, listener });
+  }
+
+  timeoutId = setTimeout(() => {
+    if (abortedByCaller || didTimeout) {
+      return;
+    }
+    didTimeout = true;
+    timeoutId = null;
+    const timeoutError = new ApiTimeoutError(timeoutMs);
+    controller.abort(timeoutError);
+    rejectOnAbort?.(timeoutError);
+  }, timeoutMs);
+
+  const assertNotAborted = () => {
+    if (didTimeout) {
+      throw new ApiTimeoutError(timeoutMs);
+    }
+    if (abortedByCaller) {
+      throw callerAbortReason !== undefined ? callerAbortReason : createAbortError();
+    }
+  };
+
+  try {
+    const fetchInit: RequestInit = {
+      ...init,
+      signal: controller.signal,
+    };
+
+    const fetchPromise = fetch(input, fetchInit);
+    fetchPromise.catch(() => {});
+
+    const response = await Promise.race([fetchPromise, abortPromise]);
+    assertNotAborted();
+
+    const bodyPromise = Promise.resolve(consumeResponse(response, assertNotAborted));
+    bodyPromise.catch(() => {});
+
+    const result = await Promise.race([bodyPromise, abortPromise]);
+    assertNotAborted();
+    return result;
+  } catch (err: unknown) {
+    if (didTimeout) {
+      throw new ApiTimeoutError(timeoutMs);
+    }
+    if (abortedByCaller) {
+      throw callerAbortReason !== undefined ? callerAbortReason : createAbortError();
+    }
+    throw err;
+  } finally {
+    clearTimer();
+    for (const { signal, listener } of callerListeners) {
+      signal.removeEventListener('abort', listener);
+    }
+  }
+}
+
+/**
+ * Bounded-timeout wrapper around fetch() that preserves caller AbortSignals
+ * and cleans up timers/listeners in all completion paths.
+ */
+export async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  options?: ApiRequestOptions
+): Promise<Response> {
+  return runTimedFetch(input, init, options, async (response) => response);
+}
+
 /**
  * Fetches a fresh CSRF token from GET /api/auth/csrf with credentials included
  * and retains it strictly in memory. Concurrent callers share the in-flight request
- * unless force=true is explicitly requested.
+ * unless force=true or custom request options (signal/timeoutMs) are provided.
  */
-export async function bootstrapCsrfToken(options?: { force?: boolean }): Promise<CsrfBootstrapResponse> {
+export async function bootstrapCsrfToken(options?: {
+  force?: boolean;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}): Promise<CsrfBootstrapResponse> {
   const force = Boolean(options?.force);
+  const callerSignal = options?.signal;
 
-  if (!force && csrfBootstrapInFlight) {
+  if (callerSignal?.aborted) {
+    throw getCallerAbortReason(callerSignal);
+  }
+
+  const canShareInFlight = !callerSignal && options?.timeoutMs === undefined;
+
+  if (!force && canShareInFlight && csrfBootstrapInFlight) {
     return csrfBootstrapInFlight;
   }
 
-  const promise = (async (): Promise<CsrfBootstrapResponse> => {
-    const response = await fetch('/api/auth/csrf', {
-      method: 'GET',
-      credentials: 'include',
-    });
+  const requestOptions: ApiRequestOptions = {
+    timeoutMs: options?.timeoutMs,
+    signal: callerSignal,
+  };
 
-    const payload = (await response.json().catch(() => ({
-      success: false,
-      error: 'Failed to initialize security token',
-    }))) as {
-      success?: boolean;
-      csrfToken?: string;
-      scope?: CsrfScope;
-      error?: string;
-    };
+  const promise = (async (): Promise<CsrfBootstrapResponse> => {
+    const { response, payload } = await runTimedFetch(
+      '/api/auth/csrf',
+      {
+        method: 'GET',
+        credentials: 'include',
+      },
+      requestOptions,
+      async (res, assertNotAborted) => {
+        let parsed: {
+          success?: boolean;
+          csrfToken?: string;
+          scope?: CsrfScope;
+          error?: string;
+        };
+        try {
+          parsed = (await res.json()) as {
+            success?: boolean;
+            csrfToken?: string;
+            scope?: CsrfScope;
+            error?: string;
+          };
+        } catch {
+          assertNotAborted();
+          parsed = {
+            success: false,
+            error: 'Failed to initialize security token',
+          };
+        }
+        return { response: res, payload: parsed };
+      }
+    );
 
     if (
       !response.ok ||
@@ -213,7 +433,9 @@ export async function bootstrapCsrfToken(options?: { force?: boolean }): Promise
     };
   })();
 
-  csrfBootstrapInFlight = promise;
+  if (canShareInFlight) {
+    csrfBootstrapInFlight = promise;
+  }
   try {
     return await promise;
   } finally {
@@ -235,13 +457,22 @@ function createCsrfScopeMismatchError(
   return new ApiRequestError(message, 403, undefined, 'CSRF_SCOPE_MISMATCH');
 }
 
-async function ensureCsrfToken(requiredScope: CsrfScope): Promise<string> {
+async function ensureCsrfToken(
+  requiredScope: CsrfScope,
+  requestOptions?: ApiRequestOptions
+): Promise<string> {
+  if (requestOptions?.signal?.aborted) {
+    throw getCallerAbortReason(requestOptions.signal);
+  }
+
   if (inMemoryCsrfToken && inMemoryCsrfScope === requiredScope) {
     return inMemoryCsrfToken;
   }
 
   const bootstrapped = await bootstrapCsrfToken({
     force: inMemoryCsrfToken !== null,
+    timeoutMs: requestOptions?.timeoutMs,
+    signal: requestOptions?.signal,
   });
 
   if (bootstrapped.scope !== requiredScope) {
@@ -256,6 +487,7 @@ interface InternalRequestConfig {
   suppressUnauthorizedEvent?: boolean;
   preserveAnonymousCsrfOn401?: boolean;
   skipUnauthorizedForErrorMessage?: string;
+  timeoutMs?: number;
 }
 
 async function request<T>(
@@ -266,10 +498,14 @@ async function request<T>(
   const method = normalizeHttpMethod(options.method);
   const mutating = isStateChangingMethod(method);
   const csrfScope: CsrfScope = config.csrfScope ?? 'authenticated';
+  const requestOptions: ApiRequestOptions = {
+    timeoutMs: config.timeoutMs,
+    signal: options.signal ?? undefined,
+  };
 
   let csrfToken: string | undefined;
   if (mutating) {
-    csrfToken = await ensureCsrfToken(csrfScope);
+    csrfToken = await ensureCsrfToken(csrfScope, requestOptions);
   }
 
   let hasRetriedCsrf = false;
@@ -281,17 +517,29 @@ async function request<T>(
       true
     );
 
-    const response = await fetch(endpoint, {
-      ...options,
-      method,
-      credentials: 'include',
-      headers,
-    });
-
-    const data = (await response.json().catch(() => ({
-      success: false,
-      error: 'Server returned an invalid response',
-    }))) as ApiResponse<T> & { code?: string };
+    const { response, data } = await runTimedFetch(
+      endpoint,
+      {
+        ...options,
+        method,
+        credentials: 'include',
+        headers,
+      },
+      requestOptions,
+      async (res, assertNotAborted) => {
+        let parsed: ApiResponse<T> & { code?: string };
+        try {
+          parsed = (await res.json()) as ApiResponse<T> & { code?: string };
+        } catch {
+          assertNotAborted();
+          parsed = {
+            success: false,
+            error: 'Server returned an invalid response',
+          };
+        }
+        return { response: res, data: parsed };
+      }
+    );
 
     if (!response.ok || !data.success) {
       if (
@@ -301,7 +549,11 @@ async function request<T>(
         data.code === 'CSRF_INVALID'
       ) {
         hasRetriedCsrf = true;
-        const refreshed = await bootstrapCsrfToken({ force: true });
+        const refreshed = await bootstrapCsrfToken({
+          force: true,
+          timeoutMs: requestOptions.timeoutMs,
+          signal: requestOptions.signal,
+        });
         if (refreshed.scope !== csrfScope) {
           throw createCsrfScopeMismatchError(csrfScope, refreshed.scope);
         }
@@ -336,31 +588,51 @@ async function request<T>(
 
 async function publicAuthRequest<T>(
   endpoint: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  requestOptions?: ApiRequestOptions
 ): Promise<{ message: string; data: T }> {
-  let csrfToken = await ensureCsrfToken('anonymous');
+  let csrfToken = await ensureCsrfToken('anonymous', requestOptions);
   let hasRetriedCsrf = false;
 
   while (true) {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRF-Token': csrfToken,
+    const { response, payload } = await runTimedFetch(
+      endpoint,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': csrfToken,
+        },
+        body: JSON.stringify(body),
       },
-      body: JSON.stringify(body),
-    });
-
-    const payload = (await response.json().catch(() => ({
-      success: false,
-      error: 'Server returned an invalid response',
-    }))) as ApiResponse<T> & { retryAfterSeconds?: number; code?: string };
+      requestOptions,
+      async (res, assertNotAborted) => {
+        let parsed: ApiResponse<T> & { retryAfterSeconds?: number; code?: string };
+        try {
+          parsed = (await res.json()) as ApiResponse<T> & {
+            retryAfterSeconds?: number;
+            code?: string;
+          };
+        } catch {
+          assertNotAborted();
+          parsed = {
+            success: false,
+            error: 'Server returned an invalid response',
+          };
+        }
+        return { response: res, payload: parsed };
+      }
+    );
 
     if (!response.ok || !payload.success) {
       if (!hasRetriedCsrf && response.status === 403 && payload.code === 'CSRF_INVALID') {
         hasRetriedCsrf = true;
-        const refreshed = await bootstrapCsrfToken({ force: true });
+        const refreshed = await bootstrapCsrfToken({
+          force: true,
+          timeoutMs: requestOptions?.timeoutMs,
+          signal: requestOptions?.signal,
+        });
         if (refreshed.scope !== 'anonymous') {
           throw createCsrfScopeMismatchError('anonymous', refreshed.scope);
         }
@@ -392,20 +664,34 @@ async function publicAuthRequest<T>(
   }
 }
 
-async function downloadAuthenticatedBlob(endpoint: string, fallbackError: string): Promise<Blob> {
-  const res = await fetch(endpoint, {
-    method: 'GET',
-    credentials: 'include',
-  });
+async function downloadAuthenticatedBlob(
+  endpoint: string,
+  fallbackError: string,
+  requestOptions?: ApiRequestOptions
+): Promise<Blob> {
+  return runTimedFetch(
+    endpoint,
+    {
+      method: 'GET',
+      credentials: 'include',
+    },
+    requestOptions,
+    async (res, assertNotAborted) => {
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleUnauthorizedResponse({ preserveAnonymousCsrf: true });
+        }
+        throw new ApiRequestError(fallbackError, res.status);
+      }
 
-  if (!res.ok) {
-    if (res.status === 401) {
-      handleUnauthorizedResponse({ preserveAnonymousCsrf: true });
+      try {
+        return await res.blob();
+      } catch (err) {
+        assertNotAborted();
+        throw err;
+      }
     }
-    throw new ApiRequestError(fallbackError, res.status);
-  }
-
-  return res.blob();
+  );
 }
 
 export interface PasswordResetRequestResult {
@@ -428,7 +714,8 @@ export interface PasswordResetConfirmResult {
 export const api = {
   // Auth API
   auth: {
-    getCsrf: (options?: { force?: boolean }) => bootstrapCsrfToken(options),
+    getCsrf: (options?: { force?: boolean; timeoutMs?: number; signal?: AbortSignal }) =>
+      bootstrapCsrfToken(options),
     register: async (body: {
       name: string;
       email: string;
@@ -471,11 +758,15 @@ export const api = {
       }
       return result;
     },
-    me: () =>
+    me: (options?: ApiRequestOptions) =>
       request<User>(
         '/api/auth/me',
-        { method: 'GET' },
-        { suppressUnauthorizedEvent: true, preserveAnonymousCsrfOn401: true }
+        { method: 'GET', signal: options?.signal },
+        {
+          suppressUnauthorizedEvent: true,
+          preserveAnonymousCsrfOn401: true,
+          timeoutMs: options?.timeoutMs,
+        }
       ),
     updateProfile: (body: { name?: string; currency?: string; timezone?: string }) =>
       request<User>('/api/auth/profile', {
