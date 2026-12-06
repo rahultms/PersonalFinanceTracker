@@ -224,12 +224,16 @@ function getCallerAbortReason(signal: AbortSignal): unknown {
 }
 
 /**
- * Executes a fetch request and its response body consumption under a single
- * bounded AbortController timeout while preserving any caller-provided AbortSignal.
- * Guarantees timer and event-listener cleanup on success, HTTP error, network error,
- * timeout, and caller-triggered cancellation.
+ * Executes fetch() and response body consumption under a single bounded
+ * AbortController timeout while preserving any caller-provided AbortSignal.
+ * Guarantees timer and event-listener cleanup on success, HTTP error,
+ * network error, timeout, and caller-triggered cancellation.
+ *
+ * All response body reading (e.g. `response.json()` / `response.blob()`) must
+ * happen inside `consumeResponse` so body streams stay bounded before the timer
+ * is cleared in `finally`.
  */
-async function runTimedFetch<T>(
+export async function fetchWithTimeout<T>(
   input: RequestInfo | URL,
   init: RequestInit,
   options: ApiRequestOptions | undefined,
@@ -340,18 +344,6 @@ async function runTimedFetch<T>(
 }
 
 /**
- * Bounded-timeout wrapper around fetch() that preserves caller AbortSignals
- * and cleans up timers/listeners in all completion paths.
- */
-export async function fetchWithTimeout(
-  input: RequestInfo | URL,
-  init: RequestInit = {},
-  options?: ApiRequestOptions
-): Promise<Response> {
-  return runTimedFetch(input, init, options, async (response) => response);
-}
-
-/**
  * Fetches a fresh CSRF token from GET /api/auth/csrf with credentials included
  * and retains it strictly in memory. Concurrent callers share the in-flight request
  * unless force=true or custom request options (signal/timeoutMs) are provided.
@@ -380,7 +372,7 @@ export async function bootstrapCsrfToken(options?: {
   };
 
   const promise = (async (): Promise<CsrfBootstrapResponse> => {
-    const { response, payload } = await runTimedFetch(
+    const { response, payload } = await fetchWithTimeout(
       '/api/auth/csrf',
       {
         method: 'GET',
@@ -517,7 +509,7 @@ async function request<T>(
       true
     );
 
-    const { response, data } = await runTimedFetch(
+    const { response, data } = await fetchWithTimeout(
       endpoint,
       {
         ...options,
@@ -595,7 +587,7 @@ async function publicAuthRequest<T>(
   let hasRetriedCsrf = false;
 
   while (true) {
-    const { response, payload } = await runTimedFetch(
+    const { response, payload } = await fetchWithTimeout(
       endpoint,
       {
         method: 'POST',
@@ -669,7 +661,7 @@ async function downloadAuthenticatedBlob(
   fallbackError: string,
   requestOptions?: ApiRequestOptions
 ): Promise<Blob> {
-  return runTimedFetch(
+  return fetchWithTimeout(
     endpoint,
     {
       method: 'GET',

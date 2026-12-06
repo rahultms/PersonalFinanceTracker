@@ -468,7 +468,9 @@ describe('Phase 11B.1.8 — Step 3C.1: Bounded API Request Timeout Hardening', (
     const caller4 = new AbortController();
     const callerInit: RequestInit = { method: 'GET', signal: caller4.signal };
     globalThis.fetch = createSignalAwareHangingFetch();
-    const p4 = fetchWithTimeout('/api/test', callerInit, { timeoutMs: 5_000 });
+    const p4 = fetchWithTimeout('/api/test', callerInit, { timeoutMs: 5_000 }, async (res) =>
+      res.json()
+    );
     caller4.abort();
 
     await assert.rejects(
@@ -476,6 +478,27 @@ describe('Phase 11B.1.8 — Step 3C.1: Bounded API Request Timeout Hardening', (
       (err: unknown) => isRequestAbortError(err) && !isApiTimeoutError(err)
     );
     assert.strictEqual(callerInit.signal, caller4.signal, 'caller init object must not be mutated');
+
+    // 5. Direct fetchWithTimeout also bounds stalled response body consumption
+    globalThis.fetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        text: () => new Promise<string>(() => {}),
+      }) as unknown as Response) as typeof fetch;
+
+    const p5 = fetchWithTimeout(
+      '/api/test',
+      { method: 'GET' },
+      { timeoutMs: 300 },
+      async (res) => res.text()
+    );
+    t.mock.timers.tick(300);
+    await assert.rejects(
+      () => p5,
+      (err: unknown) => isApiTimeoutError(err) && err.timeoutMs === 300
+    );
   });
 
   it('preserves HTTP 401, 403, and 500 status/error/CSRF/event behavior', async () => {
@@ -557,7 +580,8 @@ describe('Phase 11B.1.8 — Step 3C.1: Bounded API Request Timeout Hardening', (
     assert.equal(getInMemoryCsrfToken(), null);
   });
 
-  it('cleans up timeout timers and caller AbortSignal listeners in every completion path', async () => {
+  it('cleans up timeout timers and caller AbortSignal listeners in every completion path', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const tracker = installTimerTracker();
     try {
       // 1. Successful response
@@ -569,6 +593,7 @@ describe('Phase 11B.1.8 — Step 3C.1: Bounded API Request Timeout Hardening', (
         })) as typeof fetch;
       await api.auth.me({ timeoutMs: 2_000, signal: c1.controller.signal });
       assert.equal(tracker.activeCount, 0, 'timer leaked after success');
+      assert.equal(tracker.clearCount, 1, 'clearTimeout must be invoked after success');
       assert.equal(c1.activeListeners, 0, 'abort listener leaked after success');
 
       // 2. HTTP error response (500)
@@ -577,6 +602,7 @@ describe('Phase 11B.1.8 — Step 3C.1: Bounded API Request Timeout Hardening', (
         createJsonResponse({ success: false, error: 'Server error' }, 500)) as typeof fetch;
       await assert.rejects(() => api.auth.me({ timeoutMs: 2_000, signal: c2.controller.signal }));
       assert.equal(tracker.activeCount, 0, 'timer leaked after HTTP error');
+      assert.equal(tracker.clearCount, 2, 'clearTimeout must be invoked after HTTP error');
       assert.equal(c2.activeListeners, 0, 'abort listener leaked after HTTP error');
 
       // 3. Network failure
@@ -586,6 +612,7 @@ describe('Phase 11B.1.8 — Step 3C.1: Bounded API Request Timeout Hardening', (
       }) as typeof fetch;
       await assert.rejects(() => api.auth.me({ timeoutMs: 2_000, signal: c3.controller.signal }));
       assert.equal(tracker.activeCount, 0, 'timer leaked after network failure');
+      assert.equal(tracker.clearCount, 3, 'clearTimeout must be invoked after network failure');
       assert.equal(c3.activeListeners, 0, 'abort listener leaked after network failure');
 
       // 4. Caller-triggered cancellation (in-flight)
@@ -595,14 +622,18 @@ describe('Phase 11B.1.8 — Step 3C.1: Bounded API Request Timeout Hardening', (
       c4.controller.abort();
       await assert.rejects(() => cancelPromise);
       assert.equal(tracker.activeCount, 0, 'timer leaked after caller cancellation');
+      assert.equal(tracker.clearCount, 4, 'clearTimeout must be invoked after caller cancellation');
       assert.equal(c4.activeListeners, 0, 'abort listener leaked after caller cancellation');
 
-      // 5. Timeout (short deterministic real timer of 15ms)
+      // 5. Timeout (deterministic fake timer — zero real-time waiting)
       const c5 = createTrackedAbortController();
       globalThis.fetch = createSignalAwareHangingFetch();
+      const timeoutPromise = api.auth.me({ timeoutMs: 2_000, signal: c5.controller.signal });
+      assert.equal(tracker.activeCount, 1, 'timer should be active while request is pending');
+      t.mock.timers.tick(2_000);
       await assert.rejects(
-        () => api.auth.me({ timeoutMs: 15, signal: c5.controller.signal }),
-        (err: unknown) => isApiTimeoutError(err) && err.timeoutMs === 15
+        () => timeoutPromise,
+        (err: unknown) => isApiTimeoutError(err) && err.timeoutMs === 2_000
       );
       assert.equal(tracker.activeCount, 0, 'timer leaked after timeout');
       assert.equal(c5.activeListeners, 0, 'abort listener leaked after timeout');
