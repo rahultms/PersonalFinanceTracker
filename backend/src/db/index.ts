@@ -63,15 +63,29 @@ export interface MigrationLockOptions {
   onLockLog?: (message: string) => void;
 }
 
+export interface DatabaseInitializationErrorMetadata {
+  /** Original underlying initialization error preserved as primary cause. */
+  cause?: unknown;
+  /** Sanitized cleanup error description if releasing partially initialized resources also failed. */
+  cleanupError?: string;
+}
+
 export class DatabaseInitializationError extends Error {
   public readonly code: DatabaseErrorCode;
   public readonly recoveryGuidance?: string;
+  public readonly cleanupError?: string;
 
-  constructor(code: DatabaseErrorCode, message: string, recoveryGuidance?: string) {
-    super(message);
+  constructor(
+    code: DatabaseErrorCode,
+    message: string,
+    recoveryGuidance?: string,
+    metadata?: DatabaseInitializationErrorMetadata
+  ) {
+    super(message, metadata?.cause !== undefined ? { cause: metadata.cause } : undefined);
     this.name = 'DatabaseInitializationError';
     this.code = code;
     this.recoveryGuidance = recoveryGuidance;
+    this.cleanupError = metadata?.cleanupError;
   }
 }
 
@@ -86,6 +100,20 @@ export interface DatabaseInitOptions {
   createPglite?: (dataDir: string) => PGlite;
   /** Optional sanitized logger callback for idle pg.Pool errors (primarily for testing). */
   onPoolErrorLog?: (message: string) => void;
+  /** Optional sanitized logger callback for partial-initialization cleanup failures (primarily for testing). */
+  onInitCleanupErrorLog?: (message: string) => void;
+}
+
+function reportInitCleanupError(
+  sanitizedMessage: string,
+  logger?: (message: string) => void
+): void {
+  const logFn = logger ?? ((msg: string) => console.error(msg));
+  try {
+    logFn(sanitizedMessage);
+  } catch {
+    // Never allow cleanup logger failure to mask primary initialization errors
+  }
 }
 
 /**
@@ -280,17 +308,34 @@ export async function getDb(options: DatabaseInitOptions = {}) {
         dbInstance = drizzleNodePg(pgPoolInstance, { schema });
         return dbInstance;
       } catch (err) {
-        if (pool) {
-          await pool.end().catch(() => {});
-        }
+        const poolToClose = pool;
+        pool = null;
         pgPoolInstance = null;
         dbInstance = null;
         activeBackend = null;
+
+        let safeCleanupErr: string | undefined;
+        if (poolToClose) {
+          try {
+            await poolToClose.end();
+          } catch (cleanupErr) {
+            safeCleanupErr = sanitizeDatabaseErrorMessage(cleanupErr);
+            reportInitCleanupError(
+              `[Database Init Cleanup] Failed to close partially initialized PostgreSQL pool: ${safeCleanupErr}`,
+              options.onInitCleanupErrorLog
+            );
+          }
+        }
+
         const safeErr = sanitizeDatabaseErrorMessage(err);
+        const cleanupSuffix = safeCleanupErr
+          ? ` Cleanup of the partially initialized PostgreSQL pool also failed (${safeCleanupErr}).`
+          : '';
         throw new DatabaseInitializationError(
           'PRODUCTION_POSTGRES_CONNECTION_FAILED',
-          `Failed to connect to PostgreSQL in production (${safeErr}). Refusing to fall back to embedded PGlite.`,
-          'Verify PostgreSQL availability, network connectivity, SSL settings, and DATABASE_URL credentials before restarting.'
+          `Failed to connect to PostgreSQL in production (${safeErr}). Refusing to fall back to embedded PGlite.${cleanupSuffix}`,
+          'Verify PostgreSQL availability, network connectivity, SSL settings, and DATABASE_URL credentials before restarting.',
+          { cause: err, cleanupError: safeCleanupErr }
         );
       }
     }
@@ -324,10 +369,23 @@ export async function getDb(options: DatabaseInitOptions = {}) {
       dbInstance = drizzleNodePg(pgPoolInstance, { schema });
       return dbInstance;
     } catch (err) {
-      if (pool) {
-        await pool.end().catch(() => {});
-      }
+      const poolToClose = pool;
+      pool = null;
       pgPoolInstance = null;
+      dbInstance = null;
+      activeBackend = null;
+
+      if (poolToClose) {
+        try {
+          await poolToClose.end();
+        } catch (cleanupErr) {
+          const safeCleanupErr = sanitizeDatabaseErrorMessage(cleanupErr);
+          reportInitCleanupError(
+            `[Database Init Cleanup] Failed to close partially initialized development PostgreSQL pool: ${safeCleanupErr}`,
+            options.onInitCleanupErrorLog
+          );
+        }
+      }
       console.warn(
         `Failed to connect to PostgreSQL in development (${sanitizeDatabaseErrorMessage(err)}). Falling back to persistent local PGlite.`
       );
@@ -340,6 +398,7 @@ export async function getDb(options: DatabaseInitOptions = {}) {
       options.dataDir || envMap.PGLITE_DATA_DIR || path.join(process.cwd(), 'data', 'pgdata')
     );
 
+    let localPglite: PGlite | null = null;
     try {
       if (!fs.existsSync(dataDir)) {
         fs.mkdirSync(dataDir, { recursive: true });
@@ -356,20 +415,35 @@ export async function getDb(options: DatabaseInitOptions = {}) {
       }
 
       console.log(`Initializing Local PostgreSQL (PGlite) at ${dataDir}...`);
-      const instance = pgliteFactory(dataDir);
-      await instance.waitReady;
-      pgliteInstance = instance;
+      localPglite = pgliteFactory(dataDir);
+      await localPglite.waitReady;
+      pgliteInstance = localPglite;
       activeBackend = 'pglite';
       dbInstance = drizzlePglite(pgliteInstance, { schema });
     } catch (fsErr) {
-      if (pgliteInstance) {
-        await pgliteInstance.close().catch(() => {});
-        pgliteInstance = null;
-      }
+      const pgliteToClose = localPglite ?? pgliteInstance;
+      localPglite = null;
+      pgliteInstance = null;
       dbInstance = null;
       activeBackend = null;
 
+      let safeCleanupErr: string | undefined;
+      if (pgliteToClose) {
+        try {
+          await pgliteToClose.close();
+        } catch (cleanupErr) {
+          safeCleanupErr = sanitizeDatabaseErrorMessage(cleanupErr);
+          reportInitCleanupError(
+            `[Database Init Cleanup] Failed to close partially initialized PGlite instance: ${safeCleanupErr}`,
+            options.onInitCleanupErrorLog
+          );
+        }
+      }
+
       const safeErr = sanitizeDatabaseErrorMessage(fsErr);
+      const cleanupSuffix = safeCleanupErr
+        ? ` Cleanup of the partially initialized PGlite instance also failed (${safeCleanupErr}).`
+        : '';
       const guidance =
         `Existing database files at "${dataDir}" were preserved untouched and were NOT deleted. ` +
         `Recovery steps: (1) Create a full backup copy of "${dataDir}" immediately. ` +
@@ -378,8 +452,9 @@ export async function getDb(options: DatabaseInitOptions = {}) {
 
       throw new DatabaseInitializationError(
         'PGLITE_INIT_FAILED',
-        `Failed to initialize local PGlite database at "${dataDir}": ${safeErr}. ${guidance}`,
-        guidance
+        `Failed to initialize local PGlite database at "${dataDir}": ${safeErr}.${cleanupSuffix} ${guidance}`,
+        guidance,
+        { cause: fsErr, cleanupError: safeCleanupErr }
       );
     }
   } else {
