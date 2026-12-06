@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer as createViteServer, type ViteDevServer } from 'vite';
 
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET =
@@ -22,38 +23,41 @@ import { ToastProvider } from '../frontend/src/components/common/Toast.tsx';
 import {
   api,
   clearInMemoryCsrfToken,
-  getInMemoryCsrfScope,
   getInMemoryCsrfToken,
 } from '../frontend/src/services/api.ts';
 import {
   getSafeErrorMessage,
   isDemoLoginEnabled,
+  isDevelopmentBuild,
+  isProductionBuild,
   type RuntimeBuildEnv,
 } from '../frontend/src/utils/runtimeEnv.ts';
 
-const DEV_BUILD_ENV: RuntimeBuildEnv = { DEV: true, PROD: false, MODE: 'development' };
-const PROD_BUILD_ENV: RuntimeBuildEnv = { DEV: false, PROD: true, MODE: 'production' };
+const REPO_ROOT = process.cwd();
+const VITE_CONFIG_PATH = path.resolve(REPO_ROOT, 'vite.config.ts');
 
-function renderAuthScreen(buildEnv?: RuntimeBuildEnv): string {
-  return renderToStaticMarkup(
-    React.createElement(
-      ToastProvider,
-      null,
-      React.createElement(
-        AuthProvider,
-        null,
-        React.createElement(AuthScreen, buildEnv !== undefined ? { buildEnv } : null)
-      )
-    )
-  );
+async function createIsolatedViteModuleLoader(mode: 'development' | 'production'): Promise<ViteDevServer> {
+  return createViteServer({
+    configFile: VITE_CONFIG_PATH,
+    mode,
+    logLevel: 'silent',
+    server: {
+      middlewareMode: true,
+      hmr: false,
+      watch: null,
+    },
+    appType: 'custom',
+  });
 }
 
-describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => {
+describe('Phase 11B.1.8 — Step 3B / 3B.1: H-6.1 Production Demo Login Safety', () => {
   let server: http.Server;
   let baseUrl: string;
   let originalFetch: typeof fetch;
   let originalWindow: unknown;
   let cookieJar: Map<string, string>;
+  let devVite: ViteDevServer;
+  let prodVite: ViteDevServer;
 
   const uniqueEmail = (prefix: string) =>
     `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}@example.com`;
@@ -124,12 +128,18 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
 
     originalFetch = globalThis.fetch;
     originalWindow = (globalThis as any).window;
+
+    devVite = await createIsolatedViteModuleLoader('development');
+    prodVite = await createIsolatedViteModuleLoader('production');
   });
 
   after(async () => {
     globalThis.fetch = originalFetch;
     if (originalWindow === undefined) delete (globalThis as any).window;
     else (globalThis as any).window = originalWindow;
+
+    await devVite?.close();
+    await prodVite?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
@@ -143,38 +153,14 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
     clearInMemoryCsrfToken();
   });
 
-  it('1. Demo Login UI is visible only in development builds', () => {
-    assert.equal(isDemoLoginEnabled(DEV_BUILD_ENV), true);
+  it('1. Pure runtimeEnv helper enables Demo Login strictly in development and fails closed on production, missing, or ambiguous metadata', () => {
+    const devEnv: RuntimeBuildEnv = { DEV: true, PROD: false, MODE: 'development' };
+    assert.equal(isDevelopmentBuild(devEnv), true);
+    assert.equal(isProductionBuild(devEnv), false);
+    assert.equal(isDemoLoginEnabled(devEnv), true);
 
-    const devHtml = renderAuthScreen(DEV_BUILD_ENV);
-    assert.ok(devHtml.includes('Demo Login'), 'Development build must render Demo Login button');
-    assert.ok(
-      devHtml.includes('Instant Evaluation'),
-      'Development build must render Instant Evaluation banner'
-    );
-    assert.ok(devHtml.includes('Sign In to Tracker'), 'Normal login button must remain rendered');
-  });
-
-  it('2. Demo Login UI is hidden in production builds', () => {
-    assert.equal(isDemoLoginEnabled(PROD_BUILD_ENV), false);
-
-    const prodHtml = renderAuthScreen(PROD_BUILD_ENV);
-    assert.equal(prodHtml.includes('Demo Login'), false, 'Production build must hide Demo Login');
-    assert.equal(
-      prodHtml.includes('Instant Evaluation'),
-      false,
-      'Production build must hide Instant Evaluation banner'
-    );
-    assert.equal(
-      prodHtml.includes('Try with realistic demo data'),
-      false,
-      'Production build must hide demo callout copy'
-    );
-    assert.ok(prodHtml.includes('Sign In to Tracker'), 'Production build must keep standard Sign In');
-  });
-
-  it('3. Demo Login UI fails closed and stays hidden when environment metadata is missing or ambiguous', () => {
-    const failClosedEnvs: Array<RuntimeBuildEnv | undefined> = [
+    const failClosedCases: Array<RuntimeBuildEnv | undefined> = [
+      { DEV: false, PROD: true, MODE: 'production' },
       undefined,
       {},
       { DEV: true },
@@ -186,46 +172,128 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
       { DEV: false, PROD: false, MODE: 'development' },
     ];
 
-    for (const envCase of failClosedEnvs) {
+    for (const envCase of failClosedCases) {
+      assert.equal(
+        isDevelopmentBuild(envCase),
+        false,
+        `isDevelopmentBuild must fail closed for ${JSON.stringify(envCase)}`
+      );
+      assert.equal(
+        isProductionBuild(envCase),
+        true,
+        `isProductionBuild must fail closed for ${JSON.stringify(envCase)}`
+      );
       assert.equal(
         isDemoLoginEnabled(envCase),
         false,
-        `Expected fail-closed false for env=${JSON.stringify(envCase)}`
-      );
-      const html = renderAuthScreen(envCase);
-      assert.equal(
-        html.includes('Demo Login'),
-        false,
-        `Demo Login must stay hidden for env=${JSON.stringify(envCase)}`
-      );
-      assert.equal(
-        html.includes('Instant Evaluation'),
-        false,
-        `Instant Evaluation banner must stay hidden for env=${JSON.stringify(envCase)}`
+        `isDemoLoginEnabled must fail closed for ${JSON.stringify(envCase)}`
       );
     }
   });
 
-  it('4. executeDemoLoginSession refuses execution in production/ambiguous env without making network calls', async () => {
+  it('2. AuthScreen hides Demo Login via the real fail-closed execution path (missing Vite env & Vite production mode)', async () => {
+    // 2a. Direct Node execution where import.meta.env is absent (fails closed)
+    const failClosedHtml = renderToStaticMarkup(
+      React.createElement(
+        ToastProvider,
+        null,
+        React.createElement(AuthProvider, null, React.createElement(AuthScreen))
+      )
+    );
+    assert.equal(failClosedHtml.includes('Demo Login'), false);
+    assert.equal(failClosedHtml.includes('Instant Evaluation'), false);
+    assert.equal(failClosedHtml.includes('Try with realistic demo data'), false);
+    assert.ok(failClosedHtml.includes('Sign In to Tracker'));
+
+    // 2b. Real Vite production mode module graph (import.meta.env = { DEV: false, PROD: true, MODE: 'production' })
+    const [prodAuthScreenMod, prodAuthCtxMod, prodToastMod] = await Promise.all([
+      prodVite.ssrLoadModule('/src/features/auth/pages/AuthScreen.tsx'),
+      prodVite.ssrLoadModule('/src/context/AuthContext.tsx'),
+      prodVite.ssrLoadModule('/src/components/common/Toast.tsx'),
+    ]);
+
+    const prodHtml = renderToStaticMarkup(
+      React.createElement(
+        prodToastMod.ToastProvider,
+        null,
+        React.createElement(
+          prodAuthCtxMod.AuthProvider,
+          null,
+          React.createElement(prodAuthScreenMod.AuthScreen)
+        )
+      )
+    );
+    assert.equal(prodHtml.includes('Demo Login'), false, 'Production Vite mode must hide Demo Login');
+    assert.equal(
+      prodHtml.includes('Instant Evaluation'),
+      false,
+      'Production Vite mode must hide Instant Evaluation banner'
+    );
+    assert.equal(
+      prodHtml.includes('Try with realistic demo data'),
+      false,
+      'Production Vite mode must hide demo callout copy'
+    );
+    assert.ok(prodHtml.includes('Sign In to Tracker'));
+  });
+
+  it('3. AuthScreen renders Demo Login in real Vite development mode without any production override props', async () => {
+    const [devAuthScreenMod, devAuthCtxMod, devToastMod] = await Promise.all([
+      devVite.ssrLoadModule('/src/features/auth/pages/AuthScreen.tsx'),
+      devVite.ssrLoadModule('/src/context/AuthContext.tsx'),
+      devVite.ssrLoadModule('/src/components/common/Toast.tsx'),
+    ]);
+
+    const devHtml = renderToStaticMarkup(
+      React.createElement(
+        devToastMod.ToastProvider,
+        null,
+        React.createElement(
+          devAuthCtxMod.AuthProvider,
+          null,
+          React.createElement(devAuthScreenMod.AuthScreen)
+        )
+      )
+    );
+    assert.ok(devHtml.includes('Demo Login'), 'Development Vite mode must render Demo Login button');
+    assert.ok(
+      devHtml.includes('Instant Evaluation'),
+      'Development Vite mode must render Instant Evaluation banner'
+    );
+    assert.ok(devHtml.includes('Sign In to Tracker'), 'Normal login button must remain rendered');
+  });
+
+  it('4. Disabled executeDemoLoginSession (fail-closed Node & Vite production mode) makes zero network calls', async () => {
     let fetchCalls = 0;
     globalThis.fetch = (async () => {
       fetchCalls += 1;
       throw new Error('Network should never be called when demo login is disabled');
     }) as typeof fetch;
 
-    for (const disabledEnv of [PROD_BUILD_ENV, undefined, { DEV: true, PROD: true, MODE: 'development' }]) {
-      await assert.rejects(
-        () => executeDemoLoginSession({ buildEnv: disabledEnv }),
-        (err: unknown) =>
-          err instanceof Error && err.message === getSafeErrorMessage('demo_disabled')
-      );
-    }
+    // Direct fail-closed call (no arguments, no override)
+    await assert.rejects(
+      () => executeDemoLoginSession(),
+      (err: unknown) =>
+        err instanceof Error && err.message === getSafeErrorMessage('demo_disabled')
+    );
 
-    assert.equal(fetchCalls, 0, 'Disabled demo login must not invoke any network requests');
+    // Vite production-mode call (no arguments, no override)
+    const prodAuthCtxMod = await prodVite.ssrLoadModule('/src/context/AuthContext.tsx');
+    await assert.rejects(
+      () => prodAuthCtxMod.executeDemoLoginSession(),
+      (err: unknown) =>
+        err instanceof Error && err.message === getSafeErrorMessage('demo_disabled')
+    );
+
+    assert.equal(fetchCalls, 0, 'Disabled demo login must make zero network calls');
   });
 
   it('5. Backend demo-disabled response (403/404) surfaces fixed safe demo_disabled error without leaking raw server text', async () => {
+    const devAuthCtxMod = await devVite.ssrLoadModule('/src/context/AuthContext.tsx');
+    const devApiMod = await devVite.ssrLoadModule('/src/services/api.ts');
+
     for (const status of [403, 404]) {
+      devApiMod.clearInMemoryCsrfToken();
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === '/api/auth/csrf') {
@@ -238,7 +306,7 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
           return new Response(
             JSON.stringify({
               success: false,
-              error: 'Internal backend secret detail: Demo seeding endpoints are disabled in production.',
+              error: 'Internal backend detail: Demo seeding endpoints are disabled in production.',
             }),
             { status, headers: { 'Content-Type': 'application/json' } }
           );
@@ -247,11 +315,11 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
       }) as typeof fetch;
 
       await assert.rejects(
-        () => executeDemoLoginSession({ buildEnv: DEV_BUILD_ENV }),
+        () => devAuthCtxMod.executeDemoLoginSession(),
         (err: unknown) => {
           assert.ok(err instanceof Error);
           assert.equal(err.message, getSafeErrorMessage('demo_disabled'));
-          assert.equal(err.message.includes('Internal backend secret detail'), false);
+          assert.equal(err.message.includes('Internal backend detail'), false);
           return true;
         }
       );
@@ -259,20 +327,29 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
   });
 
   it('6. Unexpected or malformed demo API responses fail safely with demo_failed and clear stray CSRF state', async () => {
+    const devAuthCtxMod = await devVite.ssrLoadModule('/src/context/AuthContext.tsx');
+    const devApiMod = await devVite.ssrLoadModule('/src/services/api.ts');
+
     const malformedPayloads: unknown[] = [
-      // Production non-session response shape (no user, no csrfToken)
       { seeded: true, email: 'demo@financetracker.dev' },
       null,
       {},
       { user: null, csrfToken: 'sess.stray_token' },
       { user: { id: 'u1' }, csrfToken: 'sess.stray_token' },
       { user: { id: '', name: 'Demo', email: 'demo@financetracker.dev' }, csrfToken: 'sess.stray_token' },
-      // Valid user object but missing csrfToken
-      { user: { id: 'u1', name: 'Demo User', email: 'demo@financetracker.dev', currency: 'INR', timezone: 'Asia/Kolkata' } },
+      {
+        user: {
+          id: 'u1',
+          name: 'Demo User',
+          email: 'demo@financetracker.dev',
+          currency: 'INR',
+          timezone: 'Asia/Kolkata',
+        },
+      },
     ];
 
     for (const dataPayload of malformedPayloads) {
-      clearInMemoryCsrfToken();
+      devApiMod.clearInMemoryCsrfToken();
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === '/api/auth/csrf') {
@@ -291,20 +368,21 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
       }) as typeof fetch;
 
       await assert.rejects(
-        () => executeDemoLoginSession({ buildEnv: DEV_BUILD_ENV }),
+        () => devAuthCtxMod.executeDemoLoginSession(),
         (err: unknown) =>
           err instanceof Error && err.message === getSafeErrorMessage('demo_failed'),
         `Malformed payload should fail safely: ${JSON.stringify(dataPayload)}`
       );
 
       assert.equal(
-        getInMemoryCsrfToken(),
+        devApiMod.getInMemoryCsrfToken(),
         null,
-        'Malformed demo response must not leave an authenticated CSRF token in memory'
+        'Malformed demo response must clear any stray CSRF token in memory'
       );
     }
 
-    // 500 Internal Server Error also maps to fixed demo_failed without leaking raw message
+    // 500 Internal Server Error maps to fixed demo_failed without leaking raw text
+    devApiMod.clearInMemoryCsrfToken();
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === '/api/auth/csrf') {
@@ -323,7 +401,7 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
     }) as typeof fetch;
 
     await assert.rejects(
-      () => executeDemoLoginSession({ buildEnv: DEV_BUILD_ENV }),
+      () => devAuthCtxMod.executeDemoLoginSession(),
       (err: unknown) => {
         assert.ok(err instanceof Error);
         assert.equal(err.message, getSafeErrorMessage('demo_failed'));
@@ -334,20 +412,25 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
   });
 
   it('7. Valid development demo login succeeds against live backend and preserves normal register/login flows', async () => {
+    const devAuthCtxMod = await devVite.ssrLoadModule('/src/context/AuthContext.tsx');
+    const devApiMod = await devVite.ssrLoadModule('/src/services/api.ts');
+    devApiMod.clearInMemoryCsrfToken();
+
     const origNodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'development';
     try {
-      const demoUser = await executeDemoLoginSession({ buildEnv: DEV_BUILD_ENV });
+      const demoUser = await devAuthCtxMod.executeDemoLoginSession();
       assert.ok(demoUser.id.length > 0);
       assert.ok(demoUser.email.length > 0);
-      assert.equal(getInMemoryCsrfScope(), 'authenticated');
-      assert.ok(getInMemoryCsrfToken()?.startsWith('sess.'));
+      assert.equal(devApiMod.getInMemoryCsrfScope(), 'authenticated');
+      assert.ok(devApiMod.getInMemoryCsrfToken()?.startsWith('sess.'));
 
-      // Logout demo user and confirm normal registration + login remain unchanged
-      await api.auth.logout();
-      assert.equal(getInMemoryCsrfToken(), null);
+      await devApiMod.api.auth.logout();
+      assert.equal(devApiMod.getInMemoryCsrfToken(), null);
 
-      const email = uniqueEmail('step3b_normal_auth');
+      // Confirm normal registration and login via standard frontend API remain unchanged
+      clearInMemoryCsrfToken();
+      const email = uniqueEmail('step3b1_normal_auth');
       const password = 'NormalStrongPassword123!';
 
       const regRes = await api.auth.register({
@@ -360,6 +443,7 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
       assert.ok(regRes.csrfToken.startsWith('sess.'));
 
       await api.auth.logout();
+      assert.equal(getInMemoryCsrfToken(), null);
 
       const loginRes = await api.auth.login({ email, password });
       assert.equal(loginRes.user.email, email);
@@ -369,8 +453,8 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
     }
   });
 
-  it('8. Built production client bundle contains zero demo credentials and folds Demo Login out', () => {
-    const assetsDir = path.resolve(process.cwd(), 'dist', 'client', 'assets');
+  it('8. Built production client bundle excludes demo credentials and eliminates Demo Login UI copy', () => {
+    const assetsDir = path.resolve(REPO_ROOT, 'dist', 'client', 'assets');
     assert.equal(fs.existsSync(assetsDir), true, 'Expected dist/client/assets to exist after build');
 
     const jsFiles = fs.readdirSync(assetsDir).filter((file) => file.endsWith('.js'));
@@ -380,20 +464,38 @@ describe('Phase 11B.1.8 — Step 3B: H-6.1 Production Demo Login Safety', () => 
       .map((file) => fs.readFileSync(path.join(assetsDir, file), 'utf8'))
       .join('\n');
 
+    // Demo credentials / passwords must be absent
     assert.equal(
       combinedBundle.includes('demo@financetracker.dev'),
       false,
-      'Production bundle must never contain demo email credentials'
+      'Production bundle must not contain demo email credentials'
     );
     assert.equal(
       combinedBundle.includes('demo@example.local'),
       false,
-      'Production bundle must never contain investment demo email credentials'
+      'Production bundle must not contain investment demo email credentials'
     );
     assert.equal(
       combinedBundle.includes('Demo123!'),
       false,
-      'Production bundle must never contain legacy demo passwords'
+      'Production bundle must not contain legacy demo passwords'
+    );
+
+    // Demo Login UI copy must be completely eliminated from the production bundle
+    assert.equal(
+      combinedBundle.includes('Demo Login'),
+      false,
+      'Production bundle must not contain "Demo Login" UI text'
+    );
+    assert.equal(
+      combinedBundle.includes('Instant Evaluation'),
+      false,
+      'Production bundle must not contain "Instant Evaluation" banner text'
+    );
+    assert.equal(
+      combinedBundle.includes('Try with realistic demo data'),
+      false,
+      'Production bundle must not contain "Try with realistic demo data" text'
     );
   });
 });

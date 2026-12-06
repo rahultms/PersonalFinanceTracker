@@ -5,19 +5,10 @@ import { Input } from '../../../components/common/Input.tsx';
 import { Select } from '../../../components/common/Select.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { ForgotPasswordFlow } from '../components/ForgotPasswordFlow.tsx';
-import {
-  getSafeErrorMessage,
-  isDemoLoginEnabled,
-  type RuntimeBuildEnv,
-} from '../../../utils/runtimeEnv.ts';
+import { getSafeErrorMessage, isDemoLoginEnabled } from '../../../utils/runtimeEnv.ts';
 import { Zap, Sparkles, Lock, Mail, User as UserIcon, Shield, ArrowRight } from 'lucide-react';
 
-export interface AuthScreenProps {
-  /** Optional build-time environment metadata (defaults to Vite build env; used by unit tests). */
-  buildEnv?: RuntimeBuildEnv;
-}
-
-export const AuthScreen: React.FC<AuthScreenProps> = ({ buildEnv }) => {
+export const AuthScreen: React.FC = () => {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot-password'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -26,7 +17,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ buildEnv }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [isDemoLoading, setIsDemoLoading] = useState(false);
 
-  const demoLoginEnabled = isDemoLoginEnabled(buildEnv);
+  const demoLoginEnabled =
+    typeof import.meta !== 'undefined' &&
+    typeof import.meta.env !== 'undefined' &&
+    import.meta.env.DEV === true &&
+    import.meta.env.PROD === false &&
+    isDemoLoginEnabled();
   const { login, register, loadDemoUser } = useAuth();
   const { error: toastError, success: toastSuccess } = useToast();
 

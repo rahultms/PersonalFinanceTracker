@@ -6,11 +6,7 @@ import {
   clearInMemoryCsrfToken,
   clearLegacyStoredJwt,
 } from '../services/api.ts';
-import {
-  getSafeErrorMessage,
-  isDemoLoginEnabled,
-  type RuntimeBuildEnv,
-} from '../utils/runtimeEnv.ts';
+import { getSafeErrorMessage, isDemoLoginEnabled } from '../utils/runtimeEnv.ts';
 
 export interface AuthBootstrapResult {
   user: User | null;
@@ -161,10 +157,8 @@ function isValidSessionUser(candidate: unknown): candidate is User {
  * response-shape validation, and fixed user-safe error messages.
  * Backend `/api/seed/*` production guards remain the authoritative control.
  */
-export async function executeDemoLoginSession(options?: {
-  buildEnv?: RuntimeBuildEnv;
-}): Promise<User> {
-  if (!isDemoLoginEnabled(options?.buildEnv)) {
+export async function executeDemoLoginSession(): Promise<User> {
+  if (!isDemoLoginEnabled()) {
     throw new Error(getSafeErrorMessage('demo_disabled'));
   }
 
