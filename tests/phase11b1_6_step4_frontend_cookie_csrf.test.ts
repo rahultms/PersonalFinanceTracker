@@ -52,6 +52,8 @@ import {
   setInMemoryCsrfToken,
 } from '../frontend/src/services/api.ts';
 import {
+  createAuthStateController,
+  executeCredentialAuthAction,
   initializeAuthSession,
   executeLogoutSession,
 } from '../frontend/src/context/AuthContext.tsx';
@@ -285,14 +287,23 @@ describe('Phase 11B.1.6 — Step 4: Frontend Cookie Authentication & CSRF Cutove
     const email = uniqueEmail('step4_reg_login');
     const password = 'StrongPassword123!';
 
-    // Register bootstraps anonymous CSRF automatically then calls POST /api/auth/register
-    const regResult = await api.auth.register({
-      name: 'Step 4 User',
-      email,
-      password,
-      currency: 'INR',
+    const authController = createAuthStateController();
+    authController.applyUnauthenticated();
+
+    // Register bootstraps anonymous CSRF automatically then calls POST /api/auth/register;
+    // AuthContext commits the rotated authenticated CSRF token for the active generation.
+    let regResult!: Awaited<ReturnType<typeof api.auth.register>>;
+    const regApplied = await executeCredentialAuthAction(authController, async () => {
+      regResult = await api.auth.register({
+        name: 'Step 4 User',
+        email,
+        password,
+        currency: 'INR',
+      });
+      return regResult;
     });
 
+    assert.equal(regApplied, true);
     assert.equal(regResult.user.email, email);
     assert.ok(regResult.csrfToken.startsWith('sess.'), 'Register must return session-bound CSRF token');
     assert.equal((regResult as any).token, undefined, 'Register must never return raw JWT');
@@ -320,9 +331,14 @@ describe('Phase 11B.1.6 — Step 4: Frontend Cookie Authentication & CSRF Cutove
     assert.equal(getInMemoryCsrfScope(), null);
     assert.equal(cookieJar.has('pft_session'), false);
 
-    // Login bootstraps fresh anonymous CSRF then upgrades to session CSRF
+    // Login bootstraps fresh anonymous CSRF then AuthContext upgrades to session CSRF
     recordedCalls = [];
-    const loginResult = await api.auth.login({ email, password });
+    let loginResult!: Awaited<ReturnType<typeof api.auth.login>>;
+    const loginApplied = await executeCredentialAuthAction(authController, async () => {
+      loginResult = await api.auth.login({ email, password });
+      return loginResult;
+    });
+    assert.equal(loginApplied, true);
     assert.equal(loginResult.user.email, email);
     assert.ok(loginResult.csrfToken.startsWith('sess.'));
     assert.equal((loginResult as any).token, undefined);
@@ -453,11 +469,15 @@ describe('Phase 11B.1.6 — Step 4: Frontend Cookie Authentication & CSRF Cutove
 
   it('5. Invalid/expired session (401) transitions to unauthenticated state cleanly without retrying or looping', async () => {
     const email = uniqueEmail('step4_401');
-    await api.auth.register({
-      name: 'Expired Session User',
-      email,
-      password: 'StrongPassword123!',
-    });
+    const authController = createAuthStateController();
+    authController.applyUnauthenticated();
+    await executeCredentialAuthAction(authController, () =>
+      api.auth.register({
+        name: 'Expired Session User',
+        email,
+        password: 'StrongPassword123!',
+      })
+    );
 
     // Corrupt the HttpOnly session cookie to simulate an expired/tampered session
     cookieJar.set('pft_session', 'invalid.jwt.cookie');
@@ -477,11 +497,15 @@ describe('Phase 11B.1.6 — Step 4: Frontend Cookie Authentication & CSRF Cutove
 
   it('6. Change password rotates session CSRF in memory and preserves session on wrong current password; logout-all revokes all sessions', async () => {
     const email = uniqueEmail('step4_pw_logout_all');
-    await api.auth.register({
-      name: 'Password User',
-      email,
-      password: 'OldPassword123!',
-    });
+    const authController = createAuthStateController();
+    authController.applyUnauthenticated();
+    await executeCredentialAuthAction(authController, () =>
+      api.auth.register({
+        name: 'Password User',
+        email,
+        password: 'OldPassword123!',
+      })
+    );
 
     const beforeCsrf = getInMemoryCsrfToken();
     assert.ok(beforeCsrf?.startsWith('sess.'));
@@ -721,11 +745,15 @@ describe('Phase 11B.1.6 — Step 4: Frontend Cookie Authentication & CSRF Cutove
 
   it('12. Step 4.1: Public auth mutations (request and publicAuthRequest) reject authenticated CSRF scope before sending', async () => {
     const email = uniqueEmail('step4_1_pub_scope');
-    await api.auth.register({
-      name: 'Active Session User',
-      email,
-      password: 'StrongPassword123!',
-    });
+    const authController = createAuthStateController();
+    authController.applyUnauthenticated();
+    await executeCredentialAuthAction(authController, () =>
+      api.auth.register({
+        name: 'Active Session User',
+        email,
+        password: 'StrongPassword123!',
+      })
+    );
 
     // Active session cookie exists, so GET /api/auth/csrf returns scope='authenticated'
     recordedCalls = [];

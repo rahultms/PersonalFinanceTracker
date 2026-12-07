@@ -715,7 +715,7 @@ export const api = {
       currency?: string;
       timezone?: string;
     }): Promise<AuthSessionResult> => {
-      const result = await request<AuthSessionResult>(
+      return request<AuthSessionResult>(
         '/api/auth/register',
         {
           method: 'POST',
@@ -727,13 +727,9 @@ export const api = {
           preserveAnonymousCsrfOn401: true,
         }
       );
-      if (result?.csrfToken) {
-        setInMemoryCsrfToken(result.csrfToken, 'authenticated');
-      }
-      return result;
     },
     login: async (body: { email: string; password: string }): Promise<AuthSessionResult> => {
-      const result = await request<AuthSessionResult>(
+      return request<AuthSessionResult>(
         '/api/auth/login',
         {
           method: 'POST',
@@ -745,10 +741,6 @@ export const api = {
           preserveAnonymousCsrfOn401: true,
         }
       );
-      if (result?.csrfToken) {
-        setInMemoryCsrfToken(result.csrfToken, 'authenticated');
-      }
-      return result;
     },
     me: (options?: ApiRequestOptions) =>
       request<User>(

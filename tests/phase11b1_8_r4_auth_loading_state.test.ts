@@ -22,6 +22,7 @@ import {
   ApiRequestError,
   ApiTimeoutError,
   clearInMemoryCsrfToken,
+  getInMemoryCsrfScope,
   getInMemoryCsrfToken,
   setInMemoryCsrfToken,
 } from '../frontend/src/services/api.ts';
@@ -576,5 +577,427 @@ describe('Phase 11B.1.8 — R-4: Minimal Auth Flow Hardening', () => {
       'fresh-valid-auth-csrf',
       'Stale failed payload validation must NOT clear newer action CSRF token'
     );
+  });
+
+  it('15. R-4.1: Older real api.auth.login() A resolving late with valid user and different CSRF token cannot overwrite newer Login B token or user', async () => {
+    const controller = createAuthStateController();
+    controller.applyUnauthenticated();
+    setInMemoryCsrfToken('anon.bootstrap-login-race-1', 'anonymous');
+
+    const userA: User = {
+      id: 'usr-login-a',
+      name: 'User A',
+      email: 'a@example.com',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+    };
+    const userB: User = {
+      id: 'usr-login-b',
+      name: 'User B',
+      email: 'b@example.com',
+      currency: 'USD',
+      timezone: 'UTC',
+    };
+
+    const deferredLoginA = createDeferred<Response>();
+    const deferredLoginB = createDeferred<Response>();
+    let loginFetchCount = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      assert.equal(url, '/api/auth/login');
+      loginFetchCount += 1;
+      return loginFetchCount === 1 ? deferredLoginA.promise : deferredLoginB.promise;
+    }) as typeof fetch;
+
+    // Start older Login A and keep it in flight
+    const loginAPromise = executeCredentialAuthAction(controller, () =>
+      api.auth.login({ email: userA.email, password: 'PasswordA1!' })
+    );
+
+    // Start newer Login B and resolve it first
+    const loginBPromise = executeCredentialAuthAction(controller, () =>
+      api.auth.login({ email: userB.email, password: 'PasswordB1!' })
+    );
+
+    deferredLoginB.resolve(
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { user: userB, csrfToken: 'sess.fresh-login-b' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const appliedB = await loginBPromise;
+    assert.equal(appliedB, true);
+    assert.equal(controller.getState().authInitStatus, 'authenticated');
+    assert.deepEqual(controller.getState().user, userB);
+    assert.equal(getInMemoryCsrfToken(), 'sess.fresh-login-b');
+    assert.equal(getInMemoryCsrfScope(), 'authenticated');
+
+    // Now older Login A resolves late with valid userA and a different CSRF token
+    deferredLoginA.resolve(
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { user: userA, csrfToken: 'sess.stale-login-a' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const appliedA = await loginAPromise;
+    assert.equal(appliedA, false, 'Superseded valid Login A must return false');
+    assert.equal(controller.getState().authInitStatus, 'authenticated');
+    assert.deepEqual(controller.getState().user, userB, 'Login B user must remain intact');
+    assert.equal(
+      getInMemoryCsrfToken(),
+      'sess.fresh-login-b',
+      'Stale Login A must NOT overwrite Login B authenticated CSRF token'
+    );
+    assert.equal(getInMemoryCsrfScope(), 'authenticated');
+  });
+
+  it('16. R-4.1: Older real api.auth.login() A resolving late with malformed user and different CSRF token cannot overwrite or clear Login B state', async () => {
+    const controller = createAuthStateController();
+    controller.applyUnauthenticated();
+    setInMemoryCsrfToken('anon.bootstrap-login-race-2', 'anonymous');
+
+    const userB: User = {
+      id: 'usr-login-b2',
+      name: 'User B2',
+      email: 'b2@example.com',
+      currency: 'USD',
+      timezone: 'UTC',
+    };
+
+    const deferredLoginA = createDeferred<Response>();
+    const deferredLoginB = createDeferred<Response>();
+    let loginFetchCount = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      assert.equal(url, '/api/auth/login');
+      loginFetchCount += 1;
+      return loginFetchCount === 1 ? deferredLoginA.promise : deferredLoginB.promise;
+    }) as typeof fetch;
+
+    const loginAPromise = executeCredentialAuthAction(controller, () =>
+      api.auth.login({ email: 'stale@example.com', password: 'PasswordA1!' })
+    );
+    const loginBPromise = executeCredentialAuthAction(controller, () =>
+      api.auth.login({ email: userB.email, password: 'PasswordB2!' })
+    );
+
+    deferredLoginB.resolve(
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { user: userB, csrfToken: 'sess.fresh-login-b2' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    assert.equal(await loginBPromise, true);
+    assert.equal(getInMemoryCsrfToken(), 'sess.fresh-login-b2');
+
+    // Stale Login A arrives late with malformed user AND a different csrfToken
+    deferredLoginA.resolve(
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { user: { id: '', name: 'Malformed' }, csrfToken: 'sess.stale-malformed-a' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    await assert.rejects(
+      loginAPromise,
+      (err: unknown) => err instanceof Error && err.message === SAFE_AUTH_PAYLOAD_ERROR_MESSAGE
+    );
+
+    assert.equal(controller.getState().authInitStatus, 'authenticated');
+    assert.deepEqual(controller.getState().user, userB);
+    assert.equal(
+      getInMemoryCsrfToken(),
+      'sess.fresh-login-b2',
+      'Stale malformed Login A must neither overwrite nor clear Login B CSRF token'
+    );
+    assert.equal(getInMemoryCsrfScope(), 'authenticated');
+  });
+
+  it('17. R-4.1: Older real api.auth.register() A resolving late (valid or malformed) cannot overwrite or clear newer Register B token or user', async () => {
+    const userA: User = {
+      id: 'usr-reg-a',
+      name: 'Reg A',
+      email: 'rega@example.com',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+    };
+    const userB: User = {
+      id: 'usr-reg-b',
+      name: 'Reg B',
+      email: 'regb@example.com',
+      currency: 'EUR',
+      timezone: 'UTC',
+    };
+
+    // 17a. Late valid Register A
+    {
+      const controller = createAuthStateController();
+      controller.applyUnauthenticated();
+      setInMemoryCsrfToken('anon.bootstrap-reg-race-1', 'anonymous');
+
+      const deferredRegA = createDeferred<Response>();
+      const deferredRegB = createDeferred<Response>();
+      let regFetchCount = 0;
+
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        assert.equal(url, '/api/auth/register');
+        regFetchCount += 1;
+        return regFetchCount === 1 ? deferredRegA.promise : deferredRegB.promise;
+      }) as typeof fetch;
+
+      const regAPromise = executeCredentialAuthAction(controller, () =>
+        api.auth.register({
+          name: userA.name,
+          email: userA.email,
+          password: 'PasswordA1!',
+          currency: 'INR',
+        })
+      );
+      const regBPromise = executeCredentialAuthAction(controller, () =>
+        api.auth.register({
+          name: userB.name,
+          email: userB.email,
+          password: 'PasswordB1!',
+          currency: 'EUR',
+        })
+      );
+
+      deferredRegB.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: { user: userB, csrfToken: 'sess.fresh-reg-b' },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+      assert.equal(await regBPromise, true);
+      assert.equal(getInMemoryCsrfToken(), 'sess.fresh-reg-b');
+      assert.equal(getInMemoryCsrfScope(), 'authenticated');
+
+      deferredRegA.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: { user: userA, csrfToken: 'sess.stale-reg-a' },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+      assert.equal(await regAPromise, false);
+      assert.deepEqual(controller.getState().user, userB);
+      assert.equal(getInMemoryCsrfToken(), 'sess.fresh-reg-b');
+      assert.equal(getInMemoryCsrfScope(), 'authenticated');
+    }
+
+    // 17b. Late malformed Register A
+    {
+      const controller = createAuthStateController();
+      controller.applyUnauthenticated();
+      setInMemoryCsrfToken('anon.bootstrap-reg-race-2', 'anonymous');
+
+      const deferredRegA = createDeferred<Response>();
+      const deferredRegB = createDeferred<Response>();
+      let regFetchCount = 0;
+
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        assert.equal(url, '/api/auth/register');
+        regFetchCount += 1;
+        return regFetchCount === 1 ? deferredRegA.promise : deferredRegB.promise;
+      }) as typeof fetch;
+
+      const regAPromise = executeCredentialAuthAction(controller, () =>
+        api.auth.register({
+          name: 'Stale Bad',
+          email: 'stalebad@example.com',
+          password: 'PasswordA1!',
+        })
+      );
+      const regBPromise = executeCredentialAuthAction(controller, () =>
+        api.auth.register({
+          name: userB.name,
+          email: userB.email,
+          password: 'PasswordB1!',
+        })
+      );
+
+      deferredRegB.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: { user: userB, csrfToken: 'sess.fresh-reg-b2' },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+      assert.equal(await regBPromise, true);
+
+      deferredRegA.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: { user: null, csrfToken: 'sess.stale-malformed-reg-a' },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+      await assert.rejects(
+        regAPromise,
+        (err: unknown) => err instanceof Error && err.message === SAFE_AUTH_PAYLOAD_ERROR_MESSAGE
+      );
+
+      assert.equal(controller.getState().authInitStatus, 'authenticated');
+      assert.deepEqual(controller.getState().user, userB);
+      assert.equal(getInMemoryCsrfToken(), 'sess.fresh-reg-b2');
+      assert.equal(getInMemoryCsrfScope(), 'authenticated');
+    }
+  });
+
+  it('18. R-4.1: Current-generation valid Login and Register responses commit authenticated CSRF token and user', async () => {
+    // 18a. Login
+    {
+      const controller = createAuthStateController();
+      controller.applyUnauthenticated();
+      setInMemoryCsrfToken('anon.valid-login', 'anonymous');
+
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: { user: VALID_USER, csrfToken: 'sess.valid-login-token' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      const applied = await executeCredentialAuthAction(controller, () =>
+        api.auth.login({ email: VALID_USER.email, password: 'Password123!' })
+      );
+
+      assert.equal(applied, true);
+      assert.equal(controller.getState().authInitStatus, 'authenticated');
+      assert.deepEqual(controller.getState().user, VALID_USER);
+      assert.equal(getInMemoryCsrfToken(), 'sess.valid-login-token');
+      assert.equal(getInMemoryCsrfScope(), 'authenticated');
+    }
+
+    // 18b. Register
+    {
+      const controller = createAuthStateController();
+      controller.applyUnauthenticated();
+      setInMemoryCsrfToken('anon.valid-register', 'anonymous');
+
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: { user: VALID_USER, csrfToken: 'sess.valid-register-token' },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      const applied = await executeCredentialAuthAction(controller, () =>
+        api.auth.register({
+          name: VALID_USER.name,
+          email: VALID_USER.email,
+          password: 'Password123!',
+          currency: 'INR',
+        })
+      );
+
+      assert.equal(applied, true);
+      assert.equal(controller.getState().authInitStatus, 'authenticated');
+      assert.deepEqual(controller.getState().user, VALID_USER);
+      assert.equal(getInMemoryCsrfToken(), 'sess.valid-register-token');
+      assert.equal(getInMemoryCsrfScope(), 'authenticated');
+    }
+  });
+
+  it('19. R-4.1: Rejects missing, empty, or whitespace-only csrfToken on Login and Register safely and clears CSRF state', async () => {
+    const invalidTokens: unknown[] = [undefined, null, '', '   ', 12345];
+
+    for (const badToken of invalidTokens) {
+      // Login
+      const loginController = createAuthStateController();
+      loginController.applyUnauthenticated();
+      setInMemoryCsrfToken('anon.before-bad-csrf-login', 'anonymous');
+
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            data:
+              badToken === undefined
+                ? { user: VALID_USER }
+                : { user: VALID_USER, csrfToken: badToken },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      await assert.rejects(
+        executeCredentialAuthAction(loginController, () =>
+          api.auth.login({ email: VALID_USER.email, password: 'Password123!' })
+        ),
+        (err: unknown) => err instanceof Error && err.message === SAFE_AUTH_PAYLOAD_ERROR_MESSAGE
+      );
+      assert.equal(loginController.getState().authInitStatus, 'unauthenticated');
+      assert.equal(loginController.getState().user, null);
+      assert.equal(getInMemoryCsrfToken(), null);
+      assert.equal(getInMemoryCsrfScope(), null);
+
+      // Register
+      const regController = createAuthStateController();
+      regController.applyUnauthenticated();
+      setInMemoryCsrfToken('anon.before-bad-csrf-register', 'anonymous');
+
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            data:
+              badToken === undefined
+                ? { user: VALID_USER }
+                : { user: VALID_USER, csrfToken: badToken },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      await assert.rejects(
+        executeCredentialAuthAction(regController, () =>
+          api.auth.register({
+            name: VALID_USER.name,
+            email: VALID_USER.email,
+            password: 'Password123!',
+          })
+        ),
+        (err: unknown) => err instanceof Error && err.message === SAFE_AUTH_PAYLOAD_ERROR_MESSAGE
+      );
+      assert.equal(regController.getState().authInitStatus, 'unauthenticated');
+      assert.equal(regController.getState().user, null);
+      assert.equal(getInMemoryCsrfToken(), null);
+      assert.equal(getInMemoryCsrfScope(), null);
+    }
   });
 });

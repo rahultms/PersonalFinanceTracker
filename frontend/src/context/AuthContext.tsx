@@ -7,6 +7,7 @@ import {
   clearLegacyStoredJwt,
   isApiTimeoutError,
   isRequestAbortError,
+  setInMemoryCsrfToken,
 } from '../services/api.ts';
 import { getSafeErrorMessage, isDemoLoginEnabled } from '../utils/runtimeEnv.ts';
 
@@ -579,10 +580,14 @@ export const SAFE_AUTH_PAYLOAD_ERROR_MESSAGE = 'Authentication failed. Please tr
 
 /**
  * Executes a credential auth action (login or register) with strict session user
- * payload validation and generation-guarded CSRF cleanup.
- * - Rejects missing or malformed user payloads before calling `applyAuthenticated`.
- * - Clears invalid authenticated in-memory CSRF state only if this action is still
- *   the current generation so a stale request cannot wipe a newer action's CSRF state.
+ * and CSRF token payload validation plus generation-guarded CSRF/state commit.
+ * - Rejects missing/malformed user payloads or missing/empty `csrfToken` before
+ *   committing any authenticated state.
+ * - Clears in-memory CSRF state on invalid payloads ONLY if this action is still
+ *   the current generation.
+ * - Commits authenticated CSRF state and user ONLY when the response is valid AND
+ *   still belongs to the current generation; superseded valid responses return
+ *   `false` without modifying user or CSRF state.
  */
 export async function executeCredentialAuthAction(
   controller: AuthStateController,
@@ -590,17 +595,34 @@ export async function executeCredentialAuthAction(
 ): Promise<boolean> {
   const actionGen = controller.beginAuthAction();
   const result = await requestFn();
-  const candidateUser =
-    result && typeof result === 'object' ? (result as { user?: unknown }).user : undefined;
+  const payload =
+    result && typeof result === 'object'
+      ? (result as { user?: unknown; csrfToken?: unknown })
+      : null;
+  const candidateUser = payload?.user;
+  const candidateCsrfToken = payload?.csrfToken;
+  const hasValidCsrfToken =
+    typeof candidateCsrfToken === 'string' && candidateCsrfToken.trim().length > 0;
+  const isCurrentGeneration = controller.getGeneration() === actionGen;
 
-  if (!isValidSessionUser(candidateUser)) {
-    if (controller.getGeneration() === actionGen) {
+  if (!isValidSessionUser(candidateUser) || !hasValidCsrfToken) {
+    if (isCurrentGeneration) {
       clearInMemoryCsrfToken();
     }
     throw new Error(SAFE_AUTH_PAYLOAD_ERROR_MESSAGE);
   }
 
-  return controller.applyAuthenticated(candidateUser, actionGen);
+  if (!isCurrentGeneration) {
+    return false;
+  }
+
+  const applied = controller.applyAuthenticated(candidateUser, actionGen);
+  if (!applied) {
+    return false;
+  }
+
+  setInMemoryCsrfToken(candidateCsrfToken.trim(), 'authenticated');
+  return true;
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {

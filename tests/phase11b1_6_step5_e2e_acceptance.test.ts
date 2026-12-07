@@ -42,6 +42,8 @@ import {
   getInMemoryCsrfToken,
 } from '../frontend/src/services/api.ts';
 import {
+  createAuthStateController,
+  executeCredentialAuthAction,
   initializeAuthSession,
   executeLogoutSession,
 } from '../frontend/src/context/AuthContext.tsx';
@@ -206,13 +208,20 @@ describe('Phase 11B.1.6 — Step 5: Final End-to-End Security Integration & Acce
     assert.ok(cookieJar.has('pft_csrf'));
     assert.equal(cookieJar.has('pft_session'), false);
 
-    // Step 3 & 4: Registration with anonymous CSRF -> HttpOnly session cookie + rotated authenticated CSRF
-    const reg = await api.auth.register({
-      name: 'Lifecycle User',
-      email,
-      password: initialPassword,
-      currency: 'INR',
+    // Step 3 & 4: Registration with anonymous CSRF -> HttpOnly session cookie + AuthContext-committed authenticated CSRF
+    const authController = createAuthStateController();
+    authController.applyUnauthenticated();
+    let reg!: Awaited<ReturnType<typeof api.auth.register>>;
+    const regApplied = await executeCredentialAuthAction(authController, async () => {
+      reg = await api.auth.register({
+        name: 'Lifecycle User',
+        email,
+        password: initialPassword,
+        currency: 'INR',
+      });
+      return reg;
     });
+    assert.equal(regApplied, true);
     assert.equal(reg.user.email, email);
     assert.equal((reg as any).token, undefined);
     assert.ok(reg.csrfToken.startsWith('sess.'));
