@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
-import { useAuth } from '../../../context/AuthContext.tsx';
+import React, { useRef, useState } from 'react';
+import {
+  SAFE_AUTH_PAYLOAD_ERROR_MESSAGE,
+  useAuth,
+} from '../../../context/AuthContext.tsx';
+import { ApiRequestError, isApiTimeoutError } from '../../../services/api.ts';
 import { Button } from '../../../components/common/Button.tsx';
 import { Input } from '../../../components/common/Input.tsx';
 import { Select } from '../../../components/common/Select.tsx';
@@ -8,14 +12,173 @@ import { ForgotPasswordFlow } from '../components/ForgotPasswordFlow.tsx';
 import { getSafeErrorMessage, isDemoLoginEnabled } from '../../../utils/runtimeEnv.ts';
 import { Zap, Sparkles, Lock, Mail, User as UserIcon, Shield, ArrowRight } from 'lucide-react';
 
+export type AuthScreenMode = 'login' | 'register' | 'forgot-password';
+
+export const AUTH_FORM_TIMEOUT_ERROR_MESSAGE =
+  'Authentication request timed out. Please check your connection and try again.';
+export const AUTH_FORM_FALLBACK_ERROR_MESSAGE =
+  'Authentication failed. Please check your connection and try again.';
+
+/**
+ * Acquires a synchronous ref-based submission lock before starting an async
+ * auth request and always releases it in `finally` (success, error, or timeout).
+ * Returns `false` immediately if another auth request is already in flight.
+ */
+export async function runWithSubmissionLock(
+  lockRef: { current: boolean },
+  task: () => Promise<void>
+): Promise<boolean> {
+  if (lockRef.current) {
+    return false;
+  }
+  lockRef.current = true;
+  try {
+    await task();
+    return true;
+  } finally {
+    lockRef.current = false;
+  }
+}
+
+/**
+ * Classifies Login/Register errors into user-safe messages:
+ * 1. `ApiTimeoutError` (checked BEFORE `ApiRequestError` since it extends it) -> fixed timeout copy.
+ * 2. Structured backend `ApiRequestError` -> preserves legitimate validation/auth feedback.
+ * 3. Safe auth payload error -> preserves fixed safe message.
+ * 4. Raw network `TypeError` or unexpected exceptions -> fixed safe fallback.
+ */
+export function resolveAuthFormErrorMessage(err: unknown): string {
+  if (isApiTimeoutError(err)) {
+    return AUTH_FORM_TIMEOUT_ERROR_MESSAGE;
+  }
+  if (err instanceof ApiRequestError) {
+    const trimmed = typeof err.message === 'string' ? err.message.trim() : '';
+    return trimmed.length > 0 ? trimmed : AUTH_FORM_FALLBACK_ERROR_MESSAGE;
+  }
+  if (err instanceof Error && err.message === SAFE_AUTH_PAYLOAD_ERROR_MESSAGE) {
+    return SAFE_AUTH_PAYLOAD_ERROR_MESSAGE;
+  }
+  return AUTH_FORM_FALLBACK_ERROR_MESSAGE;
+}
+
+export interface AuthScreenHandlersDeps {
+  lockRef: { current: boolean };
+  getMode: () => AuthScreenMode;
+  getFormValues: () => { name: string; email: string; password: string; currency: string };
+  isBusy: () => boolean;
+  demoLoginEnabled: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  register: (data: {
+    name: string;
+    email: string;
+    password: string;
+    currency?: string;
+  }) => Promise<void>;
+  loadDemoUser: () => Promise<void>;
+  setIsLoading: (loading: boolean) => void;
+  setIsDemoLoading: (loading: boolean) => void;
+  setPassword: (value: string) => void;
+  setMode: (mode: AuthScreenMode) => void;
+  toastSuccess: (message: string) => void;
+  toastError: (message: string) => void;
+}
+
+export function createAuthScreenHandlers(deps: AuthScreenHandlersDeps) {
+  const handleSubmit = async (e: { preventDefault: () => void }) => {
+    e.preventDefault();
+    if (deps.lockRef.current || deps.isBusy()) {
+      return;
+    }
+
+    const activeMode = deps.getMode();
+    if (activeMode !== 'login' && activeMode !== 'register') {
+      return;
+    }
+
+    const { name, email, password, currency } = deps.getFormValues();
+
+    await runWithSubmissionLock(deps.lockRef, async () => {
+      deps.setIsLoading(true);
+      try {
+        if (activeMode === 'login') {
+          await deps.login(email, password);
+          deps.toastSuccess('Welcome back!');
+        } else {
+          await deps.register({ name, email, password, currency });
+          deps.toastSuccess('Account created successfully!');
+        }
+      } catch (err: unknown) {
+        deps.toastError(resolveAuthFormErrorMessage(err));
+      } finally {
+        deps.setIsLoading(false);
+      }
+    });
+  };
+
+  const handleLaunchDemo = async () => {
+    if (!deps.demoLoginEnabled) {
+      deps.toastError(getSafeErrorMessage('demo_disabled'));
+      return;
+    }
+    if (deps.lockRef.current || deps.isBusy()) {
+      return;
+    }
+
+    await runWithSubmissionLock(deps.lockRef, async () => {
+      deps.setIsDemoLoading(true);
+      try {
+        await deps.loadDemoUser();
+        deps.toastSuccess('Demo portfolio loaded successfully!');
+      } catch (err: unknown) {
+        const demoDisabledMessage = getSafeErrorMessage('demo_disabled');
+        const demoFailedMessage = getSafeErrorMessage('demo_failed');
+        const safeMessage =
+          err instanceof Error &&
+          (err.message === demoDisabledMessage || err.message === demoFailedMessage)
+            ? err.message
+            : demoFailedMessage;
+        deps.toastError(safeMessage);
+      } finally {
+        deps.setIsDemoLoading(false);
+      }
+    });
+  };
+
+  const handleOpenForgotPassword = () => {
+    if (deps.lockRef.current || deps.isBusy()) {
+      return;
+    }
+    deps.setPassword('');
+    deps.setMode('forgot-password');
+  };
+
+  const handleToggleMode = () => {
+    if (deps.lockRef.current || deps.isBusy()) {
+      return;
+    }
+    deps.setPassword('');
+    deps.setMode(deps.getMode() === 'login' ? 'register' : 'login');
+  };
+
+  return {
+    handleSubmit,
+    handleLaunchDemo,
+    handleOpenForgotPassword,
+    handleToggleMode,
+  };
+}
+
 export const AuthScreen: React.FC = () => {
-  const [mode, setMode] = useState<'login' | 'register' | 'forgot-password'>('login');
+  const [mode, setMode] = useState<AuthScreenMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState('INR');
   const [isLoading, setIsLoading] = useState(false);
   const [isDemoLoading, setIsDemoLoading] = useState(false);
+  const submissionLockRef = useRef(false);
+
+  const isSubmitting = isLoading || isDemoLoading;
 
   const demoLoginEnabled =
     typeof import.meta !== 'undefined' &&
@@ -26,48 +189,27 @@ export const AuthScreen: React.FC = () => {
   const { login, register, loadDemoUser } = useAuth();
   const { error: toastError, success: toastSuccess } = useToast();
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
-
-    try {
-      if (mode === 'login') {
-        await login(email, password);
-        toastSuccess('Welcome back!');
-      } else if (mode === 'register') {
-        await register({ name, email, password, currency });
-        toastSuccess('Account created successfully!');
-      }
-    } catch (err: any) {
-      toastError(err.message || 'Authentication failed. Please check your credentials.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleLaunchDemo = async () => {
-    if (!demoLoginEnabled) {
-      toastError(getSafeErrorMessage('demo_disabled'));
-      return;
-    }
-
-    setIsDemoLoading(true);
-    try {
-      await loadDemoUser();
-      toastSuccess('Demo portfolio loaded successfully!');
-    } catch (err: unknown) {
-      const demoDisabledMessage = getSafeErrorMessage('demo_disabled');
-      const demoFailedMessage = getSafeErrorMessage('demo_failed');
-      const safeMessage =
-        err instanceof Error &&
-        (err.message === demoDisabledMessage || err.message === demoFailedMessage)
-          ? err.message
-          : demoFailedMessage;
-      toastError(safeMessage);
-    } finally {
-      setIsDemoLoading(false);
-    }
-  };
+  const {
+    handleSubmit,
+    handleLaunchDemo,
+    handleOpenForgotPassword,
+    handleToggleMode,
+  } = createAuthScreenHandlers({
+    lockRef: submissionLockRef,
+    getMode: () => mode,
+    getFormValues: () => ({ name, email, password, currency }),
+    isBusy: () => isSubmitting,
+    demoLoginEnabled,
+    login,
+    register,
+    loadDemoUser,
+    setIsLoading,
+    setIsDemoLoading,
+    setPassword,
+    setMode,
+    toastSuccess,
+    toastError,
+  });
 
   const headingText =
     mode === 'login'
@@ -131,7 +273,7 @@ export const AuthScreen: React.FC = () => {
                   <Button
                     type="button"
                     onClick={handleLaunchDemo}
-                    disabled={isDemoLoading || isLoading}
+                    disabled={isSubmitting}
                     isLoading={isDemoLoading}
                     size="sm"
                     variant="secondary"
@@ -144,7 +286,7 @@ export const AuthScreen: React.FC = () => {
             )}
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} aria-busy={isSubmitting || undefined} className="space-y-4">
               {mode === 'register' && (
                 <Input
                   label="Full Name"
@@ -152,6 +294,7 @@ export const AuthScreen: React.FC = () => {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   leftIcon={<UserIcon className="w-4 h-4" />}
+                  disabled={isSubmitting}
                   required
                 />
               )}
@@ -163,6 +306,7 @@ export const AuthScreen: React.FC = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 leftIcon={<Mail className="w-4 h-4" />}
+                disabled={isSubmitting}
                 required
               />
 
@@ -174,6 +318,7 @@ export const AuthScreen: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   leftIcon={<Lock className="w-4 h-4" />}
+                  disabled={isSubmitting}
                   required
                   helperText={mode === 'register' ? 'Minimum 8 characters' : undefined}
                 />
@@ -181,11 +326,9 @@ export const AuthScreen: React.FC = () => {
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      onClick={() => {
-                        setPassword('');
-                        setMode('forgot-password');
-                      }}
-                      className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline cursor-pointer"
+                      disabled={isSubmitting}
+                      onClick={handleOpenForgotPassword}
+                      className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline"
                     >
                       Forgot password?
                     </button>
@@ -198,6 +341,7 @@ export const AuthScreen: React.FC = () => {
                   label="Default Base Currency"
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
+                  disabled={isSubmitting}
                   options={[
                     { value: 'INR', label: 'INR (₹) - Indian Rupee' },
                     { value: 'USD', label: 'USD ($) - US Dollar' },
@@ -214,7 +358,7 @@ export const AuthScreen: React.FC = () => {
                 size="lg"
                 variant="primary"
                 isLoading={isLoading}
-                disabled={isDemoLoading}
+                disabled={isSubmitting}
                 rightIcon={<ArrowRight className="w-4 h-4" />}
                 className="w-full mt-2"
               >
@@ -228,11 +372,9 @@ export const AuthScreen: React.FC = () => {
                 {mode === 'login' ? "Don't have an account yet?" : 'Already have an account?'}
                 <button
                   type="button"
-                  onClick={() => {
-                    setPassword('');
-                    setMode(mode === 'login' ? 'register' : 'login');
-                  }}
-                  className="ml-1.5 font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline cursor-pointer"
+                  disabled={isSubmitting}
+                  onClick={handleToggleMode}
+                  className="ml-1.5 font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline"
                 >
                   {mode === 'login' ? 'Sign up' : 'Log in'}
                 </button>

@@ -451,7 +451,7 @@ export function createAuthStateController(
       return generation;
     },
     applyAuthenticated: (user: User, actionGeneration?: number) => {
-      if (disposed || !active) {
+      if (disposed || !active || !isValidSessionUser(user)) {
         return false;
       }
       if (actionGeneration !== undefined) {
@@ -575,6 +575,34 @@ export async function executeDemoLoginSession(): Promise<User> {
   return payload.user;
 }
 
+export const SAFE_AUTH_PAYLOAD_ERROR_MESSAGE = 'Authentication failed. Please try again.';
+
+/**
+ * Executes a credential auth action (login or register) with strict session user
+ * payload validation and generation-guarded CSRF cleanup.
+ * - Rejects missing or malformed user payloads before calling `applyAuthenticated`.
+ * - Clears invalid authenticated in-memory CSRF state only if this action is still
+ *   the current generation so a stale request cannot wipe a newer action's CSRF state.
+ */
+export async function executeCredentialAuthAction(
+  controller: AuthStateController,
+  requestFn: () => Promise<unknown>
+): Promise<boolean> {
+  const actionGen = controller.beginAuthAction();
+  const result = await requestFn();
+  const candidateUser =
+    result && typeof result === 'object' ? (result as { user?: unknown }).user : undefined;
+
+  if (!isValidSessionUser(candidateUser)) {
+    if (controller.getGeneration() === actionGen) {
+      clearInMemoryCsrfToken();
+    }
+    throw new Error(SAFE_AUTH_PAYLOAD_ERROR_MESSAGE);
+  }
+
+  return controller.applyAuthenticated(candidateUser, actionGen);
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [authState, setAuthState] = useState<AuthSessionState>(() => ({
     ...INITIAL_AUTH_SESSION_STATE,
@@ -625,16 +653,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (email: string, password: string) => {
     const controller = controllerRef.current!;
-    const actionGen = controller.beginAuthAction();
-    const { user: loggedInUser } = await api.auth.login({ email, password });
-    controller.applyAuthenticated(loggedInUser, actionGen);
+    await executeCredentialAuthAction(controller, () => api.auth.login({ email, password }));
   };
 
   const register = async (data: { name: string; email: string; password: string; currency?: string }) => {
     const controller = controllerRef.current!;
-    const actionGen = controller.beginAuthAction();
-    const { user: registeredUser } = await api.auth.register(data);
-    controller.applyAuthenticated(registeredUser, actionGen);
+    await executeCredentialAuthAction(controller, () => api.auth.register(data));
   };
 
   const logout = async (): Promise<LogoutResult> => {
@@ -684,7 +708,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const isLoading = authState.authInitStatus === 'loading';
   const isAuthenticated =
-    authState.authInitStatus === 'authenticated' && authState.user !== null;
+    authState.authInitStatus === 'authenticated' && isValidSessionUser(authState.user);
 
   return (
     <AuthContext.Provider
