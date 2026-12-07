@@ -174,10 +174,13 @@ export const AppRoutes: React.FC<AppRoutesProps> = ({
       )}
 
       {['insurance', 'reminders', 'reports', 'ai-assistant'].includes(currentView) && (
-        <FutureModulePlaceholder
-          view={currentView}
-          onNavigateToDashboard={() => onNavigate('dashboard')}
-        />
+        <ErrorBoundary fallbackTitle="Unable to load module preview" onReset={onTriggerRefresh}>
+          <FutureModulePlaceholder
+            key={refreshKey}
+            view={currentView}
+            onNavigateToDashboard={() => onNavigate('dashboard')}
+          />
+        </ErrorBoundary>
       )}
     </>
   );
