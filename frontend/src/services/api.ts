@@ -101,8 +101,12 @@ function isStateChangingMethod(method?: string): boolean {
 function handleUnauthorizedResponse(options?: {
   suppressEvent?: boolean;
   preserveAnonymousCsrf?: boolean;
+  skipCsrfClear?: boolean;
 }): void {
-  if (!options?.preserveAnonymousCsrf || inMemoryCsrfScope === 'authenticated') {
+  if (
+    !options?.skipCsrfClear &&
+    (!options?.preserveAnonymousCsrf || inMemoryCsrfScope === 'authenticated')
+  ) {
     clearInMemoryCsrfToken();
   }
   if (!options?.suppressEvent && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
@@ -478,6 +482,7 @@ interface InternalRequestConfig {
   csrfScope?: CsrfScope;
   suppressUnauthorizedEvent?: boolean;
   preserveAnonymousCsrfOn401?: boolean;
+  skipCsrfClearOn401?: boolean;
   skipUnauthorizedForErrorMessage?: string;
   timeoutMs?: number;
 }
@@ -562,6 +567,7 @@ async function request<T>(
           handleUnauthorizedResponse({
             suppressEvent: config.suppressUnauthorizedEvent,
             preserveAnonymousCsrf: config.preserveAnonymousCsrfOn401 ?? true,
+            skipCsrfClear: config.skipCsrfClearOn401,
           });
         }
       }
@@ -725,6 +731,7 @@ export const api = {
           csrfScope: 'anonymous',
           suppressUnauthorizedEvent: true,
           preserveAnonymousCsrfOn401: true,
+          skipCsrfClearOn401: true,
         }
       );
     },
@@ -739,6 +746,7 @@ export const api = {
           csrfScope: 'anonymous',
           suppressUnauthorizedEvent: true,
           preserveAnonymousCsrfOn401: true,
+          skipCsrfClearOn401: true,
         }
       );
     },

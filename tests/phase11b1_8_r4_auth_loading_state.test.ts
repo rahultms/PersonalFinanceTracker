@@ -1001,3 +1001,356 @@ describe('Phase 11B.1.8 — R-4: Minimal Auth Flow Hardening', () => {
     }
   });
 });
+
+describe('Phase 11B.1.8 — R-4.2: Stale Credential 401 CSRF Preservation (Real API)', () => {
+  const originalFetch = globalThis.fetch;
+  const originalWindow = (globalThis as Record<string, unknown>).window;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) {
+      delete (globalThis as Record<string, unknown>).window;
+    } else {
+      (globalThis as Record<string, unknown>).window = originalWindow;
+    }
+    clearInMemoryCsrfToken();
+  });
+
+  function installWindowEventSpy(): string[] {
+    const dispatched: string[] = [];
+    (globalThis as Record<string, unknown>).window = {
+      dispatchEvent(event: Event) {
+        dispatched.push(event.type);
+        return true;
+      },
+    };
+    return dispatched;
+  }
+
+  it('20. R-4.2: Older real api.auth.login() A returning HTTP 401 after newer Login B succeeds preserves Login B user and authenticated CSRF token', async () => {
+    const dispatchedEvents = installWindowEventSpy();
+    const controller = createAuthStateController();
+    controller.applyUnauthenticated();
+    setInMemoryCsrfToken('anon.r42-login-bootstrap', 'anonymous');
+
+    const userB: User = {
+      id: 'usr-r42-login-b',
+      name: 'Fresh Login User',
+      email: 'fresh.login@example.com',
+      currency: 'USD',
+      timezone: 'UTC',
+    };
+
+    const deferredLoginA = createDeferred<Response>();
+    const deferredLoginB = createDeferred<Response>();
+    let loginFetchCount = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      assert.equal(url, '/api/auth/login');
+      loginFetchCount += 1;
+      return loginFetchCount === 1 ? deferredLoginA.promise : deferredLoginB.promise;
+    }) as typeof fetch;
+
+    // Start older Login A and keep it in flight
+    const loginAPromise = executeCredentialAuthAction(controller, () =>
+      api.auth.login({ email: 'stale.login@example.com', password: 'WrongPassword!' })
+    );
+
+    // Start newer Login B and resolve it first with valid user + authenticated CSRF token
+    const loginBPromise = executeCredentialAuthAction(controller, () =>
+      api.auth.login({ email: userB.email, password: 'ValidPassword1!' })
+    );
+
+    deferredLoginB.resolve(
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { user: userB, csrfToken: 'sess.r42-fresh-login-b' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const appliedB = await loginBPromise;
+    assert.equal(appliedB, true);
+    assert.equal(controller.getState().authInitStatus, 'authenticated');
+    assert.deepEqual(controller.getState().user, userB);
+    assert.equal(getInMemoryCsrfToken(), 'sess.r42-fresh-login-b');
+    assert.equal(getInMemoryCsrfScope(), 'authenticated');
+
+    // Now older Login A arrives late with HTTP 401
+    deferredLoginA.resolve(
+      new Response(
+        JSON.stringify({
+          success: false,
+          error: 'Invalid email or password',
+        }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    await assert.rejects(
+      loginAPromise,
+      (err: unknown) =>
+        err instanceof ApiRequestError &&
+        err.status === 401 &&
+        err.message === 'Invalid email or password'
+    );
+
+    // Login B session and authenticated CSRF token must remain completely intact
+    assert.equal(controller.getState().authInitStatus, 'authenticated');
+    assert.deepEqual(controller.getState().user, userB);
+    assert.equal(
+      getInMemoryCsrfToken(),
+      'sess.r42-fresh-login-b',
+      'Late 401 from older Login A must NOT clear newer Login B authenticated CSRF token'
+    );
+    assert.equal(getInMemoryCsrfScope(), 'authenticated');
+    assert.deepEqual(
+      dispatchedEvents,
+      [],
+      'Login 401 must keep auth_unauthorized event suppressed'
+    );
+  });
+
+  it('21. R-4.2: Older real api.auth.register() A returning HTTP 401 after newer Register B succeeds preserves Register B user and authenticated CSRF token', async () => {
+    const dispatchedEvents = installWindowEventSpy();
+    const controller = createAuthStateController();
+    controller.applyUnauthenticated();
+    setInMemoryCsrfToken('anon.r42-register-bootstrap', 'anonymous');
+
+    const userB: User = {
+      id: 'usr-r42-register-b',
+      name: 'Fresh Register User',
+      email: 'fresh.register@example.com',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+    };
+
+    const deferredRegA = createDeferred<Response>();
+    const deferredRegB = createDeferred<Response>();
+    let regFetchCount = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      assert.equal(url, '/api/auth/register');
+      regFetchCount += 1;
+      return regFetchCount === 1 ? deferredRegA.promise : deferredRegB.promise;
+    }) as typeof fetch;
+
+    const regAPromise = executeCredentialAuthAction(controller, () =>
+      api.auth.register({
+        name: 'Stale Register User',
+        email: 'stale.register@example.com',
+        password: 'PasswordA1!',
+      })
+    );
+
+    const regBPromise = executeCredentialAuthAction(controller, () =>
+      api.auth.register({
+        name: userB.name,
+        email: userB.email,
+        password: 'PasswordB1!',
+        currency: 'INR',
+      })
+    );
+
+    deferredRegB.resolve(
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { user: userB, csrfToken: 'sess.r42-fresh-register-b' },
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const appliedB = await regBPromise;
+    assert.equal(appliedB, true);
+    assert.equal(controller.getState().authInitStatus, 'authenticated');
+    assert.deepEqual(controller.getState().user, userB);
+    assert.equal(getInMemoryCsrfToken(), 'sess.r42-fresh-register-b');
+    assert.equal(getInMemoryCsrfScope(), 'authenticated');
+
+    // Older Register A returns HTTP 401 late
+    deferredRegA.resolve(
+      new Response(
+        JSON.stringify({
+          success: false,
+          error: 'Unauthorized registration attempt',
+        }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    await assert.rejects(
+      regAPromise,
+      (err: unknown) =>
+        err instanceof ApiRequestError &&
+        err.status === 401 &&
+        err.message === 'Unauthorized registration attempt'
+    );
+
+    assert.equal(controller.getState().authInitStatus, 'authenticated');
+    assert.deepEqual(controller.getState().user, userB);
+    assert.equal(
+      getInMemoryCsrfToken(),
+      'sess.r42-fresh-register-b',
+      'Late 401 from older Register A must NOT clear newer Register B authenticated CSRF token'
+    );
+    assert.equal(getInMemoryCsrfScope(), 'authenticated');
+    assert.deepEqual(
+      dispatchedEvents,
+      [],
+      'Register 401 must keep auth_unauthorized event suppressed'
+    );
+  });
+
+  it('22. R-4.2: Ordinary authenticated API requests returning HTTP 401 still clear authenticated CSRF token and dispatch auth_unauthorized', async () => {
+    // 22a. Authenticated GET request (api.accounts.getAll)
+    {
+      const dispatchedEvents = installWindowEventSpy();
+      setInMemoryCsrfToken('sess.active-auth-get', 'authenticated');
+
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        assert.equal(url, '/api/accounts');
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: 'Session expired',
+          }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as typeof fetch;
+
+      await assert.rejects(
+        api.accounts.getAll(),
+        (err: unknown) =>
+          err instanceof ApiRequestError &&
+          err.status === 401 &&
+          err.message === 'Session expired'
+      );
+
+      assert.equal(
+        getInMemoryCsrfToken(),
+        null,
+        'Ordinary authenticated GET 401 must clear in-memory CSRF token'
+      );
+      assert.equal(getInMemoryCsrfScope(), null);
+      assert.deepEqual(dispatchedEvents, ['auth_unauthorized']);
+    }
+
+    // 22b. Authenticated mutating POST request (api.accounts.create)
+    {
+      const dispatchedEvents = installWindowEventSpy();
+      setInMemoryCsrfToken('sess.active-auth-post', 'authenticated');
+
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        assert.equal(url, '/api/accounts');
+        assert.equal(init?.method, 'POST');
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        assert.equal(headers['X-CSRF-Token'], 'sess.active-auth-post');
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: 'Authentication required',
+          }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as typeof fetch;
+
+      await assert.rejects(
+        api.accounts.create({
+          name: 'Checking',
+          type: 'BANK',
+          openingBalance: '100',
+        }),
+        (err: unknown) =>
+          err instanceof ApiRequestError &&
+          err.status === 401 &&
+          err.message === 'Authentication required'
+      );
+
+      assert.equal(
+        getInMemoryCsrfToken(),
+        null,
+        'Ordinary authenticated POST 401 must clear in-memory CSRF token'
+      );
+      assert.equal(getInMemoryCsrfScope(), null);
+      assert.deepEqual(dispatchedEvents, ['auth_unauthorized']);
+    }
+  });
+
+  it('23. R-4.2: Current-generation invalid-credentials Login 401 reports original safe backend error, preserves anonymous CSRF, and allows clean retry', async () => {
+    const dispatchedEvents = installWindowEventSpy();
+    const controller = createAuthStateController();
+    controller.applyUnauthenticated();
+    setInMemoryCsrfToken('anon.r42-retry-token', 'anonymous');
+
+    const sentCsrfHeaders: Array<string | undefined> = [];
+    let attempt = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      assert.equal(url, '/api/auth/login');
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      sentCsrfHeaders.push(headers['X-CSRF-Token']);
+      attempt += 1;
+
+      if (attempt === 1) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: 'Invalid email or password',
+          }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: { user: VALID_USER, csrfToken: 'sess.r42-retry-success' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    // First attempt: invalid credentials -> HTTP 401
+    let capturedErr: unknown;
+    try {
+      await executeCredentialAuthAction(controller, () =>
+        api.auth.login({ email: VALID_USER.email, password: 'WrongPassword!' })
+      );
+    } catch (err) {
+      capturedErr = err;
+    }
+
+    assert.ok(capturedErr instanceof ApiRequestError);
+    assert.equal(capturedErr.status, 401);
+    assert.equal(capturedErr.message, 'Invalid email or password');
+    assert.equal(resolveAuthFormErrorMessage(capturedErr), 'Invalid email or password');
+    assert.equal(controller.getState().authInitStatus, 'unauthenticated');
+    assert.equal(controller.getState().user, null);
+    assert.equal(getInMemoryCsrfToken(), 'anon.r42-retry-token');
+    assert.equal(getInMemoryCsrfScope(), 'anonymous');
+    assert.deepEqual(dispatchedEvents, []);
+
+    // Second attempt: user corrects password and retries without re-bootstrapping CSRF
+    const retryApplied = await executeCredentialAuthAction(controller, () =>
+      api.auth.login({ email: VALID_USER.email, password: 'CorrectPassword1!' })
+    );
+
+    assert.equal(retryApplied, true);
+    assert.deepEqual(sentCsrfHeaders, ['anon.r42-retry-token', 'anon.r42-retry-token']);
+    assert.equal(controller.getState().authInitStatus, 'authenticated');
+    assert.deepEqual(controller.getState().user, VALID_USER);
+    assert.equal(getInMemoryCsrfToken(), 'sess.r42-retry-success');
+    assert.equal(getInMemoryCsrfScope(), 'authenticated');
+    assert.deepEqual(dispatchedEvents, []);
+  });
+});
+
