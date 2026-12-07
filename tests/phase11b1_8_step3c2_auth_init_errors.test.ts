@@ -707,4 +707,285 @@ describe('Phase 11B.1.8 — Step 3C.2: Auth Initialization Error Handling', () =
     assert.ok(!appInitialHtml.includes('Sign In to Tracker'));
     assert.ok(!appInitialHtml.includes('Unable to Verify Session'));
   });
+
+  it('9. Remediation (a): Pending init A superseded by successful login cannot clear login CSRF or overwrite user when A later fails', async () => {
+    const staleMeA = createDeferred<Response>();
+    const meAStarted = createDeferred<void>();
+    let signalA: AbortSignal | undefined;
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/auth/csrf') {
+        return Promise.resolve(
+          createJsonResponse({ success: true, csrfToken: 'anon.init_a', scope: 'anonymous' })
+        );
+      }
+      if (url === '/api/auth/me') {
+        signalA = init?.signal ?? undefined;
+        meAStarted.resolve();
+        // Deliberately ignore signal on the underlying stub to prove BOTH AbortSignal
+        // cancellation and epoch guards protect newer state & CSRF even if stub settles late
+        return staleMeA.promise;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    const controller = createAuthStateController();
+    const initAPromise = controller.runInit();
+    await meAStarted.promise;
+    assert.ok(signalA, 'init A must pass an AbortSignal to /api/auth/me');
+    assert.equal(signalA.aborted, false);
+
+    // Newer login action begins (superseding init A), establishes new CSRF + authenticated user
+    const loginGen = controller.beginAuthAction();
+    assert.equal(signalA.aborted, true, 'superseding login must cancel pending init A');
+
+    setInMemoryCsrfToken('sess.new_login_csrf', 'authenticated');
+    assert.equal(controller.applyAuthenticated(VALID_USER, loginGen), true);
+
+    // Pending init A's underlying fetch later fails with HTTP 500
+    staleMeA.resolve(createJsonResponse({ success: false, error: 'Stale 500 failure' }, 500));
+
+    // Superseded init A resolves to null (expected control flow, not an error)
+    assert.equal(await initAPromise, null);
+    assert.deepEqual(controller.getState(), {
+      user: VALID_USER,
+      authInitStatus: 'authenticated',
+      authInitError: null,
+    });
+    assert.equal(
+      getInMemoryCsrfToken(),
+      'sess.new_login_csrf',
+      'stale init A failure must NOT clear CSRF token established by newer login'
+    );
+    assert.equal(getInMemoryCsrfScope(), 'authenticated');
+  });
+
+  it('10. Remediation (b): Pending init A -> auth action -> refresh B executes a genuinely fresh request and never adopts A', async () => {
+    const staleUser: User = {
+      id: 'stale-user-A',
+      name: 'Stale User',
+      email: 'stale@example.com',
+      currency: 'USD',
+      timezone: 'UTC',
+    };
+    const freshUser: User = {
+      id: 'fresh-user-B',
+      name: 'Fresh User',
+      email: 'fresh@example.com',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+    };
+
+    const meADeferred = createDeferred<Response>();
+    const meAStarted = createDeferred<void>();
+    const meBDeferred = createDeferred<Response>();
+    const meBStarted = createDeferred<void>();
+    let csrfCalls = 0;
+    let meCalls = 0;
+    let signalA: AbortSignal | undefined;
+    let signalB: AbortSignal | undefined;
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/auth/csrf') {
+        csrfCalls += 1;
+        if (csrfCalls === 1) {
+          return Promise.resolve(
+            createJsonResponse({ success: true, csrfToken: 'sess.csrf_A', scope: 'authenticated' })
+          );
+        }
+        return Promise.resolve(
+          createJsonResponse({ success: true, csrfToken: 'sess.csrf_B', scope: 'authenticated' })
+        );
+      }
+      if (url === '/api/auth/me') {
+        meCalls += 1;
+        if (meCalls === 1) {
+          signalA = init?.signal ?? undefined;
+          meAStarted.resolve();
+          return meADeferred.promise;
+        }
+        signalB = init?.signal ?? undefined;
+        meBStarted.resolve();
+        return meBDeferred.promise;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    const controller = createAuthStateController();
+
+    // 1. Initialization A starts and stays pending on /api/auth/me
+    const initAPromise = controller.runInit();
+    await meAStarted.promise;
+    assert.equal(csrfCalls, 1);
+    assert.equal(meCalls, 1);
+
+    // 2. Auth action supersedes A
+    const authGen = controller.beginAuthAction();
+    assert.equal(signalA?.aborted, true, 'auth action must abort stale init A');
+    controller.applyAuthenticated(VALID_USER, authGen);
+
+    // 3. Subsequent refresh B starts while A's underlying fetch promise is still unsettled
+    const initBPromise = controller.runInit({ force: true });
+    await meBStarted.promise;
+
+    assert.equal(csrfCalls, 2, 'refresh B must run a fresh /api/auth/csrf request');
+    assert.equal(meCalls, 2, 'refresh B must run a fresh /api/auth/me request instead of adopting A');
+    assert.equal(signalB?.aborted, false, 'refresh B must have its own active AbortSignal');
+
+    // 4. Stale A settles FIRST with staleUser (before B finishes)
+    meADeferred.resolve(createJsonResponse({ success: true, data: staleUser }, 200));
+    assert.equal(await initAPromise, null, 'stale init A must resolve to null without committing');
+    assert.equal(
+      controller.getState().authInitStatus,
+      'loading',
+      'stale init A must not overwrite pending refresh B loading state'
+    );
+
+    // 5. Refresh B finishes with freshUser and commits cleanly
+    meBDeferred.resolve(createJsonResponse({ success: true, data: freshUser }, 200));
+    const resultB = await initBPromise;
+
+    assert.equal(resultB?.status, 'authenticated');
+    assert.deepEqual(resultB?.user, freshUser);
+    assert.deepEqual(controller.getState(), {
+      user: freshUser,
+      authInitStatus: 'authenticated',
+      authInitError: null,
+    });
+    assert.equal(getInMemoryCsrfToken(), 'sess.csrf_B');
+  });
+
+  it('11. Remediation (c): Pending init A -> logout -> A later returns authenticated user; logged-out state stays intact', async () => {
+    const staleMeA = createDeferred<Response>();
+    const meAStarted = createDeferred<void>();
+    let signalA: AbortSignal | undefined;
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/auth/csrf') {
+        return Promise.resolve(
+          createJsonResponse({ success: true, csrfToken: 'sess.before_logout', scope: 'authenticated' })
+        );
+      }
+      if (url === '/api/auth/me') {
+        signalA = init?.signal ?? undefined;
+        meAStarted.resolve();
+        return staleMeA.promise;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    const controller = createAuthStateController();
+    const initAPromise = controller.runInit();
+    await meAStarted.promise;
+
+    // Logout supersedes init A and clears local state & CSRF
+    const logoutGen = controller.beginAuthAction();
+    clearInMemoryCsrfToken();
+    assert.equal(controller.applyUnauthenticated(logoutGen), true);
+    assert.equal(signalA?.aborted, true, 'logout must abort pending init A');
+
+    // Stale init A later resolves with an authenticated user
+    staleMeA.resolve(createJsonResponse({ success: true, data: VALID_USER }, 200));
+
+    assert.equal(await initAPromise, null);
+    assert.deepEqual(controller.getState(), {
+      user: null,
+      authInitStatus: 'unauthenticated',
+      authInitError: null,
+    });
+    assert.equal(getInMemoryCsrfToken(), null);
+  });
+
+  it('12. Remediation (d, e & Retry UI): Same-generation deduplication, post-cancellation lock cleanup, and synchronous Retry loading state', async () => {
+    // 1. Start in error state after 500 failure
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/csrf') {
+        return createJsonResponse({ success: true, csrfToken: 'anon.err', scope: 'anonymous' });
+      }
+      return createJsonResponse({ success: false, error: 'Temporary outage' }, 500);
+    }) as typeof fetch;
+
+    const controller = createAuthStateController();
+    await controller.runInit();
+    assert.equal(controller.getState().authInitStatus, 'error');
+
+    // 2. Retry synchronously transitions error -> loading (showing loading indicator & preventing double clicks)
+    const retryCsrf = createDeferred<Response>();
+    let retryCsrfCalls = 0;
+    let retryMeCalls = 0;
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/csrf') {
+        retryCsrfCalls += 1;
+        return retryCsrf.promise;
+      }
+      retryMeCalls += 1;
+      return Promise.resolve(createJsonResponse({ success: true, data: VALID_USER }, 200));
+    }) as typeof fetch;
+
+    const retry1 = controller.runInit({ force: true });
+    // Immediately (synchronously) in loading state before network settles
+    assert.equal(controller.getState().authInitStatus, 'loading');
+    assert.equal(
+      resolveAuthGateView({
+        isLoading: controller.getState().authInitStatus === 'loading',
+        isAuthenticated: false,
+        authInitStatus: controller.getState().authInitStatus,
+        authInitError: controller.getState().authInitError,
+      }),
+      'loading'
+    );
+
+    // Concurrent calls within the same generation (controller + direct initializeAuthSession) deduplicate to 1 request
+    const retry2 = controller.runInit({ force: true });
+    const directConcurrent = initializeAuthSession({ force: true });
+    assert.equal(retryCsrfCalls, 1, 'same-generation concurrent calls must deduplicate');
+
+    retryCsrf.resolve(
+      createJsonResponse({ success: true, csrfToken: 'sess.retry_ok', scope: 'authenticated' })
+    );
+
+    const [r1, r2, rDirect] = await Promise.all([retry1, retry2, directConcurrent]);
+    assert.equal(retryMeCalls, 1);
+    assert.equal(r1?.status, 'authenticated');
+    assert.equal(r2?.status, 'authenticated');
+    assert.equal(rDirect.status, 'authenticated');
+
+    // 3. Explicit AbortController cancellation releases locks cleanly so subsequent Retry works
+    const abortCtrl = new AbortController();
+    globalThis.fetch = createSignalAwareHangingFetch();
+    const cancelledRetry = controller.runInit({ force: true, signal: abortCtrl.signal });
+    abortCtrl.abort();
+    await assert.rejects(() => cancelledRetry, (err: unknown) => isRequestAbortError(err));
+
+    // Also test supersession cancellation followed by fresh Retry
+    const hangingA = createDeferred<Response>();
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/csrf') {
+        return hangingA.promise;
+      }
+      return Promise.resolve(createJsonResponse({ success: true, data: VALID_USER }, 200));
+    }) as typeof fetch;
+
+    const supersededInit = controller.runInit({ force: true });
+    controller.beginAuthAction(); // cancels supersededInit
+    assert.equal(await supersededInit, null);
+
+    // Subsequent fresh Retry succeeds cleanly with zero stale lock
+    let freshCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      freshCalls += 1;
+      if (String(input) === '/api/auth/csrf') {
+        return createJsonResponse({ success: true, csrfToken: 'sess.after_cancel', scope: 'authenticated' });
+      }
+      return createJsonResponse({ success: true, data: VALID_USER }, 200);
+    }) as typeof fetch;
+
+    const afterCancel = await controller.runInit({ force: true });
+    assert.equal(freshCalls, 2);
+    assert.equal(afterCancel?.status, 'authenticated');
+    assert.equal(getInMemoryCsrfToken(), 'sess.after_cancel');
+  });
 });

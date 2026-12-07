@@ -61,7 +61,27 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-let authBootstrapInFlight: Promise<AuthBootstrapResult> | null = null;
+interface InFlightAuthBootstrap {
+  epoch: number;
+  controller: AbortController;
+  promise: Promise<AuthBootstrapResult>;
+}
+
+let authSessionEpoch = 0;
+let authBootstrapInFlight: InFlightAuthBootstrap | null = null;
+
+class SupersededAuthInitError extends Error {
+  readonly isSuperseded = true;
+
+  constructor() {
+    super('Auth initialization was superseded by a newer authentication state transition.');
+    this.name = 'AbortError';
+  }
+}
+
+function isSupersededAuthInitError(error: unknown): error is SupersededAuthInitError {
+  return error instanceof SupersededAuthInitError;
+}
 
 function createAbortError(): Error {
   if (typeof DOMException !== 'undefined') {
@@ -74,6 +94,24 @@ function createAbortError(): Error {
 
 function getAbortReason(signal: AbortSignal): unknown {
   return signal.reason !== undefined ? signal.reason : createAbortError();
+}
+
+/**
+ * Advances the module-level auth session epoch, detaches any pending
+ * `authBootstrapInFlight` so future refreshes cannot adopt a stale promise,
+ * and cancels the stale initialization's AbortController so it cannot clear
+ * or overwrite CSRF state belonging to a newer auth action.
+ */
+function supersedeInFlightAuthBootstrap(): number {
+  authSessionEpoch += 1;
+  const stale = authBootstrapInFlight;
+  if (stale) {
+    authBootstrapInFlight = null;
+    if (!stale.controller.signal.aborted) {
+      stale.controller.abort(new SupersededAuthInitError());
+    }
+  }
+  return authSessionEpoch;
 }
 
 function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -137,7 +175,8 @@ export function classifyAuthInitError(err: unknown): string {
  *      preserving anonymous CSRF tokens while clearing any authenticated CSRF token.
  *    - Timeout, network failure, HTTP 403/5xx, or invalid payload -> clears stale in-memory CSRF
  *      and returns status: 'error' with a fixed safe message.
- * Deduplicates concurrent initialization calls and releases the in-flight lock in every completion path.
+ * Deduplicates concurrent initialization calls within the same auth epoch, cancels and
+ * isolates superseded requests from newer auth actions, and releases locks in every path.
  */
 export async function initializeAuthSession(
   options?: InitializeAuthSessionOptions
@@ -149,13 +188,30 @@ export async function initializeAuthSession(
     throw getAbortReason(callerSignal);
   }
 
-  if (authBootstrapInFlight) {
-    return callerSignal ? raceWithSignal(authBootstrapInFlight, callerSignal) : authBootstrapInFlight;
+  const bootstrapEpoch = authSessionEpoch;
+
+  if (authBootstrapInFlight && authBootstrapInFlight.epoch === bootstrapEpoch) {
+    return callerSignal
+      ? raceWithSignal(authBootstrapInFlight.promise, callerSignal)
+      : authBootstrapInFlight.promise;
   }
+
+  const internalController = new AbortController();
+  let onCallerAbort: (() => void) | null = null;
+  if (callerSignal) {
+    onCallerAbort = () => {
+      if (!internalController.signal.aborted) {
+        internalController.abort(getAbortReason(callerSignal));
+      }
+    };
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+
+  const isSuperseded = () => bootstrapEpoch !== authSessionEpoch;
 
   const requestOptions = {
     timeoutMs: options?.timeoutMs,
-    signal: callerSignal,
+    signal: internalController.signal,
   };
 
   const promise = (async (): Promise<AuthBootstrapResult> => {
@@ -168,6 +224,9 @@ export async function initializeAuthSession(
         signal: requestOptions.signal,
       });
     } catch (err: unknown) {
+      if (isSuperseded() || isSupersededAuthInitError(err)) {
+        throw new SupersededAuthInitError();
+      }
       if (isRequestAbortError(err) || callerSignal?.aborted) {
         throw err;
       }
@@ -179,8 +238,15 @@ export async function initializeAuthSession(
       };
     }
 
+    if (isSuperseded()) {
+      throw new SupersededAuthInitError();
+    }
+
     try {
       const userData = await api.auth.me(requestOptions);
+      if (isSuperseded()) {
+        throw new SupersededAuthInitError();
+      }
       if (!isValidSessionUser(userData)) {
         clearInMemoryCsrfToken();
         return {
@@ -195,6 +261,9 @@ export async function initializeAuthSession(
         authInitError: null,
       };
     } catch (err: unknown) {
+      if (isSuperseded() || isSupersededAuthInitError(err)) {
+        throw new SupersededAuthInitError();
+      }
       if (isRequestAbortError(err) || callerSignal?.aborted) {
         throw err;
       }
@@ -218,11 +287,23 @@ export async function initializeAuthSession(
     }
   })();
 
-  authBootstrapInFlight = promise;
+  // Prevent unhandled rejection noise if supersession aborts before a caller awaits
+  promise.catch(() => {});
+
+  const entry: InFlightAuthBootstrap = {
+    epoch: bootstrapEpoch,
+    controller: internalController,
+    promise,
+  };
+  authBootstrapInFlight = entry;
+
   try {
     return await promise;
   } finally {
-    if (authBootstrapInFlight === promise) {
+    if (callerSignal && onCallerAbort) {
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    }
+    if (authBootstrapInFlight === entry) {
       authBootstrapInFlight = null;
     }
   }
@@ -244,8 +325,9 @@ export interface AuthStateController {
 /**
  * Pure generation-guarded state controller for AuthProvider.
  * Prevents stale initialization responses from overwriting newer login,
- * register, demo login, logout, or unauthorized state transitions, and
- * prevents duplicate concurrent initialization/retry calls.
+ * register, demo login, logout, or unauthorized state transitions,
+ * cancels/isolates superseded global in-flight initializations, and
+ * prevents duplicate concurrent initialization/retry calls within a generation.
  */
 export function createAuthStateController(
   onStateChange?: (nextState: AuthSessionState) => void
@@ -266,6 +348,11 @@ export function createAuthStateController(
     return true;
   };
 
+  const clearControllerInFlight = () => {
+    activeInitPromise = null;
+    activeInitGeneration = null;
+  };
+
   return {
     getState: () => state,
     getGeneration: () => generation,
@@ -281,6 +368,11 @@ export function createAuthStateController(
       disposed = true;
       active = false;
       generation += 1;
+      const hadActiveInit = activeInitPromise !== null;
+      clearControllerInFlight();
+      if (hadActiveInit) {
+        supersedeInFlightAuthBootstrap();
+      }
     },
     runInit: (options?: InitializeAuthSessionOptions): Promise<AuthBootstrapResult | null> => {
       if (disposed) {
@@ -318,6 +410,9 @@ export function createAuthStateController(
           });
           return result;
         } catch (err: unknown) {
+          if (isSupersededAuthInitError(err)) {
+            return null;
+          }
           if (isRequestAbortError(err) || callerSignal?.aborted) {
             throw err;
           }
@@ -351,6 +446,8 @@ export function createAuthStateController(
     },
     beginAuthAction: () => {
       generation += 1;
+      clearControllerInFlight();
+      supersedeInFlightAuthBootstrap();
       return generation;
     },
     applyAuthenticated: (user: User, actionGeneration?: number) => {
@@ -363,6 +460,8 @@ export function createAuthStateController(
         }
       } else {
         generation += 1;
+        clearControllerInFlight();
+        supersedeInFlightAuthBootstrap();
       }
       return commit({
         user,
@@ -380,6 +479,8 @@ export function createAuthStateController(
         }
       } else {
         generation += 1;
+        clearControllerInFlight();
+        supersedeInFlightAuthBootstrap();
       }
       return commit({
         user: null,
@@ -405,13 +506,15 @@ export function createAuthStateController(
 
 /**
  * Executes backend logout (single session or all sessions) without automatic retries.
- * Always clears local in-memory CSRF state and invokes onClearLocalState in finally,
- * while preserving backend failure status and original error in the returned LogoutResult.
+ * Supersedes any in-flight auth bootstrap, always clears local in-memory CSRF state
+ * and invokes onClearLocalState in finally, while preserving backend failure status
+ * and original error in the returned LogoutResult.
  */
 export async function executeLogoutSession(
   mode: 'single' | 'all',
   onClearLocalState?: () => void
 ): Promise<LogoutResult> {
+  supersedeInFlightAuthBootstrap();
   try {
     if (mode === 'all') {
       await api.auth.logoutAll();
