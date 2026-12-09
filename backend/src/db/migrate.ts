@@ -902,22 +902,33 @@ export interface EnsureIdentifierHistoryExclusionOptions {
 }
 
 async function verifyIdentifierHistoryOverlapTrigger(client: RawSqlClient): Promise<boolean> {
-  const fnRes = await client.query(
-    `SELECT proname FROM pg_proc WHERE proname = 'check_identifier_history_overlap'`
-  );
-  if (fnRes.rows.length === 0) {
-    return false;
-  }
-
   const trgRes = await client.query(
-    `SELECT tgname, tgenabled FROM pg_trigger WHERE tgname = 'trg_check_identifier_history_overlap'`
+    `SELECT
+       t.tgname AS "triggerName",
+       t.tgenabled AS "triggerEnabled",
+       c.relname AS "tableName",
+       p.proname AS "functionName"
+     FROM pg_trigger t
+     JOIN pg_class c ON c.oid = t.tgrelid
+     JOIN pg_namespace tn ON tn.oid = c.relnamespace
+     JOIN pg_proc p ON p.oid = t.tgfoid
+     JOIN pg_namespace pn ON pn.oid = p.pronamespace
+     WHERE t.tgname = 'trg_check_identifier_history_overlap'
+       AND NOT t.tgisinternal
+       AND c.relname = 'instrument_identifier_history'
+       AND tn.nspname = current_schema()
+       AND p.proname = 'check_identifier_history_overlap'
+       AND pn.nspname = current_schema()
+       AND t.tgenabled IN ('O', 'A')
+     LIMIT 1`
   );
-  if (trgRes.rows.length === 0) {
-    return false;
-  }
 
   return trgRes.rows.some(
-    (row: any) => row?.tgenabled === 'O' || row?.tgenabled === 'A'
+    (row: any) =>
+      row?.triggerName === 'trg_check_identifier_history_overlap' &&
+      row?.tableName === 'instrument_identifier_history' &&
+      row?.functionName === 'check_identifier_history_overlap' &&
+      (row?.triggerEnabled === 'O' || row?.triggerEnabled === 'A')
   );
 }
 
