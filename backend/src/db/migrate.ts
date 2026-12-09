@@ -824,40 +824,7 @@ export async function runMigrations(options: RunMigrationsOptions = {}) {
   await client.exec(migrationSql);
 
   // Attempt exclusion constraint installation via btree_gist and verify status
-  try {
-    await client.query('CREATE EXTENSION IF NOT EXISTS btree_gist');
-    const checkConstraint = await client.query(
-      `SELECT conname FROM pg_constraint WHERE conname = 'excl_inst_ident_hist_period'`
-    );
-    if (checkConstraint.rows.length === 0) {
-      await client.query(
-        `ALTER TABLE instrument_identifier_history
-         ADD CONSTRAINT excl_inst_ident_hist_period
-         EXCLUDE USING gist (
-           instrument_id WITH =,
-           identifier_type WITH =,
-           tstzrange(effective_from, COALESCE(effective_to, 'infinity'::TIMESTAMPTZ), '[)') WITH &&
-         )`
-      );
-    }
-    console.log('[Migration] PostgreSQL exclusion constraint excl_inst_ident_hist_period verified.');
-  } catch (extErr: any) {
-    const isExpectedExtensionUnavailable =
-      extErr.code === '0A000' || // feature_not_supported
-      extErr.code === '58P01' || // undefined_file (e.g. extension control file not found)
-      extErr.message?.includes('extension "btree_gist" is not available') ||
-      extErr.message?.includes('could not open extension control file') ||
-      (extErr.message?.includes('btree_gist') && extErr.message?.includes('not available'));
-
-    if (isExpectedExtensionUnavailable) {
-      console.log(
-        '[Migration Note] btree_gist is not available in the current PostgreSQL engine (PGlite/embedded). Active database-level row-lock and advisory transaction serialization trigger "trg_check_identifier_history_overlap" is verified and enforced.'
-      );
-    } else {
-      // Re-throw unexpected migration errors — DO NOT SWALLOW!
-      throw extErr;
-    }
-  }
+  await ensureIdentifierHistoryExclusionConstraint(client);
 
   // Check and log legacy investment financial transaction column status
   try {
@@ -919,6 +886,140 @@ export async function runMigrations(options: RunMigrationsOptions = {}) {
 
     console.log('Database migrations and system categories initialized successfully!');
   }, options);
+}
+
+export interface IdentifierHistoryExclusionResult {
+  status: 'installed' | 'skipped_unavailable' | 'skipped_insufficient_privilege';
+  extensionAlreadyInstalled: boolean;
+  constraintCreated: boolean;
+  triggerVerified: boolean;
+}
+
+export interface EnsureIdentifierHistoryExclusionOptions {
+  logger?: {
+    log: (message: string) => void;
+  };
+}
+
+async function verifyIdentifierHistoryOverlapTrigger(client: RawSqlClient): Promise<boolean> {
+  const fnRes = await client.query(
+    `SELECT proname FROM pg_proc WHERE proname = 'check_identifier_history_overlap'`
+  );
+  if (fnRes.rows.length === 0) {
+    return false;
+  }
+
+  const trgRes = await client.query(
+    `SELECT tgname, tgenabled FROM pg_trigger WHERE tgname = 'trg_check_identifier_history_overlap'`
+  );
+  if (trgRes.rows.length === 0) {
+    return false;
+  }
+
+  return trgRes.rows.some(
+    (row: any) => row?.tgenabled === 'O' || row?.tgenabled === 'A'
+  );
+}
+
+/**
+ * Installs and verifies the optional GiST exclusion constraint on
+ * `instrument_identifier_history` when `btree_gist` is already present or creatable.
+ *
+ * - Checks `pg_extension` first so pre-installed `btree_gist` works even for non-superuser roles.
+ * - Handles unavailable extension (`0A000`, `58P01`, unavailable message) and insufficient
+ *   extension-creation privilege (`42501`) strictly around `CREATE EXTENSION IF NOT EXISTS btree_gist`.
+ * - Verifies `check_identifier_history_overlap` and enabled `trg_check_identifier_history_overlap`
+ *   before skipping the optional exclusion constraint; fails loudly if trigger protection is absent.
+ * - Never catches or swallows `ALTER TABLE ... ADD CONSTRAINT` errors or unrelated DB errors.
+ */
+export async function ensureIdentifierHistoryExclusionConstraint(
+  client: RawSqlClient,
+  options: EnsureIdentifierHistoryExclusionOptions = {}
+): Promise<IdentifierHistoryExclusionResult> {
+  const logFn = options.logger?.log ?? ((msg: string) => console.log(msg));
+
+  const extCheck = await client.query(
+    `SELECT extname FROM pg_extension WHERE extname = 'btree_gist' LIMIT 1`
+  );
+  const extensionAlreadyInstalled = extCheck.rows.length > 0;
+
+  if (!extensionAlreadyInstalled) {
+    try {
+      await client.query('CREATE EXTENSION IF NOT EXISTS btree_gist');
+    } catch (extErr: any) {
+      const errCode = typeof extErr?.code === 'string' ? extErr.code : '';
+      const errMessage = typeof extErr?.message === 'string' ? extErr.message : '';
+
+      const isExpectedExtensionUnavailable =
+        errCode === '0A000' || // feature_not_supported
+        errCode === '58P01' || // undefined_file (e.g. extension control file not found)
+        errMessage.includes('extension "btree_gist" is not available') ||
+        errMessage.includes('could not open extension control file') ||
+        (errMessage.includes('btree_gist') && errMessage.includes('not available'));
+
+      const isInsufficientPrivilege = errCode === '42501';
+
+      if (!isExpectedExtensionUnavailable && !isInsufficientPrivilege) {
+        // Re-throw unexpected migration errors — DO NOT SWALLOW!
+        throw extErr;
+      }
+
+      const triggerActive = await verifyIdentifierHistoryOverlapTrigger(client);
+      if (!triggerActive) {
+        throw new Error(
+          'Cannot skip optional btree_gist exclusion constraint: required overlap protection trigger "trg_check_identifier_history_overlap" (function "check_identifier_history_overlap") is missing or disabled.'
+        );
+      }
+
+      if (isInsufficientPrivilege) {
+        logFn(
+          '[Migration Note] Database role lacks privilege to create extension "btree_gist" (SQLSTATE 42501). Skipping optional exclusion constraint "excl_inst_ident_hist_period"; active database-level row-lock and advisory transaction serialization trigger "trg_check_identifier_history_overlap" is verified and enforced. To enable the optional GiST exclusion constraint, pre-install `CREATE EXTENSION IF NOT EXISTS btree_gist;` as a database administrator.'
+        );
+        return {
+          status: 'skipped_insufficient_privilege',
+          extensionAlreadyInstalled: false,
+          constraintCreated: false,
+          triggerVerified: true,
+        };
+      }
+
+      logFn(
+        '[Migration Note] btree_gist is not available in the current PostgreSQL engine (PGlite/embedded). Active database-level row-lock and advisory transaction serialization trigger "trg_check_identifier_history_overlap" is verified and enforced.'
+      );
+      return {
+        status: 'skipped_unavailable',
+        extensionAlreadyInstalled: false,
+        constraintCreated: false,
+        triggerVerified: true,
+      };
+    }
+  }
+
+  // Executed outside the CREATE EXTENSION catch block so ALTER TABLE / constraint errors
+  // (including 42501 table ownership errors and 23P01 exclusion violations) always fail loudly.
+  const checkConstraint = await client.query(
+    `SELECT conname FROM pg_constraint WHERE conname = 'excl_inst_ident_hist_period'`
+  );
+  let constraintCreated = false;
+  if (checkConstraint.rows.length === 0) {
+    await client.query(
+      `ALTER TABLE instrument_identifier_history
+       ADD CONSTRAINT excl_inst_ident_hist_period
+       EXCLUDE USING gist (
+         instrument_id WITH =,
+         identifier_type WITH =,
+         tstzrange(effective_from, COALESCE(effective_to, 'infinity'::TIMESTAMPTZ), '[)') WITH &&
+       )`
+    );
+    constraintCreated = true;
+  }
+  logFn('[Migration] PostgreSQL exclusion constraint excl_inst_ident_hist_period verified.');
+  return {
+    status: 'installed',
+    extensionAlreadyInstalled,
+    constraintCreated,
+    triggerVerified: false,
+  };
 }
 
 export async function getPeriodProtectionStatus(): Promise<{
