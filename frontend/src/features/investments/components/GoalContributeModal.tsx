@@ -77,8 +77,8 @@ export const GoalContributeModal: React.FC<GoalContributeModalProps> = ({
       await api.goals.contribute(goal.id, amount, mode);
       success(
         mode === 'ADD'
-          ? `Added ₹${formatCurrency(num)} to "${goal.name}"`
-          : `Updated balance of "${goal.name}" to ₹${formatCurrency(num)}`
+          ? `Added ${formatCurrency(num)} to "${goal.name}"`
+          : `Updated balance of "${goal.name}" to ${formatCurrency(num)}`
       );
       onSuccess();
       onClose();
@@ -104,13 +104,13 @@ export const GoalContributeModal: React.FC<GoalContributeModalProps> = ({
           <div>
             <span className="text-slate-500 block">Target Amount</span>
             <span className="text-sm font-semibold text-slate-900 dark:text-white">
-              ₹{formatCurrency(parseFloat(goal.targetAmount))}
+              {formatCurrency(parseFloat(goal.targetAmount))}
             </span>
           </div>
           <div className="text-right">
             <span className="text-slate-500 block">Current Saved</span>
             <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-              ₹{formatCurrency(parseFloat(goal.currentAmount))}
+              {formatCurrency(parseFloat(goal.currentAmount))}
             </span>
           </div>
         </div>
@@ -184,7 +184,7 @@ export const GoalContributeModal: React.FC<GoalContributeModalProps> = ({
               onClick={() => setAmount(goal.monthlyContributionEstimate)}
               className="text-[11px] px-2.5 py-1 rounded-lg bg-violet-50 dark:bg-white/[0.04] hover:bg-violet-100 dark:hover:bg-white/[0.08] text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/20 transition-all font-medium"
             >
-              Monthly Estimate (₹{formatCurrency(parseFloat(goal.monthlyContributionEstimate))})
+              Monthly Estimate ({formatCurrency(parseFloat(goal.monthlyContributionEstimate))})
             </button>
             {parseFloat(goal.remainingAmount) > 0 && (
               <button
@@ -192,7 +192,7 @@ export const GoalContributeModal: React.FC<GoalContributeModalProps> = ({
                 onClick={() => setAmount(goal.remainingAmount)}
                 className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-white/[0.04] hover:bg-slate-200 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/[0.08] transition-all font-medium"
               >
-                Pay Full Remaining (₹{formatCurrency(parseFloat(goal.remainingAmount))})
+                Pay Full Remaining ({formatCurrency(parseFloat(goal.remainingAmount))})
               </button>
             )}
           </div>
@@ -212,8 +212,8 @@ export const GoalContributeModal: React.FC<GoalContributeModalProps> = ({
               />
             </div>
             <div className="flex justify-between items-center text-[11px] text-slate-600 dark:text-slate-400 pt-0.5">
-              <span>New Balance: ₹{formatCurrency(previewCurrent.toNumber())}</span>
-              <span>Remaining: ₹{formatCurrency(previewRemaining.toNumber())}</span>
+              <span>New Balance: {formatCurrency(previewCurrent.toNumber())}</span>
+              <span>Remaining: {formatCurrency(previewRemaining.toNumber())}</span>
             </div>
 
             {willComplete && (

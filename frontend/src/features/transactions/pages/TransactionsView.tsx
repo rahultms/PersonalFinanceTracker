@@ -10,6 +10,7 @@ import { Input } from '../../../components/common/Input.tsx';
 import { Select } from '../../../components/common/Select.tsx';
 import { Card } from '../../../components/common/Card.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
+import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { TransactionModal } from '../components/TransactionModal.tsx';
 import {
   ArrowDownLeft,
@@ -68,6 +69,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [modalDefaultType, setModalDefaultType] = useState<TransactionType>('EXPENSE');
+  const [transactionToDelete, setTransactionToDelete] = useState<Transaction | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const currency = user?.currency || 'INR';
 
@@ -80,35 +83,42 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Compute actual date strings based on preset
+  // Compute actual local YYYY-MM-DD date strings based on preset
   const { computedStartDate, computedEndDate } = useMemo(() => {
+    const formatLocalDate = (d: Date): string => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+
     const now = new Date();
+    const todayStr = formatLocalDate(now);
     if (datePreset === 'today') {
-      const todayStr = now.toISOString().split('T')[0];
       return { computedStartDate: todayStr, computedEndDate: todayStr };
     }
     if (datePreset === 'this_week') {
       const dayOfWeek = now.getDay(); // 0 is Sunday
       const diff = now.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1); // Monday start
-      const monday = new Date(now.setDate(diff));
+      const monday = new Date(now.getFullYear(), now.getMonth(), diff);
       return {
-        computedStartDate: monday.toISOString().split('T')[0],
-        computedEndDate: new Date().toISOString().split('T')[0],
+        computedStartDate: formatLocalDate(monday),
+        computedEndDate: todayStr,
       };
     }
     if (datePreset === 'this_month') {
       const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
       return {
-        computedStartDate: firstDay.toISOString().split('T')[0],
-        computedEndDate: new Date().toISOString().split('T')[0],
+        computedStartDate: formatLocalDate(firstDay),
+        computedEndDate: todayStr,
       };
     }
     if (datePreset === 'last_month') {
       const firstDayLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
       const lastDayLastMonth = new Date(now.getFullYear(), now.getMonth(), 0);
       return {
-        computedStartDate: firstDayLastMonth.toISOString().split('T')[0],
-        computedEndDate: lastDayLastMonth.toISOString().split('T')[0],
+        computedStartDate: formatLocalDate(firstDayLastMonth),
+        computedEndDate: formatLocalDate(lastDayLastMonth),
       };
     }
     if (datePreset === 'custom') {
@@ -182,20 +192,22 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id: string) => {
-    if (
-      !confirm(
-        'Are you sure you want to delete this transaction? Account balance will be restored automatically.'
-      )
-    ) {
-      return;
-    }
+  const handleRequestDelete = (tx: Transaction) => {
+    setTransactionToDelete(tx);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!transactionToDelete || isDeleting) return;
+    setIsDeleting(true);
     try {
-      await api.transactions.delete(id);
-      success('Transaction deleted and account balance updated.');
-      loadTransactions();
+      const res = await api.transactions.delete(transactionToDelete.id);
+      success(res?.message || 'Transaction deleted and account balance updated.');
+      setTransactionToDelete(null);
+      await loadTransactions();
     } catch (err: any) {
       toastError(err.message || 'Failed to delete transaction');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -615,7 +627,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDelete(tx.id)}
+                              onClick={() => handleRequestDelete(tx)}
                               className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-rose-500/80 hover:text-rose-600 hover:bg-rose-500/10 dark:text-rose-400/80 dark:hover:text-rose-400 transition-colors cursor-pointer"
                               title="Delete Transaction"
                               aria-label="Delete transaction"
@@ -694,7 +706,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDelete(tx.id)}
+                          onClick={() => handleRequestDelete(tx)}
                           className="inline-flex items-center justify-center rounded-lg text-rose-500/80 hover:text-rose-600 hover:bg-rose-500/10 dark:text-rose-400/80 dark:hover:text-rose-400 min-h-[44px] min-w-[44px] transition-colors cursor-pointer"
                           title="Delete Transaction"
                           aria-label="Delete transaction"
@@ -769,6 +781,24 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         onSuccess={loadTransactions}
         transactionToEdit={editingTransaction}
         defaultType={modalDefaultType}
+      />
+
+      {/* Delete Confirmation Modal */}
+      <ConfirmationModal
+        isOpen={Boolean(transactionToDelete)}
+        onClose={() => {
+          if (!isDeleting) setTransactionToDelete(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        isLoading={isDeleting}
+        actionType="DELETE"
+        title="Delete Transaction?"
+        message={
+          transactionToDelete
+            ? `Are you sure you want to delete "${transactionToDelete.description}"? Account balance will be restored automatically.`
+            : ''
+        }
+        confirmLabel="Delete Transaction"
       />
     </div>
   );

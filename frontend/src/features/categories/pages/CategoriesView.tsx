@@ -48,7 +48,7 @@ export const CategoriesView: React.FC = () => {
     setIsSubmitting(true);
     try {
       const res = await api.categories.delete(confirmTarget.id);
-      success(res.message || (confirmTarget.isUsed ? 'Category archived successfully.' : 'Category deleted successfully.'));
+      success(res?.message || (confirmTarget.isUsed ? 'Category archived successfully.' : 'Category deleted successfully.'));
       setIsConfirmOpen(false);
       setConfirmTarget(null);
       await loadCategories();
@@ -63,8 +63,8 @@ export const CategoriesView: React.FC = () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
     try {
-      const res = await api.categories.reactivate(cat.id);
-      success(res.message || 'Category reactivated successfully.');
+      await api.categories.reactivate(cat.id);
+      success(`Category "${cat.name}" reactivated successfully.`);
       await loadCategories();
     } catch (err: any) {
       toastError(err.message || 'Failed to reactivate category');

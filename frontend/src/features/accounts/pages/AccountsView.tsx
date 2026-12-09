@@ -8,6 +8,7 @@ import { Button } from '../../../components/common/Button.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
+import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { AccountModal } from '../components/AccountModal.tsx';
 import {
   Landmark,
@@ -27,6 +28,8 @@ export const AccountsView: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [accountToDelete, setAccountToDelete] = useState<Account | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const currency = user?.currency || 'INR';
 
@@ -56,16 +59,22 @@ export const AccountsView: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete "${name}"? Transactions associated with this account may be affected.`)) {
-      return;
-    }
+  const handleRequestDelete = (acc: Account) => {
+    setAccountToDelete(acc);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!accountToDelete || isDeleting) return;
+    setIsDeleting(true);
     try {
-      await api.accounts.delete(id);
-      success('Account deleted successfully');
-      loadAccounts();
+      const res = await api.accounts.delete(accountToDelete.id);
+      success(res?.message || 'Account deleted successfully');
+      setAccountToDelete(null);
+      await loadAccounts();
     } catch (err: any) {
       toastError(err.message || 'Failed to delete account');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -237,7 +246,7 @@ export const AccountsView: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDelete(acc.id, acc.name)}
+                      onClick={() => handleRequestDelete(acc)}
                       className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-rose-500/80 hover:text-rose-600 dark:text-rose-400/80 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                       title="Delete Account"
                       aria-label={`Delete account ${acc.name}`}
@@ -258,6 +267,24 @@ export const AccountsView: React.FC = () => {
         onClose={() => setIsModalOpen(false)}
         onSuccess={loadAccounts}
         accountToEdit={editingAccount}
+      />
+
+      {/* Delete Confirmation Modal */}
+      <ConfirmationModal
+        isOpen={Boolean(accountToDelete)}
+        onClose={() => {
+          if (!isDeleting) setAccountToDelete(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        isLoading={isDeleting}
+        actionType="DELETE"
+        title="Delete Account?"
+        message={
+          accountToDelete
+            ? `Are you sure you want to delete "${accountToDelete.name}"? Transactions associated with this account may be affected.`
+            : ''
+        }
+        confirmLabel="Delete Account"
       />
     </div>
   );

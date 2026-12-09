@@ -53,8 +53,12 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
         api.investments.getHoldings({ includeInactive: false }),
         api.investments.getAccounts(false),
       ]);
-      setHoldings(holds || []);
+      const refreshedHoldings = holds || [];
+      setHoldings(refreshedHoldings);
       setAccounts(accs || []);
+      setSelectedHolding((prev) =>
+        prev ? refreshedHoldings.find((h) => h.id === prev.id) || prev : null
+      );
     } catch (err: any) {
       const msg = err.message || 'Failed to load holdings';
       setErrorMsg(msg);

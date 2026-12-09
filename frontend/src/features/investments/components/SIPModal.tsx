@@ -91,12 +91,15 @@ export const SIPModal: React.FC<SIPModalProps> = ({
         setEndDate(sipToEdit.endDate ? sipToEdit.endDate.split('T')[0] : '');
         setNotes(sipToEdit.notes || '');
       } else {
-        if (!investmentAccountId && accs.length > 0) {
-          setInvestmentAccountId(defaultInvestmentAccountId || accs[0].id);
-        }
-        if (!instrumentId && insts.length > 0) {
-          setInstrumentId(defaultInstrumentId || insts[0].id);
-        }
+        setInvestmentAccountId(defaultInvestmentAccountId || (accs.length > 0 ? accs[0].id : ''));
+        setInstrumentId(defaultInstrumentId || (insts.length > 0 ? insts[0].id : ''));
+        setSourceAccountId(banks.length > 0 ? banks[0].id : '');
+        setAmount('5000');
+        setFrequency('MONTHLY');
+        setDayOfMonth(new Date().getDate());
+        setStartDate(new Date().toISOString().split('T')[0]);
+        setEndDate('');
+        setNotes('');
       }
     } catch (err: any) {
       error('Failed to load accounts & instruments');
@@ -107,9 +110,14 @@ export const SIPModal: React.FC<SIPModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setErrorMsg(null);
+      setIsCreatingInstrument(false);
+      setNewInstName('');
+      setNewInstType('MUTUAL_FUND');
+      setNewInstSymbol('');
       loadDependencies();
     }
-  }, [isOpen, sipToEdit]);
+  }, [isOpen, sipToEdit, defaultInvestmentAccountId, defaultInstrumentId]);
 
   const handleCreateInstrument = async () => {
     if (!newInstName.trim()) {

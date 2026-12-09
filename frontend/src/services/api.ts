@@ -580,7 +580,7 @@ async function request<T>(
       );
     }
 
-    return data.data as T;
+    return (data.data !== undefined ? data.data : data) as T;
   }
 }
 
@@ -893,7 +893,7 @@ export const api = {
         body: JSON.stringify(body),
       }),
     reactivate: (id: string) =>
-      request<{ success: boolean; data: Category; message: string }>(`/api/categories/${id}/reactivate`, {
+      request<Category>(`/api/categories/${id}/reactivate`, {
         method: 'POST',
       }),
     delete: (id: string) =>

@@ -169,7 +169,7 @@ export const AppRoutes: React.FC<AppRoutesProps> = ({
 
       {currentView === 'settings' && (
         <ErrorBoundary fallbackTitle="Unable to load Settings" onReset={onTriggerRefresh}>
-          <SettingsView key={refreshKey} />
+          <SettingsView key={refreshKey} onRefresh={onTriggerRefresh} />
         </ErrorBoundary>
       )}
 

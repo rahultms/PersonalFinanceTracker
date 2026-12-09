@@ -62,8 +62,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             setType(defaultType);
             if (accs.length > 0) setAccountId(accs[0].id);
             if (accs.length > 1) setDestinationAccountId(accs[1].id);
-            const matchingCats = cats.filter((c) => c.type === defaultType);
-            if (matchingCats.length > 0) setCategoryId(matchingCats[0].id);
+            const matchingCats = cats.filter((c) => c.type === defaultType && c.isActive !== false);
+            setCategoryId(matchingCats.length > 0 ? matchingCats[0].id : '');
             setAmount('');
             setTransactionDate(new Date().toISOString().split('T')[0]);
             setDescription('');
@@ -80,10 +80,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const handleTypeChange = (newType: TransactionType) => {
     setType(newType);
     if (newType !== 'TRANSFER') {
-      const matchingCats = categories.filter((c) => c.type === newType);
-      if (matchingCats.length > 0) {
-        setCategoryId(matchingCats[0].id);
-      }
+      const matchingCats = categories.filter((c) => c.type === newType && c.isActive !== false);
+      setCategoryId(matchingCats.length > 0 ? matchingCats[0].id : '');
+    } else {
+      setCategoryId('');
     }
   };
 

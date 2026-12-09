@@ -202,7 +202,7 @@ export const LiabilitiesView: React.FC = () => {
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.05]'
             }`}
           >
-            Archived ({liabilities.length - activeLiabilities.length})
+            Archived ({liabilities.filter((l) => !l.isActive).length})
           </button>
         </div>
 

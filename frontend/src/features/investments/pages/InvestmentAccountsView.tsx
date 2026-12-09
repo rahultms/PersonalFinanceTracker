@@ -4,6 +4,7 @@ import { Button } from '../../../components/common/Button.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
+import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { api } from '../../../services/api.ts';
 import { formatCurrency, maskIdentifier } from '../../../utils/formatters.ts';
@@ -38,6 +39,8 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [accountToEdit, setAccountToEdit] = useState<InvestmentAccount | null>(null);
+  const [accountToArchive, setAccountToArchive] = useState<InvestmentAccount | null>(null);
+  const [isArchiving, setIsArchiving] = useState(false);
 
   const { success, error } = useToast();
 
@@ -82,18 +85,22 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
     setIsModalOpen(true);
   };
 
-  const handleArchive = async (acc: InvestmentAccount) => {
-    const isConfirm = window.confirm(
-      `Archive "${acc.name}"? Historical trades and holdings will remain preserved in audit records.`
-    );
-    if (!isConfirm) return;
+  const handleRequestArchive = (acc: InvestmentAccount) => {
+    setAccountToArchive(acc);
+  };
 
+  const handleConfirmArchive = async () => {
+    if (!accountToArchive || isArchiving) return;
+    setIsArchiving(true);
     try {
-      await api.investments.archiveAccount(acc.id);
-      success(`Investment account "${acc.name}" archived`);
-      loadAccounts();
+      await api.investments.archiveAccount(accountToArchive.id);
+      success(`Investment account "${accountToArchive.name}" archived`);
+      setAccountToArchive(null);
+      await loadAccounts();
     } catch (err: any) {
       error(err.message || 'Failed to archive account');
+    } finally {
+      setIsArchiving(false);
     }
   };
 
@@ -290,7 +297,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                     {acc.isActive ? (
                       <button
                         type="button"
-                        onClick={() => handleArchive(acc)}
+                        onClick={() => handleRequestArchive(acc)}
                         className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-2 py-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer text-xs"
                         title="Archive account"
                       >
@@ -331,6 +338,24 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
         onClose={() => setIsModalOpen(false)}
         onSuccess={loadAccounts}
         accountToEdit={accountToEdit}
+      />
+
+      {/* Archive Confirmation Modal */}
+      <ConfirmationModal
+        isOpen={Boolean(accountToArchive)}
+        onClose={() => {
+          if (!isArchiving) setAccountToArchive(null);
+        }}
+        onConfirm={handleConfirmArchive}
+        isLoading={isArchiving}
+        actionType="ARCHIVE"
+        title="Archive Investment Account?"
+        message={
+          accountToArchive
+            ? `Archive "${accountToArchive.name}"? Historical trades and holdings will remain preserved in audit records.`
+            : ''
+        }
+        confirmLabel="Archive Account"
       />
     </div>
   );

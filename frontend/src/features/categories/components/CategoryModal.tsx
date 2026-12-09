@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Category, CategoryType } from '../../../types/index.ts';
 import { Modal } from '../../../components/common/Modal.tsx';
 import { Button } from '../../../components/common/Button.tsx';
@@ -36,6 +36,15 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
 
   const { success, error } = useToast();
+
+  useEffect(() => {
+    if (isOpen) {
+      setName('');
+      setType('EXPENSE');
+      setColor(PRESET_COLORS[0]);
+      setIcon('Tag');
+    }
+  }, [isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

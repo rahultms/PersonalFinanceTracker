@@ -90,11 +90,18 @@ export const InvestmentTransactionModal: React.FC<InvestmentTransactionModalProp
       setAmount('0');
       setNotes('');
       setIsCreatingNewInstrument(false);
-      loadOptions();
+      setNewInstrumentName('');
+      setNewInstrumentSymbol('');
+      setNewInstrumentExchange('NSE');
+      setNewInstrumentIsin('');
+      setNewInstrumentType('STOCK');
+      setNewInstrumentAssetClass('Equity');
+      setNewInstrumentCategory('Large Cap');
+      loadOptions(defaultInvestmentAccountId, defaultInstrumentId);
     }
   }, [isOpen, defaultType, defaultInvestmentAccountId, defaultInstrumentId]);
 
-  const loadOptions = async () => {
+  const loadOptions = async (initialAccountId?: string, initialInstrumentId?: string) => {
     setIsLoadingOptions(true);
     try {
       const [accs, instrs, banks] = await Promise.all([
@@ -106,14 +113,18 @@ export const InvestmentTransactionModal: React.FC<InvestmentTransactionModalProp
       setInstruments(instrs || []);
       setBankAccounts(banks || []);
 
-      if (!investmentAccountId && accs && accs.length > 0) {
+      if (!initialAccountId && accs && accs.length > 0) {
         setInvestmentAccountId(accs[0].id);
       }
-      if (!instrumentId && instrs && instrs.length > 0) {
+      if (!initialInstrumentId && instrs && instrs.length > 0) {
         setInstrumentId(instrs[0].id);
       }
-      if (!bankAccountId && banks && banks.length > 0) {
-        setBankAccountId(banks[0].id);
+      if (banks && banks.length > 0) {
+        setBankAccountId((prev) =>
+          prev && banks.some((b) => b.id === prev) ? prev : banks[0].id
+        );
+      } else {
+        setBankAccountId('');
       }
     } catch (err: any) {
       error('Failed to load accounts & instruments');

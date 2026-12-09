@@ -232,7 +232,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
             </div>
             <div className="mt-3">
               <div className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-                ₹{formatCurrency(parseFloat(summary.totalTargetAmount))}
+                {formatCurrency(parseFloat(summary.totalTargetAmount))}
               </div>
               <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5">
                 <span>Across</span>
@@ -254,7 +254,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
             </div>
             <div className="mt-3">
               <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tracking-tight">
-                ₹{formatCurrency(parseFloat(summary.totalCurrentAmount))}
+                {formatCurrency(parseFloat(summary.totalCurrentAmount))}
               </div>
               <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5">
                 <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{summary.overallProgressPercentage}%</span>
@@ -275,7 +275,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
             </div>
             <div className="mt-3">
               <div className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-                ₹{formatCurrency(parseFloat(summary.totalRemainingAmount))}
+                {formatCurrency(parseFloat(summary.totalRemainingAmount))}
               </div>
               <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 {summary.completedGoals} completed
@@ -295,7 +295,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
             </div>
             <div className="mt-3">
               <div className="text-2xl font-bold text-amber-600 dark:text-amber-300 tracking-tight">
-                ₹{formatCurrency(parseFloat(summary.totalMonthlyRequiredContribution))}
+                {formatCurrency(parseFloat(summary.totalMonthlyRequiredContribution))}
               </div>
               <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 Monthly SIP required to meet deadlines
@@ -482,7 +482,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                           Current Saved
                         </span>
                         <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                          ₹{formatCurrency(parseFloat(goal.currentAmount))}
+                          {formatCurrency(parseFloat(goal.currentAmount))}
                         </span>
                       </div>
                       <div className="text-right">
@@ -490,7 +490,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                           Target
                         </span>
                         <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                          ₹{formatCurrency(parseFloat(goal.targetAmount))}
+                          {formatCurrency(parseFloat(goal.targetAmount))}
                         </span>
                       </div>
                     </div>
@@ -515,7 +515,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                       <span>
                         {isCompleted
                           ? 'Target reached'
-                          : `₹${formatCurrency(parseFloat(goal.remainingAmount))} to go`}
+                          : `${formatCurrency(parseFloat(goal.remainingAmount))} to go`}
                       </span>
                     </div>
                   </div>
@@ -544,7 +544,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                       <div className="flex items-center justify-between bg-violet-50 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-500/15 rounded-xl px-2.5 py-1.5">
                         <span className="text-slate-600 dark:text-slate-400 text-[11px]">Est. Monthly SIP:</span>
                         <span className="text-violet-700 dark:text-violet-300 font-semibold text-xs">
-                          ₹{formatCurrency(parseFloat(goal.monthlyContributionEstimate))} / mo
+                          {formatCurrency(parseFloat(goal.monthlyContributionEstimate))} / mo
                         </span>
                       </div>
                     )}
