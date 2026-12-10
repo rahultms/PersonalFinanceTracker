@@ -40,6 +40,7 @@ import {
 interface PolicyDetailModalProps {
   isOpen: boolean;
   policyId: string | null;
+  initialDetail?: InsurancePolicyDetail | null;
   refreshToken?: number;
   currency: string;
   onClose: () => void;
@@ -66,6 +67,7 @@ const SNAPSHOT_FIELD_LABELS: Array<{ key: keyof InsuranceTermSnapshot; label: st
 export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
   isOpen,
   policyId,
+  initialDetail = null,
   refreshToken = 0,
   currency,
   onClose,
@@ -77,7 +79,7 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
   onRestore,
   onDelete,
 }) => {
-  const [detail, setDetail] = useState<InsurancePolicyDetail | null>(null);
+  const [detail, setDetail] = useState<InsurancePolicyDetail | null>(initialDetail);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
@@ -115,6 +117,7 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
 
   const isArchived = detail ? !detail.isActive || detail.status === 'ARCHIVED' : false;
   const isCancelled = detail?.status === 'CANCELLED';
+  const canEdit = Boolean(detail && !isArchived);
   const canRenew = Boolean(detail && !isArchived && !isCancelled);
   const canAmend = Boolean(detail && !isArchived && currentTerm);
   const canPay = Boolean(detail && !isArchived);
@@ -195,14 +198,16 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => onEdit(detail)}
-                leftIcon={<Edit2 className="w-3.5 h-3.5" />}
-              >
-                {detail.isCurrentTermLocked ? 'Edit Metadata' : 'Edit Policy'}
-              </Button>
+              {canEdit && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => onEdit(detail)}
+                  leftIcon={<Edit2 className="w-3.5 h-3.5" />}
+                >
+                  {detail.isCurrentTermLocked ? 'Edit Metadata' : 'Edit Policy'}
+                </Button>
+              )}
               {canAmend && (
                 <Button
                   size="sm"

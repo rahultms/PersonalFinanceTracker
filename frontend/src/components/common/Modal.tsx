@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -12,6 +12,107 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg' | 'xl' | string;
 }
 
+// ============================================================================
+// Module-level modal stack & body scroll-lock manager
+// ============================================================================
+const openModalStack: string[] = [];
+const modalStackListeners = new Set<() => void>();
+let savedBodyOverflow: string | null = null;
+
+// Deterministic z-index progression tied directly to modal stack depth (0 -> z-50, 1 -> z-[60], ...)
+const MODAL_STACK_Z_CLASSES = ['z-50', 'z-[60]', 'z-[70]', 'z-[80]', 'z-[90]'] as const;
+
+function notifyModalStackListeners(): void {
+  for (const listener of modalStackListeners) {
+    listener();
+  }
+}
+
+export function subscribeModalStack(listener: () => void): () => void {
+  modalStackListeners.add(listener);
+  return () => {
+    modalStackListeners.delete(listener);
+  };
+}
+
+export function getOpenModalStack(): readonly string[] {
+  return [...openModalStack];
+}
+
+export function getModalStackIndex(id: string): number {
+  return openModalStack.indexOf(id);
+}
+
+export function isTopModal(id: string): boolean {
+  return openModalStack.length > 0 && openModalStack[openModalStack.length - 1] === id;
+}
+
+export function getModalStackZClass(stackIndex: number): string {
+  const clamped = Math.max(0, Math.min(stackIndex, MODAL_STACK_Z_CLASSES.length - 1));
+  return MODAL_STACK_Z_CLASSES[clamped];
+}
+
+export function pushModalToStack(id: string): number {
+  const existingIndex = openModalStack.indexOf(id);
+  if (existingIndex !== -1) {
+    return existingIndex;
+  }
+
+  const wasEmpty = openModalStack.length === 0;
+  openModalStack.push(id);
+
+  if (wasEmpty && typeof document !== 'undefined' && document.body) {
+    savedBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+
+  notifyModalStackListeners();
+  return openModalStack.length - 1;
+}
+
+export function removeModalFromStack(id: string): void {
+  const idx = openModalStack.indexOf(id);
+  if (idx === -1) {
+    return;
+  }
+
+  openModalStack.splice(idx, 1);
+
+  if (openModalStack.length === 0 && typeof document !== 'undefined' && document.body) {
+    if (savedBodyOverflow !== null) {
+      document.body.style.overflow = savedBodyOverflow;
+      savedBodyOverflow = null;
+    }
+  }
+
+  notifyModalStackListeners();
+}
+
+export function attachModalLifecycle(
+  modalId: string,
+  getOnClose: () => void
+): () => void {
+  pushModalToStack(modalId);
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && isTopModal(modalId)) {
+      e.stopPropagation();
+      getOnClose();
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleKeyDown);
+  }
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('keydown', handleKeyDown);
+    }
+    removeModalFromStack(modalId);
+  };
+}
+
 export const Modal: React.FC<ModalProps> = ({
   isOpen,
   onClose,
@@ -21,19 +122,35 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth,
   size,
 }) => {
+  const modalId = useId();
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const stackIndex = useSyncExternalStore(
+    subscribeModalStack,
+    () => getModalStackIndex(modalId),
+    () => 0
+  );
+
+  // Preserve the modal's last active depth during exit transitions so a closing child stays above its parent
+  const lastStackDepthRef = useRef(0);
+  if (stackIndex >= 0) {
+    lastStackDepthRef.current = stackIndex;
+  }
+  const effectiveDepth = stackIndex >= 0 ? stackIndex : lastStackDepthRef.current;
+
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
+    if (!isOpen) {
+      return;
     }
-    return () => {
-      document.body.style.overflow = 'unset';
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+    return attachModalLifecycle(modalId, () => onCloseRef.current());
+  }, [isOpen, modalId]);
+
+  const handleBackdropClick = () => {
+    if (isTopModal(modalId)) {
+      onCloseRef.current();
+    }
+  };
 
   const effectiveSize = (size && ['sm', 'md', 'lg', 'xl'].includes(size) ? size : maxWidth) || 'md';
 
@@ -44,16 +161,21 @@ export const Modal: React.FC<ModalProps> = ({
     xl: 'max-w-xl',
   };
 
+  const zIndexClass = getModalStackZClass(effectiveDepth);
+
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
+        <div
+          className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-4 overflow-y-auto`}
+          data-modal-depth={effectiveDepth}
+        >
           {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={onClose}
+            onClick={handleBackdropClick}
             className="fixed inset-0 bg-slate-900/45 dark:bg-black/75 backdrop-blur-sm transition-opacity"
           />
 
@@ -73,7 +195,7 @@ export const Modal: React.FC<ModalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => onCloseRef.current()}
                 className="inline-flex items-center justify-center w-9 h-9 shrink-0 text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.08] rounded-xl transition-colors cursor-pointer"
                 title="Close modal"
                 aria-label="Close modal"

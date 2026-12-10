@@ -550,15 +550,31 @@ describe('Phase 11B.1.8 — H-6.3: Root & View ErrorBoundary Hardening', () => {
       assert.ok(!mainSource.includes('window.onerror'));
     });
 
-    it('13. AppRoutes.tsx wraps FutureModulePlaceholder in ErrorBoundary and preserves navigation', () => {
+    it('13. AppRoutes.tsx wraps FutureModulePlaceholder and InsuranceView in ErrorBoundary and preserves navigation', () => {
       const routesSource = fs.readFileSync(
         path.resolve(REPO_ROOT, 'frontend/src/app/AppRoutes.tsx'),
         'utf8'
       );
 
-      const placeholderBranch = routesSource.slice(
-        routesSource.indexOf("['insurance', 'reminders', 'reports', 'ai-assistant']")
+      const insuranceIdx = routesSource.indexOf("currentView === 'insurance'");
+      assert.ok(insuranceIdx !== -1, 'AppRoutes must define dedicated insurance view branch');
+      const placeholderIdx = routesSource.indexOf("['reminders', 'reports', 'ai-assistant']");
+      assert.ok(
+        placeholderIdx !== -1,
+        'AppRoutes must define FutureModulePlaceholder branch for reminders, reports, and ai-assistant'
       );
+
+      const insuranceBranch = routesSource.slice(insuranceIdx, placeholderIdx);
+      assert.ok(
+        insuranceBranch.includes(
+          '<ErrorBoundary fallbackTitle="Unable to load Insurance Policies" onReset={onTriggerRefresh}>'
+        ),
+        'InsuranceView must be wrapped in ErrorBoundary'
+      );
+      assert.ok(insuranceBranch.includes('<InsuranceView'));
+      assert.ok(insuranceBranch.includes('</ErrorBoundary>'));
+
+      const placeholderBranch = routesSource.slice(placeholderIdx);
 
       assert.ok(
         placeholderBranch.includes('<ErrorBoundary fallbackTitle="Unable to load module preview" onReset={onTriggerRefresh}>'),

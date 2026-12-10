@@ -816,6 +816,107 @@ describe('Phase 12A — Step 3: Insurance Backend Service & API Suite', () => {
       assert.equal(cancelledRenew.status, 409);
       assert.equal(cancelledRenew.json.code, 'INVALID_RENEWAL_STATE');
     });
+
+    it('returns accurate previousTerm paymentCount and totalPaidAmount on fresh renewal and idempotent replay (M-3)', async () => {
+      const startDate = addDaysIso(today, -60);
+      const endDate = addDaysIso(today, 304);
+      const renewalDate = addDaysIso(today, 290);
+
+      const created = await apiRequest('POST', '/api/insurance/policies', {
+        session: userA,
+        body: {
+          policyName: 'Renewal Aggregate Health Plan',
+          provider: 'Care Health',
+          policyNumber: 'M3-AGG-2026-01',
+          policyType: 'HEALTH',
+          sumInsured: '1000000',
+          premiumAmount: '15000.75',
+          premiumFrequency: 'ANNUAL',
+          startDate,
+          endDate,
+          renewalDate,
+        },
+      });
+      assert.equal(created.status, 201);
+      const polId = created.json.data.id;
+      const t1Id = created.json.data.currentTermId;
+
+      // Record two payments on Term #1
+      const p1 = await apiRequest('POST', `/api/insurance/policies/${polId}/payments`, {
+        session: userA,
+        body: {
+          paymentDate: addDaysIso(today, -50),
+          amountPaid: '12000.50',
+          paymentMethod: 'UPI',
+          referenceNumber: 'M3-PAY-001',
+        },
+      });
+      assert.equal(p1.status, 201);
+
+      const p2 = await apiRequest('POST', `/api/insurance/policies/${polId}/payments`, {
+        session: userA,
+        body: {
+          paymentDate: addDaysIso(today, -20),
+          amountPaid: '3000.25',
+          paymentMethod: 'NET_BANKING',
+          referenceNumber: 'M3-PAY-002',
+        },
+      });
+      assert.equal(p2.status, 201);
+
+      const t2Start = addDaysIso(endDate, 1);
+      const t2End = addDaysIso(t2Start, 364);
+      const t2Renewal = addDaysIso(t2End, -15);
+      const renewKey = 'renew-m3-agg-idempotency-key';
+
+      // Fresh renewal
+      const renewRes = await apiRequest('POST', `/api/insurance/policies/${polId}/renew`, {
+        session: userA,
+        extraHeaders: { 'Idempotency-Key': renewKey },
+        body: {
+          startDate: t2Start,
+          endDate: t2End,
+          renewalDate: t2Renewal,
+          sumInsured: '1200000',
+          premiumAmount: '16500.00',
+        },
+      });
+      assert.equal(renewRes.status, 201);
+      assert.equal(renewRes.json.deduplicated, false);
+      assert.equal(renewRes.json.data.previousTerm.id, t1Id);
+      assert.equal(renewRes.json.data.previousTerm.paymentCount, 2);
+      assert.equal(renewRes.json.data.previousTerm.totalPaidAmount, '15000.75');
+      assert.equal(renewRes.json.data.newTerm.paymentCount, 0);
+      assert.equal(renewRes.json.data.newTerm.totalPaidAmount, '0.00');
+
+      // Idempotent replay with identical key returns identical previousTerm aggregates
+      const replayRes = await apiRequest('POST', `/api/insurance/policies/${polId}/renew`, {
+        session: userA,
+        extraHeaders: { 'Idempotency-Key': renewKey },
+        body: {
+          startDate: t2Start,
+          endDate: t2End,
+          renewalDate: t2Renewal,
+          sumInsured: '1200000',
+          premiumAmount: '16500.00',
+        },
+      });
+      assert.equal(replayRes.status, 200);
+      assert.equal(replayRes.json.deduplicated, true);
+      assert.equal(replayRes.json.data.previousTerm.id, t1Id);
+      assert.equal(replayRes.json.data.previousTerm.paymentCount, 2);
+      assert.equal(replayRes.json.data.previousTerm.totalPaidAmount, '15000.75');
+      assert.equal(replayRes.json.data.newTerm.id, renewRes.json.data.newTerm.id);
+
+      // Cross-check against policy detail endpoint for identical aggregation semantics
+      const detailRes = await apiRequest('GET', `/api/insurance/policies/${polId}`, {
+        session: userA,
+      });
+      assert.equal(detailRes.status, 200);
+      const detailTerm1 = detailRes.json.data.terms.find((t: any) => t.id === t1Id);
+      assert.equal(detailTerm1.paymentCount, 2);
+      assert.equal(detailTerm1.totalPaidAmount, '15000.75');
+    });
   });
 
   // ==========================================================================
@@ -1294,6 +1395,74 @@ describe('Phase 12A — Step 3: Insurance Backend Service & API Suite', () => {
       });
       assert.equal(svcDash.annualizedPremium, '22007.00');
       assert.equal(svcDash.totalSumInsured, '3500000.00');
+    });
+
+    it('bounds totalPaidYtd by current IST business date while preserving totalPaidAllTime (M-2)', async () => {
+      const userD = await registerUser('ins_user_d_ytd', 'YTD Boundary User');
+      const fixedIstToday = '2026-06-15';
+
+      const created = await apiRequest('POST', '/api/insurance/policies', {
+        session: userD,
+        body: {
+          policyName: 'YTD Boundary Policy',
+          provider: 'HDFC ERGO',
+          policyNumber: 'YTD-BOUNDARY-01',
+          policyType: 'HEALTH',
+          sumInsured: '1000000',
+          premiumAmount: '5000',
+          premiumFrequency: 'ANNUAL',
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+          renewalDate: '2026-12-15',
+        },
+      });
+      assert.equal(created.status, 201);
+      const polId = created.json.data.id;
+
+      // 1. Prior calendar year payment -> excluded from 2026 YTD, included in all-time
+      const pPriorYear = await apiRequest('POST', `/api/insurance/policies/${polId}/payments`, {
+        session: userD,
+        body: { paymentDate: '2025-12-20', amountPaid: '1000.00', paymentMethod: 'UPI' },
+      });
+      assert.equal(pPriorYear.status, 201);
+
+      // 2. Earlier in 2026 (before fixedIstToday) -> included in YTD and all-time
+      const pEarlierYtd = await apiRequest('POST', `/api/insurance/policies/${polId}/payments`, {
+        session: userD,
+        body: { paymentDate: '2026-03-10', amountPaid: '2000.50', paymentMethod: 'UPI' },
+      });
+      assert.equal(pEarlierYtd.status, 201);
+
+      // 3. Exactly on fixedIstToday -> included in YTD and all-time
+      const pOnToday = await apiRequest('POST', `/api/insurance/policies/${polId}/payments`, {
+        session: userD,
+        body: { paymentDate: '2026-06-15', amountPaid: '500.25', paymentMethod: 'NET_BANKING' },
+      });
+      assert.equal(pOnToday.status, 201);
+
+      // 4. After fixedIstToday in same calendar year -> EXCLUDED from YTD, included in all-time
+      const pFutureSameYear = await apiRequest('POST', `/api/insurance/policies/${polId}/payments`, {
+        session: userD,
+        body: { paymentDate: '2026-06-16', amountPaid: '3000.00', paymentMethod: 'AUTO_DEBIT' },
+      });
+      assert.equal(pFutureSameYear.status, 201);
+
+      // Deterministic check at 2026-06-15
+      const dashOnJun15 = await InsuranceService.getDashboard(userD.userId, {
+        renewalWindowDays: 30,
+        todayOverride: fixedIstToday,
+      });
+      assert.equal(dashOnJun15.asOfDate, '2026-06-15');
+      assert.equal(dashOnJun15.totalPaidYtd, '2500.75'); // 2000.50 + 500.25 (excludes 2025-12-20 & 2026-06-16)
+      assert.equal(dashOnJun15.totalPaidAllTime, '6500.75'); // all 4 recorded entries
+
+      // Advancing business date by 1 day to 2026-06-16 includes the 2026-06-16 payment in YTD
+      const dashOnJun16 = await InsuranceService.getDashboard(userD.userId, {
+        renewalWindowDays: 30,
+        todayOverride: '2026-06-16',
+      });
+      assert.equal(dashOnJun16.totalPaidYtd, '5500.75'); // 2000.50 + 500.25 + 3000.00
+      assert.equal(dashOnJun16.totalPaidAllTime, '6500.75');
     });
   });
 });

@@ -1203,6 +1203,21 @@ export const InsuranceView: React.FC = () => {
       )}
 
       {/* MODALS */}
+      <PolicyDetailModal
+        isOpen={Boolean(detailPolicyId)}
+        policyId={detailPolicyId}
+        refreshToken={detailRefreshToken}
+        currency={currency}
+        onClose={() => setDetailPolicyId(null)}
+        onEdit={(policy) => handleOpenEditPolicy(policy)}
+        onAmendTerm={(policy) => handleOpenAmendTerm(policy)}
+        onRenew={(policy) => handleOpenRenewPolicy(policy)}
+        onRecordPayment={(policy, terms) => handleOpenRecordPayment(policy, terms)}
+        onArchive={(policy) => setArchiveTarget(policy)}
+        onRestore={(policy) => handleRestorePolicy(policy)}
+        onDelete={(policy) => setDeleteTarget(policy)}
+      />
+
       <PolicyFormModal
         isOpen={isPolicyFormOpen}
         onClose={() => {
@@ -1221,21 +1236,6 @@ export const InsuranceView: React.FC = () => {
           setEditingPolicy(null);
           setAmendingPolicy(policy);
         }}
-      />
-
-      <PolicyDetailModal
-        isOpen={Boolean(detailPolicyId)}
-        policyId={detailPolicyId}
-        refreshToken={detailRefreshToken}
-        currency={currency}
-        onClose={() => setDetailPolicyId(null)}
-        onEdit={(policy) => handleOpenEditPolicy(policy)}
-        onAmendTerm={(policy) => handleOpenAmendTerm(policy)}
-        onRenew={(policy) => handleOpenRenewPolicy(policy)}
-        onRecordPayment={(policy, terms) => handleOpenRecordPayment(policy, terms)}
-        onArchive={(policy) => setArchiveTarget(policy)}
-        onRestore={(policy) => handleRestorePolicy(policy)}
-        onDelete={(policy) => setDeleteTarget(policy)}
       />
 
       <AmendTermModal

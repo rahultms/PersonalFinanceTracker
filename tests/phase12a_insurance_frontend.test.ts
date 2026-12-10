@@ -46,13 +46,25 @@ import {
 import { InsuranceRenewalsSection } from '../frontend/src/features/insurance/components/InsuranceRenewalsSection.tsx';
 import { InsurancePaymentsSection } from '../frontend/src/features/insurance/components/InsurancePaymentsSection.tsx';
 import { PolicyFormModal } from '../frontend/src/features/insurance/components/PolicyFormModal.tsx';
+import { PolicyDetailModal } from '../frontend/src/features/insurance/components/PolicyDetailModal.tsx';
 import { AmendTermModal } from '../frontend/src/features/insurance/components/AmendTermModal.tsx';
 import { RenewPolicyModal } from '../frontend/src/features/insurance/components/RenewPolicyModal.tsx';
 import { RecordPaymentModal } from '../frontend/src/features/insurance/components/RecordPaymentModal.tsx';
 import { InsuranceView } from '../frontend/src/features/insurance/pages/InsuranceView.tsx';
+import {
+  Modal,
+  attachModalLifecycle,
+  getModalStackIndex,
+  getModalStackZClass,
+  getOpenModalStack,
+  isTopModal,
+  pushModalToStack,
+  removeModalFromStack,
+} from '../frontend/src/components/common/Modal.tsx';
 import type {
   InsuranceDashboardData,
   InsurancePolicy,
+  InsurancePolicyDetail,
   InsurancePremiumPayment,
   InsuranceRenewalsData,
 } from '../frontend/src/types/index.ts';
@@ -458,6 +470,336 @@ describe('Phase 12A — Step 4: Insurance Frontend Unit & SSR Rendering Suite', 
     );
     assert.ok(viewMarkup.includes('Overview &amp; Policies'));
     assert.ok(viewMarkup.includes('Policy Directory'));
+  });
+
+  it('5. Modal stack handles nested parent/child Escape, scroll-lock restoration, StrictMode cleanup, and PolicyFormModal visibility from PolicyDetailModal (H-1)', () => {
+    const originalWindow = (globalThis as Record<string, unknown>).window;
+    const originalDocument = (globalThis as Record<string, unknown>).document;
+
+    const listeners = new Map<string, Set<(e: KeyboardEvent) => void>>();
+    const mockWindow = {
+      addEventListener(type: string, fn: (e: KeyboardEvent) => void) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener(type: string, fn: (e: KeyboardEvent) => void) {
+        listeners.get(type)?.delete(fn);
+      },
+      dispatchKeyDown(key: string) {
+        const set = listeners.get('keydown');
+        if (!set) return;
+        let stopped = false;
+        const evt = {
+          key,
+          stopPropagation() {
+            stopped = true;
+          },
+        } as unknown as KeyboardEvent;
+        for (const fn of Array.from(set)) {
+          fn(evt);
+          if (stopped) break;
+        }
+      },
+    };
+    const mockBody = { style: { overflow: 'auto' } };
+
+    (globalThis as Record<string, unknown>).window = mockWindow;
+    (globalThis as Record<string, unknown>).document = { body: mockBody };
+
+    try {
+      // 1. Open parent modal (including StrictMode mount -> cleanup -> remount cycle)
+      let parentCloseCount = 0;
+      let childCloseCount = 0;
+
+      const parentCleanupStrict = attachModalLifecycle('modal-parent', () => {
+        parentCloseCount += 1;
+      });
+      assert.equal(mockBody.style.overflow, 'hidden');
+      parentCleanupStrict();
+      assert.equal(mockBody.style.overflow, 'auto', 'StrictMode cleanup must restore original overflow');
+      assert.deepEqual(getOpenModalStack(), []);
+
+      const parentCleanup = attachModalLifecycle('modal-parent', () => {
+        parentCloseCount += 1;
+      });
+      // Duplicate push must not create duplicate stack entries
+      assert.equal(pushModalToStack('modal-parent'), 0);
+      assert.deepEqual(getOpenModalStack(), ['modal-parent']);
+      assert.equal(mockBody.style.overflow, 'hidden');
+
+      // 2. Open child modal while parent stays open (including StrictMode cycle)
+      const childCleanupStrict = attachModalLifecycle('modal-child', () => {
+        childCloseCount += 1;
+      });
+      assert.deepEqual(getOpenModalStack(), ['modal-parent', 'modal-child']);
+      childCleanupStrict();
+      assert.deepEqual(getOpenModalStack(), ['modal-parent']);
+      assert.equal(
+        mockBody.style.overflow,
+        'hidden',
+        'StrictMode cleanup of child must keep body scroll locked while parent is open'
+      );
+
+      const childCleanup = attachModalLifecycle('modal-child', () => {
+        childCloseCount += 1;
+      });
+      assert.deepEqual(getOpenModalStack(), ['modal-parent', 'modal-child']);
+      assert.equal(getModalStackIndex('modal-parent'), 0);
+      assert.equal(getModalStackIndex('modal-child'), 1);
+      assert.equal(getModalStackZClass(0), 'z-50');
+      assert.equal(getModalStackZClass(1), 'z-[60]');
+      assert.equal(isTopModal('modal-parent'), false);
+      assert.equal(isTopModal('modal-child'), true);
+
+      // 3. Pressing Escape closes ONLY the child; parent remains open
+      mockWindow.dispatchKeyDown('Escape');
+      assert.equal(childCloseCount, 1, 'Escape must close topmost child modal');
+      assert.equal(parentCloseCount, 0, 'Escape must NOT close parent modal behind child');
+
+      // 4. Child unmounts; parent stays open and body scroll remains locked
+      childCleanup();
+      assert.deepEqual(getOpenModalStack(), ['modal-parent']);
+      assert.equal(isTopModal('modal-parent'), true);
+      assert.equal(
+        mockBody.style.overflow,
+        'hidden',
+        'Body scroll must remain locked after child closes while parent is open'
+      );
+
+      // 5. Pressing Escape now closes parent, and closing parent restores original overflow ('auto')
+      mockWindow.dispatchKeyDown('Escape');
+      assert.equal(parentCloseCount, 1, 'Escape must close parent once it is topmost');
+      parentCleanup();
+      assert.deepEqual(getOpenModalStack(), []);
+      assert.equal(
+        mockBody.style.overflow,
+        'auto',
+        'Original body overflow value must restore after last modal closes'
+      );
+
+      // Removing a non-existent modal must be a safe no-op
+      removeModalFromStack('modal-unknown');
+      assert.equal(mockBody.style.overflow, 'auto');
+
+      // 6. Verify InsuranceView mounts PolicyFormModal after PolicyDetailModal so Edit Policy from
+      //    PolicyDetailModal renders visibly above PolicyDetailModal and remains usable
+      const insuranceViewSource = fs.readFileSync(
+        path.resolve(process.cwd(), 'frontend/src/features/insurance/pages/InsuranceView.tsx'),
+        'utf8'
+      );
+      const detailModalPos = insuranceViewSource.indexOf('<PolicyDetailModal');
+      const formModalPos = insuranceViewSource.indexOf('<PolicyFormModal');
+      assert.ok(detailModalPos !== -1 && formModalPos !== -1);
+      assert.ok(
+        formModalPos > detailModalPos,
+        'PolicyFormModal must mount after PolicyDetailModal in InsuranceView so Edit Policy is visible above detail view'
+      );
+
+      // Render PolicyDetailModal and PolicyFormModal simultaneously to verify both render cleanly and form controls are present
+      const activeDetail: InsurancePolicyDetail = {
+        ...makeSamplePolicy(),
+        terms: [],
+        amendments: [],
+        payments: [],
+      };
+      const stackedMarkup = renderToStaticMarkup(
+        React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(PolicyDetailModal, {
+            isOpen: true,
+            policyId: activeDetail.id,
+            initialDetail: activeDetail,
+            currency: 'INR',
+            onClose: () => {},
+            onEdit: () => {},
+            onAmendTerm: () => {},
+            onRenew: () => {},
+            onRecordPayment: () => {},
+            onArchive: () => {},
+            onRestore: () => {},
+            onDelete: () => {},
+          }),
+          React.createElement(PolicyFormModal, {
+            isOpen: true,
+            onClose: () => {},
+            policy: activeDetail,
+            onSuccess: () => {},
+          })
+        )
+      );
+      assert.ok(stackedMarkup.includes('Family Floater Health'));
+      assert.ok(stackedMarkup.includes('Edit Insurance Policy'));
+      assert.ok(stackedMarkup.includes('Save Changes'));
+      assert.ok(
+        stackedMarkup.indexOf('Edit Insurance Policy') > stackedMarkup.indexOf('Edit Policy'),
+        'PolicyFormModal markup must appear after PolicyDetailModal markup when opened from detail view'
+      );
+    } finally {
+      // Ensure clean stack teardown even if an assertion throws
+      for (const id of getOpenModalStack()) {
+        removeModalFromStack(id);
+      }
+      (globalThis as Record<string, unknown>).window = originalWindow;
+      (globalThis as Record<string, unknown>).document = originalDocument;
+    }
+  });
+
+  it('6. PolicyDetailModal hides Edit on archived policies, shows Restore, and keeps Edit on active policies (M-1)', () => {
+    const activeDetail: InsurancePolicyDetail = {
+      ...makeSamplePolicy({ status: 'ACTIVE', effectiveStatus: 'ACTIVE', isActive: true }),
+      terms: [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          userId: '22222222-2222-4222-8222-222222222222',
+          policyId: '11111111-1111-4111-8111-111111111111',
+          termNumber: 1,
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+          renewalDate: '2026-12-16',
+          sumInsured: '1500000.00',
+          premiumAmount: '24000.00',
+          premiumFrequency: 'ANNUAL',
+          termStatus: 'ACTIVE',
+          renewedAt: null,
+          notes: null,
+          paymentCount: 0,
+          totalPaidAmount: '0.00',
+          gapDaysFromPreviousTerm: null,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      amendments: [],
+      payments: [],
+    };
+
+    const archivedWithHistoryDetail: InsurancePolicyDetail = {
+      ...activeDetail,
+      status: 'ARCHIVED',
+      effectiveStatus: 'ARCHIVED',
+      renewalStatus: 'NOT_APPLICABLE',
+      isActive: false,
+      archivedFromStatus: 'ACTIVE',
+      archivedAt: '2026-06-01T00:00:00.000Z',
+      paymentCount: 1,
+      currentTermPaymentCount: 1,
+      isCurrentTermLocked: true,
+    };
+
+    const archivedUnusedDetail: InsurancePolicyDetail = {
+      ...activeDetail,
+      status: 'ARCHIVED',
+      effectiveStatus: 'ARCHIVED',
+      renewalStatus: 'NOT_APPLICABLE',
+      isActive: false,
+      archivedFromStatus: 'ACTIVE',
+      archivedAt: '2026-06-01T00:00:00.000Z',
+      paymentCount: 0,
+      termCount: 1,
+      amendmentCount: 0,
+    };
+
+    const renderDetail = (detail: InsurancePolicyDetail) =>
+      renderToStaticMarkup(
+        React.createElement(PolicyDetailModal, {
+          isOpen: true,
+          policyId: detail.id,
+          initialDetail: detail,
+          currency: 'INR',
+          onClose: () => {},
+          onEdit: () => {},
+          onAmendTerm: () => {},
+          onRenew: () => {},
+          onRecordPayment: () => {},
+          onArchive: () => {},
+          onRestore: () => {},
+          onDelete: () => {},
+        })
+      );
+
+    const hasActionButton = (markup: string, label: string): boolean => {
+      const buttonMatches = markup.match(/<button\b[\s\S]*?<\/button>/g) || [];
+      return buttonMatches.some((btn) => btn.replace(/<[^>]+>/g, '').trim() === label);
+    };
+
+    // Active policy: Edit Policy is visible, Archive is visible, Restore is hidden
+    const activeMarkup = renderDetail(activeDetail);
+    assert.equal(hasActionButton(activeMarkup, 'Edit Policy'), true, 'Active policy must show Edit Policy button');
+    assert.equal(hasActionButton(activeMarkup, 'Archive'), true, 'Active policy must show Archive button');
+    assert.equal(hasActionButton(activeMarkup, 'Restore'), false, 'Active policy must not show Restore button');
+
+    // Archived policy with history: Edit Policy & Edit Metadata are hidden; Restore is visible; Delete is hidden
+    const archivedHistoryMarkup = renderDetail(archivedWithHistoryDetail);
+    assert.equal(
+      hasActionButton(archivedHistoryMarkup, 'Edit Policy'),
+      false,
+      'Archived policy must hide Edit Policy button'
+    );
+    assert.equal(
+      hasActionButton(archivedHistoryMarkup, 'Edit Metadata'),
+      false,
+      'Archived policy must hide Edit Metadata button'
+    );
+    assert.equal(
+      hasActionButton(archivedHistoryMarkup, 'Restore'),
+      true,
+      'Archived policy must show Restore button'
+    );
+    assert.equal(
+      hasActionButton(archivedHistoryMarkup, 'Amend Term'),
+      false,
+      'Archived policy must hide Amend Term button'
+    );
+    assert.equal(
+      hasActionButton(archivedHistoryMarkup, 'Renew Policy'),
+      false,
+      'Archived policy must hide Renew Policy button'
+    );
+    assert.equal(
+      hasActionButton(archivedHistoryMarkup, 'Record Payment'),
+      false,
+      'Archived policy must hide Record Payment button'
+    );
+    assert.equal(
+      hasActionButton(archivedHistoryMarkup, 'Delete'),
+      false,
+      'Archived policy with payment history must hide Delete button'
+    );
+
+    // Archived unused policy: Edit remains hidden; Restore and Delete remain visible
+    const archivedUnusedMarkup = renderDetail(archivedUnusedDetail);
+    assert.equal(
+      hasActionButton(archivedUnusedMarkup, 'Edit Policy'),
+      false,
+      'Archived unused policy must hide Edit Policy button'
+    );
+    assert.equal(
+      hasActionButton(archivedUnusedMarkup, 'Edit Metadata'),
+      false,
+      'Archived unused policy must hide Edit Metadata button'
+    );
+    assert.equal(
+      hasActionButton(archivedUnusedMarkup, 'Restore'),
+      true,
+      'Archived unused policy must show Restore button'
+    );
+    assert.equal(
+      hasActionButton(archivedUnusedMarkup, 'Delete'),
+      true,
+      'Archived unused policy must still expose eligible permanent Delete'
+    );
+
+    // Confirm Modal base rendering still works cleanly
+    const singleModalMarkup = renderToStaticMarkup(
+      React.createElement(Modal, {
+        isOpen: true,
+        onClose: () => {},
+        title: 'Stack Base Check',
+        children: React.createElement('div', null, 'Content'),
+      })
+    );
+    assert.ok(singleModalMarkup.includes('z-50'));
   });
 });
 

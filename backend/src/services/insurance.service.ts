@@ -661,6 +661,46 @@ export class InsuranceService {
     return mapPolicyRow(res.rows[0] as RawPolicyAggRow, today, renewalWindowDays);
   }
 
+  private static async fetchPolicyTermsWithPayments(
+    client: RawSqlClient,
+    userId: string,
+    policyId: string,
+    orderDirection: 'ASC' | 'DESC' = 'DESC'
+  ): Promise<RawTermRow[]> {
+    const orderSql = orderDirection === 'ASC' ? 'ASC' : 'DESC';
+    const res = await client.query(
+      `SELECT
+         t.id,
+         t.user_id AS "userId",
+         t.policy_id AS "policyId",
+         t.term_number AS "termNumber",
+         t.start_date::text AS "startDate",
+         t.end_date::text AS "endDate",
+         t.renewal_date::text AS "renewalDate",
+         t.sum_insured::text AS "sumInsured",
+         t.premium_amount::text AS "premiumAmount",
+         t.premium_frequency AS "premiumFrequency",
+         t.term_status AS "termStatus",
+         t.renewed_at AS "renewedAt",
+         t.notes,
+         t.created_at AS "createdAt",
+         t.updated_at AS "updatedAt",
+         COALESCE(pc.payment_count, 0)::int AS "paymentCount",
+         COALESCE(pc.total_paid_amount, 0.00)::numeric(18,2)::text AS "totalPaidAmount"
+       FROM insurance_policy_terms t
+       LEFT JOIN (
+         SELECT policy_term_id, COUNT(*)::int AS payment_count, COALESCE(SUM(amount_paid), 0)::numeric(18,2) AS total_paid_amount
+         FROM insurance_premium_payments
+         WHERE user_id = $1 AND policy_id = $2
+         GROUP BY policy_term_id
+       ) pc ON pc.policy_term_id = t.id
+       WHERE t.user_id = $1 AND t.policy_id = $2
+       ORDER BY t.term_number ${orderSql}`,
+      [userId, policyId]
+    );
+    return res.rows as RawTermRow[];
+  }
+
   // ==========================================================================
   // 1. DASHBOARD
   // ==========================================================================
@@ -672,7 +712,6 @@ export class InsuranceService {
     const today = options.todayOverride || getIndiaBusinessDateString();
     const currentYear = today.slice(0, 4);
     const yearStart = `${currentYear}-01-01`;
-    const yearEnd = `${currentYear}-12-31`;
 
     const client = await getRawPgClient();
 
@@ -687,7 +726,7 @@ export class InsuranceService {
            COALESCE(SUM(CASE WHEN payment_date >= $2::date AND payment_date <= $3::date THEN amount_paid ELSE 0 END), 0)::numeric(18,2)::text AS "totalPaidYtd"
          FROM insurance_premium_payments
          WHERE user_id = $1`,
-        [userId, yearStart, yearEnd]
+        [userId, yearStart, today]
       ),
       client.query(
         `SELECT
@@ -1744,19 +1783,8 @@ export class InsuranceService {
                 expose: true,
               });
             }
-            const termsRes = await tx.query(
-              `SELECT
-                 t.id, t.user_id AS "userId", t.policy_id AS "policyId", t.term_number AS "termNumber",
-                 t.start_date::text AS "startDate", t.end_date::text AS "endDate", t.renewal_date::text AS "renewalDate",
-                 t.sum_insured::text AS "sumInsured", t.premium_amount::text AS "premiumAmount",
-                 t.premium_frequency AS "premiumFrequency", t.term_status AS "termStatus",
-                 t.renewed_at AS "renewedAt", t.notes, t.created_at AS "createdAt", t.updated_at AS "updatedAt"
-               FROM insurance_policy_terms t
-               WHERE t.user_id = $1 AND t.policy_id = $2
-               ORDER BY t.term_number ASC`,
-              [userId, policyId]
-            );
-            const mappedTerms = mapTermRowsWithGaps(termsRes.rows as RawTermRow[]);
+            const termsRows = await this.fetchPolicyTermsWithPayments(tx, userId, policyId, 'ASC');
+            const mappedTerms = mapTermRowsWithGaps(termsRows);
             const newTerm = mappedTerms.find((t) => t.id === match.id)!;
             const previousTerm =
               mappedTerms.find((t) => t.termNumber === newTerm.termNumber - 1) ?? null;
@@ -1925,19 +1953,8 @@ export class InsuranceService {
           ]
         );
 
-        const allTermsRes = await tx.query(
-          `SELECT
-             t.id, t.user_id AS "userId", t.policy_id AS "policyId", t.term_number AS "termNumber",
-             t.start_date::text AS "startDate", t.end_date::text AS "endDate", t.renewal_date::text AS "renewalDate",
-             t.sum_insured::text AS "sumInsured", t.premium_amount::text AS "premiumAmount",
-             t.premium_frequency AS "premiumFrequency", t.term_status AS "termStatus",
-             t.renewed_at AS "renewedAt", t.notes, t.created_at AS "createdAt", t.updated_at AS "updatedAt"
-           FROM insurance_policy_terms t
-           WHERE t.user_id = $1 AND t.policy_id = $2
-           ORDER BY t.term_number ASC`,
-          [userId, policyId]
-        );
-        const mappedTerms = mapTermRowsWithGaps(allTermsRes.rows as RawTermRow[]);
+        const allTermsRows = await this.fetchPolicyTermsWithPayments(tx, userId, policyId, 'ASC');
+        const mappedTerms = mapTermRowsWithGaps(allTermsRows);
         const newTerm = mappedTerms.find((t) => t.id === newTermId)!;
         const previousTerm = mappedTerms.find((t) => t.id === prevTermRow.id) ?? null;
         const policy = (await this.fetchPolicyAggById(tx, userId, policyId, today))!;
