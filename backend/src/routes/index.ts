@@ -14,6 +14,7 @@ import seedRoutes from './seed.routes.ts';
 import importExportRoutes from './import-export.routes.ts';
 import taxRoutes from './tax.routes.ts';
 import corporateActionsRoutes from './corporate-actions.routes.ts';
+import insuranceRoutes from './insurance.routes.ts';
 
 export const apiRouter = Router();
 
@@ -36,5 +37,6 @@ apiRouter.use('/data', importExportRoutes);
 apiRouter.use('/tax', taxRoutes);
 apiRouter.use('/corporate-actions', corporateActionsRoutes);
 apiRouter.use('/investments/corporate-actions', corporateActionsRoutes);
+apiRouter.use('/insurance', insuranceRoutes);
 
 export default apiRouter;

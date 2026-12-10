@@ -1,4 +1,15 @@
-import { pgTable, text, timestamp, numeric, boolean, uuid, date, integer } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  text,
+  timestamp,
+  numeric,
+  boolean,
+  uuid,
+  date,
+  integer,
+  unique,
+  foreignKey,
+} from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
 // Users table
@@ -433,3 +444,147 @@ export const schemaMigrations = pgTable('schema_migrations', {
   name: text('name').primaryKey(),
   appliedAt: timestamp('applied_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+// ============================================================================
+// PHASE 12A: INSURANCE MANAGEMENT MODULE TABLES
+// ============================================================================
+
+/**
+ * Insurance Policies table
+ *
+ * STATUS ARCHITECTURE:
+ * - `status` stores ONLY manual/administrative lifecycle state ('ACTIVE' | 'LAPSED' | 'CANCELLED' | 'ARCHIVED').
+ * - Computed `effectiveStatus` (including date-derived 'EXPIRED') is evaluated dynamically against `end_date`
+ *   and never silently overwrites stored manual status.
+ * - `current_term_id` uses a TypeScript-safe UUID declaration here; its composite foreign key
+ *   `(current_term_id, id, user_id) -> insurance_policy_terms(id, policy_id, user_id) ON DELETE RESTRICT`
+ *   is enforced in PostgreSQL via `backend/src/db/migrate.ts`.
+ */
+export const insurancePolicies = pgTable(
+  'insurance_policies',
+  {
+    id: uuid('id').default(sql`gen_random_uuid()`).primaryKey(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+    policyName: text('policy_name').notNull(),
+    provider: text('provider').notNull(),
+    policyNumber: text('policy_number').notNull(),
+    policyType: text('policy_type').notNull(), // 'HEALTH' | 'LIFE' | 'TERM' | 'VEHICLE' | 'HOME' | 'OTHER'
+    insuredMembers: text('insured_members'),
+    sumInsured: numeric('sum_insured', { precision: 18, scale: 2 }).default('0.00').notNull(),
+    premiumAmount: numeric('premium_amount', { precision: 18, scale: 2 }).notNull(),
+    premiumFrequency: text('premium_frequency').notNull(), // 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'ANNUAL' | 'SINGLE'
+    startDate: date('start_date').notNull(),
+    endDate: date('end_date').notNull(),
+    renewalDate: date('renewal_date').notNull(),
+    nomineeName: text('nominee_name'),
+    nomineeRelation: text('nominee_relation'),
+    nomineeContact: text('nominee_contact'),
+    notes: text('notes'),
+    status: text('status').default('ACTIVE').notNull(), // Stored manual status: 'ACTIVE' | 'LAPSED' | 'CANCELLED' | 'ARCHIVED'
+    archivedFromStatus: text('archived_from_status'), // Prior manual status preserved across archive/restore
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    isActive: boolean('is_active').default(true).notNull(),
+    currentTermId: uuid('current_term_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [unique('uq_ins_policies_id_user').on(table.id, table.userId)]
+);
+
+// Insurance Policy Terms table (Preserves every historical & active policy coverage period)
+export const insurancePolicyTerms = pgTable(
+  'insurance_policy_terms',
+  {
+    id: uuid('id').default(sql`gen_random_uuid()`).primaryKey(),
+    userId: uuid('user_id').notNull(),
+    policyId: uuid('policy_id').notNull(),
+    termNumber: integer('term_number').notNull(),
+    startDate: date('start_date').notNull(),
+    endDate: date('end_date').notNull(),
+    renewalDate: date('renewal_date').notNull(),
+    sumInsured: numeric('sum_insured', { precision: 18, scale: 2 }).default('0.00').notNull(),
+    premiumAmount: numeric('premium_amount', { precision: 18, scale: 2 }).notNull(),
+    premiumFrequency: text('premium_frequency').notNull(), // 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'ANNUAL' | 'SINGLE'
+    termStatus: text('term_status').default('ACTIVE').notNull(), // 'ACTIVE' | 'RENEWED' | 'EXPIRED' | 'CANCELLED'
+    idempotencyKey: text('idempotency_key'),
+    requestFingerprint: text('request_fingerprint'),
+    renewedAt: timestamp('renewed_at', { withTimezone: true }),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'fk_ins_terms_policy_user',
+      columns: [table.policyId, table.userId],
+      foreignColumns: [insurancePolicies.id, insurancePolicies.userId],
+    }).onDelete('restrict'),
+    unique('uq_ins_terms_id_policy_user').on(table.id, table.policyId, table.userId),
+    unique('uq_ins_policy_terms_policy_num').on(table.policyId, table.termNumber),
+  ]
+);
+
+// Insurance Policy Term Amendments table (Immutable audit log for explicit current-term amendments)
+export const insurancePolicyTermAmendments = pgTable(
+  'insurance_policy_term_amendments',
+  {
+    id: uuid('id').default(sql`gen_random_uuid()`).primaryKey(),
+    userId: uuid('user_id').notNull(),
+    policyId: uuid('policy_id').notNull(),
+    policyTermId: uuid('policy_term_id').notNull(),
+    reason: text('reason').notNull(),
+    previousValues: text('previous_values').notNull(),
+    newValues: text('new_values').notNull(),
+    amendedAt: timestamp('amended_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'fk_ins_amendments_term_policy_user',
+      columns: [table.policyTermId, table.policyId, table.userId],
+      foreignColumns: [
+        insurancePolicyTerms.id,
+        insurancePolicyTerms.policyId,
+        insurancePolicyTerms.userId,
+      ],
+    }).onDelete('restrict'),
+  ]
+);
+
+// Insurance Premium Payments table (Immutable historical premium payment ledger)
+export const insurancePremiumPayments = pgTable(
+  'insurance_premium_payments',
+  {
+    id: uuid('id').default(sql`gen_random_uuid()`).primaryKey(),
+    userId: uuid('user_id').notNull(),
+    policyId: uuid('policy_id').notNull(),
+    policyTermId: uuid('policy_term_id').notNull(),
+    paymentDate: date('payment_date').notNull(),
+    amountPaid: numeric('amount_paid', { precision: 18, scale: 2 }).notNull(),
+    paymentMethod: text('payment_method').notNull(), // 'UPI' | 'NET_BANKING' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'AUTO_DEBIT' | 'BANK_TRANSFER' | 'CHEQUE' | 'CASH' | 'OTHER'
+    referenceNumber: text('reference_number'),
+    idempotencyKey: text('idempotency_key'),
+    requestFingerprint: text('request_fingerprint'),
+    billingPeriodStart: date('billing_period_start'),
+    billingPeriodEnd: date('billing_period_end'),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'fk_ins_payments_policy_user',
+      columns: [table.policyId, table.userId],
+      foreignColumns: [insurancePolicies.id, insurancePolicies.userId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'fk_ins_payments_term_policy_user',
+      columns: [table.policyTermId, table.policyId, table.userId],
+      foreignColumns: [
+        insurancePolicyTerms.id,
+        insurancePolicyTerms.policyId,
+        insurancePolicyTerms.userId,
+      ],
+    }).onDelete('restrict'),
+  ]
+);
+

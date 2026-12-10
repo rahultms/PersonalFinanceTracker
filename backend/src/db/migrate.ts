@@ -762,6 +762,320 @@ export async function runMigrations(options: RunMigrationsOptions = {}) {
     BEFORE INSERT OR UPDATE ON instrument_identifier_history
     FOR EACH ROW
     EXECUTE FUNCTION check_identifier_history_overlap();
+
+    -- =======================================================================
+    -- PHASE 12A: INSURANCE MANAGEMENT MODULE TABLES, CONSTRAINTS & TRIGGERS
+    -- =======================================================================
+
+    -- 1. Insurance Policies Table
+    CREATE TABLE IF NOT EXISTS insurance_policies (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      policy_name TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      policy_number TEXT NOT NULL,
+      policy_type TEXT NOT NULL,
+      insured_members TEXT,
+      sum_insured NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+      premium_amount NUMERIC(18, 2) NOT NULL,
+      premium_frequency TEXT NOT NULL,
+      start_date DATE NOT NULL,
+      end_date DATE NOT NULL,
+      renewal_date DATE NOT NULL,
+      nominee_name TEXT,
+      nominee_relation TEXT,
+      nominee_contact TEXT,
+      notes TEXT,
+      status TEXT NOT NULL DEFAULT 'ACTIVE',
+      archived_from_status TEXT,
+      archived_at TIMESTAMPTZ,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      current_term_id UUID,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT chk_ins_policies_name_nonempty CHECK (LENGTH(BTRIM(policy_name, E' \t\n\r')) > 0),
+      CONSTRAINT chk_ins_policies_provider_nonempty CHECK (LENGTH(BTRIM(provider, E' \t\n\r')) > 0),
+      CONSTRAINT chk_ins_policies_number_nonempty CHECK (LENGTH(BTRIM(policy_number, E' \t\n\r')) > 0),
+      CONSTRAINT chk_ins_policies_type CHECK (policy_type IN ('HEALTH', 'LIFE', 'TERM', 'VEHICLE', 'HOME', 'OTHER')),
+      CONSTRAINT chk_ins_policies_sum_insured CHECK (sum_insured >= 0),
+      CONSTRAINT chk_ins_policies_premium_amount CHECK (premium_amount > 0),
+      CONSTRAINT chk_ins_policies_frequency CHECK (premium_frequency IN ('MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'ANNUAL', 'SINGLE')),
+      CONSTRAINT chk_ins_policies_dates CHECK (end_date >= start_date AND renewal_date >= start_date),
+      CONSTRAINT chk_ins_policies_status CHECK (status IN ('ACTIVE', 'LAPSED', 'CANCELLED', 'ARCHIVED')),
+      CONSTRAINT chk_ins_policies_archived_from CHECK (archived_from_status IS NULL OR archived_from_status IN ('ACTIVE', 'LAPSED', 'CANCELLED')),
+      CONSTRAINT chk_ins_policies_active_status_sync CHECK ((status = 'ARCHIVED' AND is_active = FALSE) OR (status <> 'ARCHIVED' AND is_active = TRUE)),
+      CONSTRAINT uq_ins_policies_id_user UNIQUE (id, user_id)
+    );
+
+    ALTER TABLE insurance_policies ALTER COLUMN id SET DEFAULT gen_random_uuid();
+
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_ins_policies_user_active_number
+      ON insurance_policies (user_id, LOWER(BTRIM(policy_number, E' \t\n\r')))
+      WHERE is_active = TRUE;
+    CREATE INDEX IF NOT EXISTS idx_ins_policies_user_status ON insurance_policies (user_id, is_active, status);
+    CREATE INDEX IF NOT EXISTS idx_ins_policies_user_type ON insurance_policies (user_id, policy_type);
+    CREATE INDEX IF NOT EXISTS idx_ins_policies_user_renewal ON insurance_policies (user_id, renewal_date);
+    CREATE INDEX IF NOT EXISTS idx_ins_policies_user_end ON insurance_policies (user_id, end_date);
+
+    -- 2. Insurance Policy Terms Table (Historical & Active Policy Coverage Periods)
+    CREATE TABLE IF NOT EXISTS insurance_policy_terms (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL,
+      policy_id UUID NOT NULL,
+      term_number INTEGER NOT NULL,
+      start_date DATE NOT NULL,
+      end_date DATE NOT NULL,
+      renewal_date DATE NOT NULL,
+      sum_insured NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+      premium_amount NUMERIC(18, 2) NOT NULL,
+      premium_frequency TEXT NOT NULL,
+      term_status TEXT NOT NULL DEFAULT 'ACTIVE',
+      idempotency_key TEXT,
+      request_fingerprint TEXT,
+      renewed_at TIMESTAMPTZ,
+      notes TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT chk_ins_terms_number CHECK (term_number >= 1),
+      CONSTRAINT chk_ins_terms_sum_insured CHECK (sum_insured >= 0),
+      CONSTRAINT chk_ins_terms_premium_amount CHECK (premium_amount > 0),
+      CONSTRAINT chk_ins_terms_frequency CHECK (premium_frequency IN ('MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'ANNUAL', 'SINGLE')),
+      CONSTRAINT chk_ins_terms_status CHECK (term_status IN ('ACTIVE', 'RENEWED', 'EXPIRED', 'CANCELLED')),
+      CONSTRAINT chk_ins_terms_dates CHECK (end_date >= start_date AND renewal_date >= start_date),
+      CONSTRAINT chk_ins_terms_idem_nonempty CHECK (idempotency_key IS NULL OR LENGTH(BTRIM(idempotency_key, E' \t\n\r')) > 0),
+      CONSTRAINT fk_ins_terms_policy_user FOREIGN KEY (policy_id, user_id) REFERENCES insurance_policies (id, user_id) ON DELETE RESTRICT,
+      CONSTRAINT uq_ins_terms_id_policy_user UNIQUE (id, policy_id, user_id),
+      CONSTRAINT uq_ins_policy_terms_policy_num UNIQUE (policy_id, term_number)
+    );
+
+    ALTER TABLE insurance_policy_terms ALTER COLUMN id SET DEFAULT gen_random_uuid();
+
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_ins_policy_terms_active
+      ON insurance_policy_terms (policy_id)
+      WHERE term_status = 'ACTIVE';
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_ins_policy_terms_user_idem
+      ON insurance_policy_terms (user_id, idempotency_key)
+      WHERE idempotency_key IS NOT NULL AND BTRIM(idempotency_key, E' \t\n\r') <> '';
+    CREATE INDEX IF NOT EXISTS idx_ins_policy_terms_policy ON insurance_policy_terms (policy_id, term_number DESC);
+    CREATE INDEX IF NOT EXISTS idx_ins_policy_terms_user ON insurance_policy_terms (user_id, end_date DESC);
+
+    -- Circular Current-Term Composite FK: guarantees current_term_id belongs to the exact same (policy_id, user_id)
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE c.conname = 'fk_ins_policies_current_term'
+          AND t.relname = 'insurance_policies'
+          AND n.nspname = current_schema()
+      ) THEN
+        ALTER TABLE insurance_policies
+          ADD CONSTRAINT fk_ins_policies_current_term
+          FOREIGN KEY (current_term_id, id, user_id)
+          REFERENCES insurance_policy_terms (id, policy_id, user_id)
+          ON DELETE RESTRICT;
+      END IF;
+    END $$;
+
+    -- 3. Insurance Policy Term Amendments Table (Immutable Current-Term Amendment Audit Log)
+    CREATE TABLE IF NOT EXISTS insurance_policy_term_amendments (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL,
+      policy_id UUID NOT NULL,
+      policy_term_id UUID NOT NULL,
+      reason TEXT NOT NULL,
+      previous_values TEXT NOT NULL,
+      new_values TEXT NOT NULL,
+      amended_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT chk_ins_amendments_reason CHECK (LENGTH(BTRIM(reason, E' \t\n\r')) >= 5),
+      CONSTRAINT fk_ins_amendments_term_policy_user FOREIGN KEY (policy_term_id, policy_id, user_id) REFERENCES insurance_policy_terms (id, policy_id, user_id) ON DELETE RESTRICT
+    );
+
+    ALTER TABLE insurance_policy_term_amendments ALTER COLUMN id SET DEFAULT gen_random_uuid();
+
+    CREATE INDEX IF NOT EXISTS idx_ins_amendments_policy ON insurance_policy_term_amendments (policy_id, amended_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ins_amendments_term ON insurance_policy_term_amendments (policy_term_id, amended_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ins_amendments_user ON insurance_policy_term_amendments (user_id, amended_at DESC);
+
+    -- 4. Insurance Premium Payments Table (Historical Premium Payment Ledger)
+    -- NOTE: Intentionally NO uniqueness constraint on (payment_date, amount_paid) so legitimate same-day
+    -- payments of identical amounts remain allowed. Duplicate protection uses idempotency_key + non-empty reference_number.
+    CREATE TABLE IF NOT EXISTS insurance_premium_payments (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL,
+      policy_id UUID NOT NULL,
+      policy_term_id UUID NOT NULL,
+      payment_date DATE NOT NULL,
+      amount_paid NUMERIC(18, 2) NOT NULL,
+      payment_method TEXT NOT NULL,
+      reference_number TEXT,
+      idempotency_key TEXT,
+      request_fingerprint TEXT,
+      billing_period_start DATE,
+      billing_period_end DATE,
+      notes TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT chk_ins_payments_amount CHECK (amount_paid > 0),
+      CONSTRAINT chk_ins_payments_method CHECK (payment_method IN ('UPI', 'NET_BANKING', 'CREDIT_CARD', 'DEBIT_CARD', 'AUTO_DEBIT', 'BANK_TRANSFER', 'CHEQUE', 'CASH', 'OTHER')),
+      CONSTRAINT chk_ins_payments_billing_dates CHECK (billing_period_start IS NULL OR billing_period_end IS NULL OR billing_period_end >= billing_period_start),
+      CONSTRAINT chk_ins_payments_idem_nonempty CHECK (idempotency_key IS NULL OR LENGTH(BTRIM(idempotency_key, E' \t\n\r')) > 0),
+      CONSTRAINT fk_ins_payments_policy_user FOREIGN KEY (policy_id, user_id) REFERENCES insurance_policies (id, user_id) ON DELETE RESTRICT,
+      CONSTRAINT fk_ins_payments_term_policy_user FOREIGN KEY (policy_term_id, policy_id, user_id) REFERENCES insurance_policy_terms (id, policy_id, user_id) ON DELETE RESTRICT
+    );
+
+    ALTER TABLE insurance_premium_payments ALTER COLUMN id SET DEFAULT gen_random_uuid();
+
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_ins_payments_user_idempotency
+      ON insurance_premium_payments (user_id, idempotency_key)
+      WHERE idempotency_key IS NOT NULL AND BTRIM(idempotency_key, E' \t\n\r') <> '';
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_ins_payments_user_policy_ref
+      ON insurance_premium_payments (user_id, policy_id, LOWER(BTRIM(reference_number, E' \t\n\r')))
+      WHERE reference_number IS NOT NULL AND BTRIM(reference_number, E' \t\n\r') <> '';
+    CREATE INDEX IF NOT EXISTS idx_ins_payments_user_date ON insurance_premium_payments (user_id, payment_date DESC, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ins_payments_policy_date ON insurance_premium_payments (policy_id, payment_date DESC, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ins_payments_term ON insurance_premium_payments (policy_term_id);
+
+    -- Idempotent whitespace-check upgrade for databases created prior to BTRIM whitespace hardening
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM schema_migrations WHERE name = 'phase_12a_btrim_whitespace_checks'
+      ) THEN
+        ALTER TABLE insurance_policies DROP CONSTRAINT IF EXISTS chk_ins_policies_name_nonempty;
+        ALTER TABLE insurance_policies ADD CONSTRAINT chk_ins_policies_name_nonempty CHECK (LENGTH(BTRIM(policy_name, E' \t\n\r')) > 0);
+        ALTER TABLE insurance_policies DROP CONSTRAINT IF EXISTS chk_ins_policies_provider_nonempty;
+        ALTER TABLE insurance_policies ADD CONSTRAINT chk_ins_policies_provider_nonempty CHECK (LENGTH(BTRIM(provider, E' \t\n\r')) > 0);
+        ALTER TABLE insurance_policies DROP CONSTRAINT IF EXISTS chk_ins_policies_number_nonempty;
+        ALTER TABLE insurance_policies ADD CONSTRAINT chk_ins_policies_number_nonempty CHECK (LENGTH(BTRIM(policy_number, E' \t\n\r')) > 0);
+
+        ALTER TABLE insurance_policy_terms DROP CONSTRAINT IF EXISTS chk_ins_terms_idem_nonempty;
+        ALTER TABLE insurance_policy_terms ADD CONSTRAINT chk_ins_terms_idem_nonempty CHECK (idempotency_key IS NULL OR LENGTH(BTRIM(idempotency_key, E' \t\n\r')) > 0);
+
+        ALTER TABLE insurance_policy_term_amendments DROP CONSTRAINT IF EXISTS chk_ins_amendments_reason;
+        ALTER TABLE insurance_policy_term_amendments ADD CONSTRAINT chk_ins_amendments_reason CHECK (LENGTH(BTRIM(reason, E' \t\n\r')) >= 5);
+
+        ALTER TABLE insurance_premium_payments DROP CONSTRAINT IF EXISTS chk_ins_payments_idem_nonempty;
+        ALTER TABLE insurance_premium_payments ADD CONSTRAINT chk_ins_payments_idem_nonempty CHECK (idempotency_key IS NULL OR LENGTH(BTRIM(idempotency_key, E' \t\n\r')) > 0);
+
+        DROP INDEX IF EXISTS uq_ins_policies_user_active_number;
+        CREATE UNIQUE INDEX uq_ins_policies_user_active_number
+          ON insurance_policies (user_id, LOWER(BTRIM(policy_number, E' \t\n\r')))
+          WHERE is_active = TRUE;
+
+        DROP INDEX IF EXISTS uq_ins_policy_terms_user_idem;
+        CREATE UNIQUE INDEX uq_ins_policy_terms_user_idem
+          ON insurance_policy_terms (user_id, idempotency_key)
+          WHERE idempotency_key IS NOT NULL AND BTRIM(idempotency_key, E' \t\n\r') <> '';
+
+        DROP INDEX IF EXISTS uq_ins_payments_user_idempotency;
+        CREATE UNIQUE INDEX uq_ins_payments_user_idempotency
+          ON insurance_premium_payments (user_id, idempotency_key)
+          WHERE idempotency_key IS NOT NULL AND BTRIM(idempotency_key, E' \t\n\r') <> '';
+
+        DROP INDEX IF EXISTS uq_ins_payments_user_policy_ref;
+        CREATE UNIQUE INDEX uq_ins_payments_user_policy_ref
+          ON insurance_premium_payments (user_id, policy_id, LOWER(BTRIM(reference_number, E' \t\n\r')))
+          WHERE reference_number IS NOT NULL AND BTRIM(reference_number, E' \t\n\r') <> '';
+
+        INSERT INTO schema_migrations (name)
+        VALUES ('phase_12a_btrim_whitespace_checks')
+        ON CONFLICT (name) DO NOTHING;
+      END IF;
+    END $$;
+
+    -- 5. Database-Level Non-Overlap Protection for Policy Terms (PostgreSQL & PGlite compatible)
+    CREATE OR REPLACE FUNCTION check_insurance_policy_term_overlap()
+    RETURNS TRIGGER AS $$
+    DECLARE
+      v_conflict RECORD;
+    BEGIN
+      IF NEW.end_date < NEW.start_date THEN
+        RAISE EXCEPTION 'Invalid policy term dates [%, %]: end_date cannot be before start_date.',
+          NEW.start_date, NEW.end_date;
+      END IF;
+
+      IF NEW.renewal_date < NEW.start_date THEN
+        RAISE EXCEPTION 'Invalid policy term renewal_date %: cannot be before start_date %.',
+          NEW.renewal_date, NEW.start_date;
+      END IF;
+
+      IF TG_OP = 'UPDATE' AND (NEW.policy_id <> OLD.policy_id OR NEW.user_id <> OLD.user_id) THEN
+        RAISE EXCEPTION 'Cannot reassign policy_id or user_id on an existing insurance policy term.';
+      END IF;
+
+      -- Serialize concurrent inserts/updates for the same policy at the database level
+      PERFORM 1 FROM insurance_policies WHERE id = NEW.policy_id FOR UPDATE;
+
+      IF TG_OP = 'UPDATE' THEN
+        SELECT id, term_number, start_date, end_date INTO v_conflict
+        FROM insurance_policy_terms
+        WHERE policy_id = NEW.policy_id
+          AND id <> NEW.id
+          AND id <> OLD.id
+          AND NEW.start_date <= end_date
+          AND start_date <= NEW.end_date
+        LIMIT 1;
+      ELSE
+        SELECT id, term_number, start_date, end_date INTO v_conflict
+        FROM insurance_policy_terms
+        WHERE policy_id = NEW.policy_id
+          AND NEW.start_date <= end_date
+          AND start_date <= NEW.end_date
+        LIMIT 1;
+      END IF;
+
+      IF FOUND THEN
+        RAISE EXCEPTION 'Overlapping insurance policy term period [%, %] for policy % conflicts with term #% [%, %].',
+          NEW.start_date, NEW.end_date, NEW.policy_id, v_conflict.term_number, v_conflict.start_date, v_conflict.end_date;
+      END IF;
+
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+
+    DROP TRIGGER IF EXISTS trg_check_insurance_policy_term_overlap ON insurance_policy_terms;
+
+    CREATE TRIGGER trg_check_insurance_policy_term_overlap
+    BEFORE INSERT OR UPDATE ON insurance_policy_terms
+    FOR EACH ROW
+    EXECUTE FUNCTION check_insurance_policy_term_overlap();
+
+    -- 6. Deterministic Bottom-Up User Deletion Cleanup Trigger
+    -- Keeps all policy/term/payment/amendment FKs strictly ON DELETE RESTRICT for ordinary deletions,
+    -- while ensuring DELETE FROM users atomically cleans up that user's insurance graph in topological order.
+    CREATE OR REPLACE FUNCTION cleanup_user_insurance_on_user_delete()
+    RETURNS TRIGGER AS $$
+    BEGIN
+      -- 1. Delete the user's premium payment records
+      DELETE FROM insurance_premium_payments WHERE user_id = OLD.id;
+
+      -- 2. Delete the user's term amendment records
+      DELETE FROM insurance_policy_term_amendments WHERE user_id = OLD.id;
+
+      -- 3. Clear circular current_term_id pointer on the user's policies
+      UPDATE insurance_policies
+      SET current_term_id = NULL
+      WHERE user_id = OLD.id AND current_term_id IS NOT NULL;
+
+      -- 4. Delete the user's policy terms
+      DELETE FROM insurance_policy_terms WHERE user_id = OLD.id;
+
+      -- 5. Delete the user's policies
+      DELETE FROM insurance_policies WHERE user_id = OLD.id;
+
+      RETURN OLD;
+    END;
+    $$ LANGUAGE plpgsql;
+
+    DROP TRIGGER IF EXISTS trg_cleanup_user_insurance_before_delete ON users;
+
+    CREATE TRIGGER trg_cleanup_user_insurance_before_delete
+    BEFORE DELETE ON users
+    FOR EACH ROW
+    EXECUTE FUNCTION cleanup_user_insurance_on_user_delete();
   `;
 
   // Pre-migration check: Inspect existing data for duplicate active instruments before applying unique constraints

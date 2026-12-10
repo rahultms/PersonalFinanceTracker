@@ -817,3 +817,369 @@ export const contributeGoalSchema = z.object({
   mode: z.enum(['ADD', 'SET']).default('ADD'),
 });
 
+// ============================================================================
+// PHASE 12A: INSURANCE MANAGEMENT SCHEMAS
+// ============================================================================
+
+export const INSURANCE_POLICY_TYPES = [
+  'HEALTH',
+  'LIFE',
+  'TERM',
+  'VEHICLE',
+  'HOME',
+  'OTHER',
+] as const;
+
+export const INSURANCE_PREMIUM_FREQUENCIES = [
+  'MONTHLY',
+  'QUARTERLY',
+  'HALF_YEARLY',
+  'ANNUAL',
+  'SINGLE',
+] as const;
+
+export const INSURANCE_STORED_STATUSES = [
+  'ACTIVE',
+  'LAPSED',
+  'CANCELLED',
+  'ARCHIVED',
+] as const;
+
+export const INSURANCE_MANUAL_EDITABLE_STATUSES = [
+  'ACTIVE',
+  'LAPSED',
+  'CANCELLED',
+] as const;
+
+export const INSURANCE_EFFECTIVE_STATUSES = [
+  'ACTIVE',
+  'EXPIRED',
+  'LAPSED',
+  'CANCELLED',
+  'ARCHIVED',
+] as const;
+
+export const INSURANCE_PAYMENT_METHODS = [
+  'UPI',
+  'NET_BANKING',
+  'CREDIT_CARD',
+  'DEBIT_CARD',
+  'AUTO_DEBIT',
+  'BANK_TRANSFER',
+  'CHEQUE',
+  'CASH',
+  'OTHER',
+] as const;
+
+const isStrictIsoCalendarDate = (val: string): boolean => {
+  if (typeof val !== 'string' || val !== val.trim()) return false;
+  const match = val.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const day = parseInt(match[3], 10);
+  if (year < 1970 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return (
+    d.getUTCFullYear() === year &&
+    d.getUTCMonth() === month - 1 &&
+    d.getUTCDate() === day
+  );
+};
+
+const insuranceDateField = (label: string) =>
+  z.string().refine(isStrictIsoCalendarDate, {
+    message: `${label} must be a valid calendar date in YYYY-MM-DD format`,
+  });
+
+const positiveInsuranceMoney = (label: string) =>
+  z
+    .union([z.string(), z.number()])
+    .transform((v) => String(v).trim())
+    .refine(
+      (val) => {
+        if (!val) return false;
+        try {
+          const d = new Decimal(val);
+          return d.isFinite() && d.greaterThan(0) && d.decimalPlaces() <= 2;
+        } catch {
+          return false;
+        }
+      },
+      { message: `${label} must be a valid positive amount with at most 2 decimal places` }
+    );
+
+const nonNegativeInsuranceMoney = (label: string) =>
+  z
+    .union([z.string(), z.number()])
+    .transform((v) => String(v).trim())
+    .refine(
+      (val) => {
+        if (!val) return false;
+        try {
+          const d = new Decimal(val);
+          return d.isFinite() && d.greaterThanOrEqualTo(0) && d.decimalPlaces() <= 2;
+        } catch {
+          return false;
+        }
+      },
+      { message: `${label} must be a valid non-negative amount with at most 2 decimal places` }
+    );
+
+const optionalTrimmedText = (maxLen: number) =>
+  z
+    .string()
+    .trim()
+    .max(maxLen)
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null));
+
+const optionalIdempotencyKey = z
+  .string()
+  .optional()
+  .nullable()
+  .superRefine((val, ctx) => {
+    if (val === undefined || val === null) return;
+    const trimmed = val.trim();
+    if (trimmed.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Idempotency key cannot be empty or whitespace-only',
+      });
+    } else if (trimmed.length > 128) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Idempotency key must be at most 128 characters',
+      });
+    }
+  })
+  .transform((val) => (typeof val === 'string' ? val.trim() : null));
+
+const manualPolicyStatusField = z
+  .string()
+  .transform((v) => v.trim().toUpperCase())
+  .superRefine((val, ctx) => {
+    if (val === 'EXPIRED') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'EXPIRED status is computed automatically from policy end date and cannot be set manually',
+      });
+      return;
+    }
+    if (val === 'ARCHIVED') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Use the archive endpoint to archive a policy',
+      });
+      return;
+    }
+    if (!(INSURANCE_MANUAL_EDITABLE_STATUSES as readonly string[]).includes(val)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Status must be one of: ${INSURANCE_MANUAL_EDITABLE_STATUSES.join(', ')}`,
+      });
+    }
+  })
+  .transform((val) => val as (typeof INSURANCE_MANUAL_EDITABLE_STATUSES)[number]);
+
+export const createInsurancePolicySchema = z
+  .object({
+    policyName: z.string().trim().min(1, 'Policy name is required').max(150),
+    provider: z.string().trim().min(1, 'Provider / insurer is required').max(150),
+    policyNumber: z.string().trim().min(1, 'Policy number is required').max(100),
+    policyType: z.enum(INSURANCE_POLICY_TYPES),
+    insuredMembers: optionalTrimmedText(500),
+    sumInsured: nonNegativeInsuranceMoney('Sum insured'),
+    premiumAmount: positiveInsuranceMoney('Premium amount'),
+    premiumFrequency: z.enum(INSURANCE_PREMIUM_FREQUENCIES),
+    startDate: insuranceDateField('Start date'),
+    endDate: insuranceDateField('End date'),
+    renewalDate: insuranceDateField('Renewal date'),
+    nomineeName: optionalTrimmedText(150),
+    nomineeRelation: optionalTrimmedText(100),
+    nomineeContact: optionalTrimmedText(100),
+    notes: optionalTrimmedText(2000),
+    status: manualPolicyStatusField.optional().default('ACTIVE'),
+  })
+  .superRefine((data, ctx) => {
+    if (data.endDate < data.startDate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endDate'],
+        message: 'Policy end date cannot be before start date',
+      });
+    }
+    if (data.renewalDate < data.startDate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['renewalDate'],
+        message: 'Policy renewal date cannot be before start date',
+      });
+    }
+  });
+
+export const updateInsurancePolicySchema = z
+  .object({
+    policyName: z.string().trim().min(1, 'Policy name cannot be empty').max(150).optional(),
+    provider: z.string().trim().min(1, 'Provider cannot be empty').max(150).optional(),
+    policyNumber: z.string().trim().min(1, 'Policy number cannot be empty').max(100).optional(),
+    policyType: z.enum(INSURANCE_POLICY_TYPES).optional(),
+    insuredMembers: optionalTrimmedText(500),
+    nomineeName: optionalTrimmedText(150),
+    nomineeRelation: optionalTrimmedText(100),
+    nomineeContact: optionalTrimmedText(100),
+    notes: optionalTrimmedText(2000),
+    status: manualPolicyStatusField.optional(),
+    // Protected term fields (allowed on PATCH only when current term has 0 recorded payments)
+    sumInsured: nonNegativeInsuranceMoney('Sum insured').optional(),
+    premiumAmount: positiveInsuranceMoney('Premium amount').optional(),
+    premiumFrequency: z.enum(INSURANCE_PREMIUM_FREQUENCIES).optional(),
+    startDate: insuranceDateField('Start date').optional(),
+    endDate: insuranceDateField('End date').optional(),
+    renewalDate: insuranceDateField('Renewal date').optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided for update',
+  });
+
+export const amendInsurancePolicyTermSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(5, 'Amendment reason must be at least 5 characters')
+      .max(500, 'Amendment reason must be at most 500 characters'),
+    startDate: insuranceDateField('Start date').optional(),
+    endDate: insuranceDateField('End date').optional(),
+    renewalDate: insuranceDateField('Renewal date').optional(),
+    sumInsured: nonNegativeInsuranceMoney('Sum insured').optional(),
+    premiumAmount: positiveInsuranceMoney('Premium amount').optional(),
+    premiumFrequency: z.enum(INSURANCE_PREMIUM_FREQUENCIES).optional(),
+  })
+  .refine(
+    (data) =>
+      data.startDate !== undefined ||
+      data.endDate !== undefined ||
+      data.renewalDate !== undefined ||
+      data.sumInsured !== undefined ||
+      data.premiumAmount !== undefined ||
+      data.premiumFrequency !== undefined,
+    {
+      message: 'At least one term coverage or financial field must be provided for amendment',
+    }
+  );
+
+export const renewInsurancePolicySchema = z
+  .object({
+    startDate: insuranceDateField('New term start date'),
+    endDate: insuranceDateField('New term end date'),
+    renewalDate: insuranceDateField('New term renewal date'),
+    sumInsured: nonNegativeInsuranceMoney('Sum insured').optional(),
+    premiumAmount: positiveInsuranceMoney('Premium amount').optional(),
+    premiumFrequency: z.enum(INSURANCE_PREMIUM_FREQUENCIES).optional(),
+    notes: optionalTrimmedText(2000),
+    reinstateLapsed: z.boolean().optional().default(false),
+    idempotencyKey: optionalIdempotencyKey,
+  })
+  .superRefine((data, ctx) => {
+    if (data.endDate < data.startDate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endDate'],
+        message: 'New term end date cannot be before start date',
+      });
+    }
+    if (data.renewalDate < data.startDate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['renewalDate'],
+        message: 'New term renewal date cannot be before start date',
+      });
+    }
+  });
+
+export const recordInsurancePaymentSchema = z
+  .object({
+    paymentDate: insuranceDateField('Payment date'),
+    amountPaid: positiveInsuranceMoney('Amount paid'),
+    paymentMethod: z.enum(INSURANCE_PAYMENT_METHODS),
+    referenceNumber: optionalTrimmedText(150),
+    policyTermId: z.string().uuid('Invalid policy term ID').optional().nullable(),
+    billingPeriodStart: insuranceDateField('Billing period start').optional().nullable(),
+    billingPeriodEnd: insuranceDateField('Billing period end').optional().nullable(),
+    notes: optionalTrimmedText(1000),
+    idempotencyKey: optionalIdempotencyKey,
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.billingPeriodStart &&
+      data.billingPeriodEnd &&
+      data.billingPeriodEnd < data.billingPeriodStart
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['billingPeriodEnd'],
+        message: 'Billing period end date cannot be before billing period start date',
+      });
+    }
+  });
+
+export const listInsurancePoliciesQuerySchema = z.object({
+  search: z.string().trim().max(150).optional(),
+  policyType: z
+    .string()
+    .trim()
+    .transform((v) => v.toUpperCase())
+    .pipe(z.enum(INSURANCE_POLICY_TYPES))
+    .optional(),
+  status: z
+    .string()
+    .trim()
+    .transform((v) => v.toUpperCase())
+    .pipe(z.enum(INSURANCE_EFFECTIVE_STATUSES))
+    .optional(),
+  storedStatus: z
+    .string()
+    .trim()
+    .transform((v) => v.toUpperCase())
+    .pipe(z.enum(INSURANCE_STORED_STATUSES))
+    .optional(),
+  includeArchived: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
+  sortBy: z
+    .enum(['renewalDate', 'endDate', 'premiumAmount', 'sumInsured', 'policyName', 'createdAt'])
+    .optional()
+    .default('renewalDate'),
+  sortOrder: z
+    .string()
+    .trim()
+    .transform((v) => v.toLowerCase())
+    .pipe(z.enum(['asc', 'desc']))
+    .optional()
+    .default('asc'),
+  page: z.coerce.number().int().min(1).max(10000).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+  renewalWindowDays: z.coerce.number().int().min(1).max(365).optional().default(30),
+});
+
+export const listInsurancePaymentsQuerySchema = z.object({
+  policyId: z.string().uuid('Invalid policy ID').optional(),
+  policyTermId: z.string().uuid('Invalid policy term ID').optional(),
+  paymentMethod: z
+    .string()
+    .trim()
+    .transform((v) => v.toUpperCase())
+    .pipe(z.enum(INSURANCE_PAYMENT_METHODS))
+    .optional(),
+  startDate: insuranceDateField('Start date').optional(),
+  endDate: insuranceDateField('End date').optional(),
+  page: z.coerce.number().int().min(1).max(10000).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+});
+
+
