@@ -50,6 +50,9 @@ export const normalizeNavView = (view: NavView | string): NavView => {
   ) {
     return 'tax';
   }
+  if (v === 'insurance' || v === 'insurancepolicies' || v === 'policies') {
+    return 'insurance';
+  }
   return view as NavView;
 };
 
@@ -94,6 +97,8 @@ export const getViewTitle = (currentView: NavView): string => {
     case 'tax':
     case 'capital-gains':
       return 'Tax & Capital Gains Schedule';
+    case 'insurance':
+      return 'Insurance Policies';
     case 'settings':
       return 'Settings & Database';
     default:

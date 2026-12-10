@@ -35,6 +35,23 @@ import {
   ImportCommitResult,
   InstrumentIdentifierHistory,
   IdentifierChangePreview,
+  InsurancePolicy,
+  InsurancePolicyDetail,
+  InsuranceDashboardData,
+  InsuranceRenewalsData,
+  InsurancePremiumPayment,
+  InsurancePaginatedResult,
+  InsurancePolicyListParams,
+  InsurancePaymentListParams,
+  CreateInsurancePolicyPayload,
+  UpdateInsurancePolicyPayload,
+  AmendInsuranceTermPayload,
+  AmendInsuranceTermResult,
+  RenewInsurancePolicyPayload,
+  RenewInsurancePolicyResult,
+  RecordInsurancePaymentPayload,
+  RecordInsurancePaymentResult,
+  DeleteInsurancePolicyResult,
 } from '../types/index.ts';
 
 const LEGACY_TOKEN_KEY = 'finance_tracker_jwt_token';
@@ -485,6 +502,7 @@ interface InternalRequestConfig {
   skipCsrfClearOn401?: boolean;
   skipUnauthorizedForErrorMessage?: string;
   timeoutMs?: number;
+  returnEnvelope?: boolean;
 }
 
 async function request<T>(
@@ -578,6 +596,10 @@ async function request<T>(
         undefined,
         data.code
       );
+    }
+
+    if (config.returnEnvelope) {
+      return data as unknown as T;
     }
 
     return (data.data !== undefined ? data.data : data) as T;
@@ -1457,6 +1479,189 @@ export const api = {
         `/api/tax/export?financialYear=${encodeURIComponent(financialYear)}&format=${format}`,
         'Export failed'
       );
+    },
+  },
+  insurance: {
+    getDashboard: (renewalWindowDays?: number, options?: ApiRequestOptions) => {
+      const sp = new URLSearchParams();
+      if (renewalWindowDays !== undefined) {
+        sp.append('renewalWindowDays', String(renewalWindowDays));
+      }
+      const qs = sp.toString();
+      return request<InsuranceDashboardData>(
+        `/api/insurance/dashboard${qs ? '?' + qs : ''}`,
+        { method: 'GET', signal: options?.signal },
+        { timeoutMs: options?.timeoutMs }
+      );
+    },
+    getRenewals: (days?: number, options?: ApiRequestOptions) => {
+      const sp = new URLSearchParams();
+      if (days !== undefined) {
+        sp.append('days', String(days));
+      }
+      const qs = sp.toString();
+      return request<InsuranceRenewalsData>(
+        `/api/insurance/renewals${qs ? '?' + qs : ''}`,
+        { method: 'GET', signal: options?.signal },
+        { timeoutMs: options?.timeoutMs }
+      );
+    },
+    listPolicies: (params?: InsurancePolicyListParams, options?: ApiRequestOptions) => {
+      const sp = new URLSearchParams();
+      if (params) {
+        if (params.search && params.search.trim()) sp.append('search', params.search.trim());
+        if (params.policyType) sp.append('policyType', params.policyType);
+        if (params.status) sp.append('status', params.status);
+        if (params.storedStatus) sp.append('storedStatus', params.storedStatus);
+        if (params.includeArchived !== undefined) {
+          sp.append('includeArchived', String(params.includeArchived));
+        }
+        if (params.sortBy) sp.append('sortBy', params.sortBy);
+        if (params.sortOrder) sp.append('sortOrder', params.sortOrder);
+        if (params.page !== undefined) sp.append('page', String(params.page));
+        if (params.limit !== undefined) sp.append('limit', String(params.limit));
+        if (params.renewalWindowDays !== undefined) {
+          sp.append('renewalWindowDays', String(params.renewalWindowDays));
+        }
+      }
+      const qs = sp.toString();
+      return request<InsurancePaginatedResult<InsurancePolicy>>(
+        `/api/insurance/policies${qs ? '?' + qs : ''}`,
+        { method: 'GET', signal: options?.signal },
+        { timeoutMs: options?.timeoutMs }
+      );
+    },
+    getPolicyDetail: (id: string, renewalWindowDays?: number, options?: ApiRequestOptions) => {
+      const sp = new URLSearchParams();
+      if (renewalWindowDays !== undefined) {
+        sp.append('renewalWindowDays', String(renewalWindowDays));
+      }
+      const qs = sp.toString();
+      return request<InsurancePolicyDetail>(
+        `/api/insurance/policies/${encodeURIComponent(id)}${qs ? '?' + qs : ''}`,
+        { method: 'GET', signal: options?.signal },
+        { timeoutMs: options?.timeoutMs }
+      );
+    },
+    createPolicy: (body: CreateInsurancePolicyPayload) =>
+      request<InsurancePolicyDetail>('/api/insurance/policies', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    updatePolicy: (id: string, body: UpdateInsurancePolicyPayload) =>
+      request<InsurancePolicy>(`/api/insurance/policies/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
+    amendCurrentTerm: (id: string, body: AmendInsuranceTermPayload) =>
+      request<AmendInsuranceTermResult>(
+        `/api/insurance/policies/${encodeURIComponent(id)}/terms/amend`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }
+      ),
+    renewPolicy: (id: string, body: RenewInsurancePolicyPayload) =>
+      request<RenewInsurancePolicyResult>(
+        `/api/insurance/policies/${encodeURIComponent(id)}/renew`,
+        {
+          method: 'POST',
+          headers: body.idempotencyKey ? { 'Idempotency-Key': body.idempotencyKey } : undefined,
+          body: JSON.stringify(body),
+        }
+      ),
+    archivePolicy: (id: string) =>
+      request<InsurancePolicy>(`/api/insurance/policies/${encodeURIComponent(id)}/archive`, {
+        method: 'POST',
+      }),
+    restorePolicy: (id: string) =>
+      request<InsurancePolicy>(`/api/insurance/policies/${encodeURIComponent(id)}/restore`, {
+        method: 'POST',
+      }),
+    deletePolicy: async (
+      id: string,
+      mode: 'auto' | 'archive' | 'delete' = 'auto'
+    ): Promise<DeleteInsurancePolicyResult> => {
+      const sp = new URLSearchParams();
+      if (mode) sp.append('mode', mode);
+      const envelope = await request<{
+        success: boolean;
+        action: 'ARCHIVED' | 'DELETED';
+        message: string;
+        data: InsurancePolicy | null;
+      }>(
+        `/api/insurance/policies/${encodeURIComponent(id)}?${sp.toString()}`,
+        { method: 'DELETE' },
+        { returnEnvelope: true }
+      );
+      return {
+        action: envelope.action,
+        message: envelope.message,
+        policy: envelope.data ?? null,
+      };
+    },
+    listPayments: (params?: InsurancePaymentListParams, options?: ApiRequestOptions) => {
+      const sp = new URLSearchParams();
+      if (params) {
+        if (params.policyId) sp.append('policyId', params.policyId);
+        if (params.policyTermId) sp.append('policyTermId', params.policyTermId);
+        if (params.paymentMethod) sp.append('paymentMethod', params.paymentMethod);
+        if (params.startDate) sp.append('startDate', params.startDate);
+        if (params.endDate) sp.append('endDate', params.endDate);
+        if (params.page !== undefined) sp.append('page', String(params.page));
+        if (params.limit !== undefined) sp.append('limit', String(params.limit));
+      }
+      const qs = sp.toString();
+      return request<InsurancePaginatedResult<InsurancePremiumPayment>>(
+        `/api/insurance/payments${qs ? '?' + qs : ''}`,
+        { method: 'GET', signal: options?.signal },
+        { timeoutMs: options?.timeoutMs }
+      );
+    },
+    listPolicyPayments: (
+      policyId: string,
+      params?: Omit<InsurancePaymentListParams, 'policyId'>,
+      options?: ApiRequestOptions
+    ) => {
+      const sp = new URLSearchParams();
+      if (params) {
+        if (params.policyTermId) sp.append('policyTermId', params.policyTermId);
+        if (params.paymentMethod) sp.append('paymentMethod', params.paymentMethod);
+        if (params.startDate) sp.append('startDate', params.startDate);
+        if (params.endDate) sp.append('endDate', params.endDate);
+        if (params.page !== undefined) sp.append('page', String(params.page));
+        if (params.limit !== undefined) sp.append('limit', String(params.limit));
+      }
+      const qs = sp.toString();
+      return request<InsurancePaginatedResult<InsurancePremiumPayment>>(
+        `/api/insurance/policies/${encodeURIComponent(policyId)}/payments${qs ? '?' + qs : ''}`,
+        { method: 'GET', signal: options?.signal },
+        { timeoutMs: options?.timeoutMs }
+      );
+    },
+    recordPayment: async (
+      policyId: string,
+      body: RecordInsurancePaymentPayload
+    ): Promise<RecordInsurancePaymentResult> => {
+      const envelope = await request<{
+        success: boolean;
+        message: string;
+        deduplicated?: boolean;
+        data: InsurancePremiumPayment;
+      }>(
+        `/api/insurance/policies/${encodeURIComponent(policyId)}/payments`,
+        {
+          method: 'POST',
+          headers: body.idempotencyKey ? { 'Idempotency-Key': body.idempotencyKey } : undefined,
+          body: JSON.stringify(body),
+        },
+        { returnEnvelope: true }
+      );
+      return {
+        payment: envelope.data,
+        deduplicated: Boolean(envelope.deduplicated),
+        message: envelope.message || 'Premium payment recorded successfully',
+      };
     },
   },
 };

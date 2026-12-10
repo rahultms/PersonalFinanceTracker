@@ -924,3 +924,329 @@ export interface ImportCommitResult {
   summary: ImportCommitSummary;
 }
 
+// ============================================================================
+// PHASE 12A: INSURANCE MANAGEMENT TYPES
+// ============================================================================
+
+export type InsurancePolicyType =
+  | 'HEALTH'
+  | 'LIFE'
+  | 'TERM'
+  | 'VEHICLE'
+  | 'HOME'
+  | 'OTHER';
+
+export type InsurancePremiumFrequency =
+  | 'MONTHLY'
+  | 'QUARTERLY'
+  | 'HALF_YEARLY'
+  | 'ANNUAL'
+  | 'SINGLE';
+
+export type InsuranceStoredStatus = 'ACTIVE' | 'LAPSED' | 'CANCELLED' | 'ARCHIVED';
+export type InsuranceManualEditableStatus = 'ACTIVE' | 'LAPSED' | 'CANCELLED';
+export type InsuranceEffectiveStatus =
+  | 'ACTIVE'
+  | 'EXPIRED'
+  | 'LAPSED'
+  | 'CANCELLED'
+  | 'ARCHIVED';
+
+export type InsuranceRenewalStatus =
+  | 'CURRENT'
+  | 'UPCOMING'
+  | 'RENEWAL_OVERDUE'
+  | 'EXPIRED'
+  | 'LAPSED'
+  | 'NOT_APPLICABLE';
+
+export type InsuranceTermStatus = 'ACTIVE' | 'RENEWED' | 'EXPIRED' | 'CANCELLED';
+export type InsuranceRenewalType = 'CONTIGUOUS' | 'EARLY' | 'GAP' | 'REINSTATEMENT';
+
+export type InsurancePaymentMethod =
+  | 'UPI'
+  | 'NET_BANKING'
+  | 'CREDIT_CARD'
+  | 'DEBIT_CARD'
+  | 'AUTO_DEBIT'
+  | 'BANK_TRANSFER'
+  | 'CHEQUE'
+  | 'CASH'
+  | 'OTHER';
+
+export interface InsurancePolicy {
+  id: string;
+  userId: string;
+  policyName: string;
+  provider: string;
+  policyNumber: string;
+  policyType: InsurancePolicyType;
+  insuredMembers: string | null;
+  sumInsured: string;
+  premiumAmount: string;
+  premiumFrequency: InsurancePremiumFrequency;
+  startDate: string;
+  endDate: string;
+  renewalDate: string;
+  nomineeName: string | null;
+  nomineeRelation: string | null;
+  nomineeContact: string | null;
+  notes: string | null;
+  status: InsuranceStoredStatus;
+  effectiveStatus: InsuranceEffectiveStatus;
+  renewalStatus: InsuranceRenewalStatus;
+  isTermExpired: boolean;
+  daysUntilRenewal: number;
+  daysUntilExpiry: number;
+  archivedFromStatus: InsuranceManualEditableStatus | null;
+  archivedAt: string | null;
+  isActive: boolean;
+  currentTermId: string | null;
+  annualizedPremium: string;
+  currentTermPaymentCount: number;
+  isCurrentTermLocked: boolean;
+  termCount: number;
+  paymentCount: number;
+  amendmentCount: number;
+  totalPaidAmount: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InsurancePolicyTerm {
+  id: string;
+  userId: string;
+  policyId: string;
+  termNumber: number;
+  startDate: string;
+  endDate: string;
+  renewalDate: string;
+  sumInsured: string;
+  premiumAmount: string;
+  premiumFrequency: InsurancePremiumFrequency;
+  termStatus: InsuranceTermStatus;
+  renewedAt: string | null;
+  notes: string | null;
+  paymentCount: number;
+  totalPaidAmount: string;
+  gapDaysFromPreviousTerm: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InsuranceTermSnapshot {
+  startDate: string;
+  endDate: string;
+  renewalDate: string;
+  sumInsured: string;
+  premiumAmount: string;
+  premiumFrequency: InsurancePremiumFrequency;
+}
+
+export interface InsuranceTermAmendment {
+  id: string;
+  userId: string;
+  policyId: string;
+  policyTermId: string;
+  termNumber?: number;
+  reason: string;
+  previousValues: InsuranceTermSnapshot;
+  newValues: InsuranceTermSnapshot;
+  amendedAt: string;
+}
+
+export interface InsurancePremiumPayment {
+  id: string;
+  userId: string;
+  policyId: string;
+  policyTermId: string;
+  policyName?: string;
+  provider?: string;
+  policyNumber?: string;
+  policyType?: InsurancePolicyType;
+  termNumber?: number;
+  paymentDate: string;
+  amountPaid: string;
+  paymentMethod: InsurancePaymentMethod;
+  referenceNumber: string | null;
+  billingPeriodStart: string | null;
+  billingPeriodEnd: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InsurancePolicyDetail extends InsurancePolicy {
+  terms: InsurancePolicyTerm[];
+  amendments: InsuranceTermAmendment[];
+  payments: InsurancePremiumPayment[];
+}
+
+export interface InsuranceTypeDistributionItem {
+  policyType: InsurancePolicyType;
+  count: number;
+  totalSumInsured: string;
+  annualizedPremium: string;
+  percentage: number;
+}
+
+export interface InsuranceDashboardData {
+  asOfDate: string;
+  renewalWindowDays: number;
+  totalActivePolicies: number;
+  totalSumInsured: string;
+  annualizedPremium: string;
+  totalPaidAllTime: string;
+  totalPaidYtd: string;
+  upcomingRenewalsCount: number;
+  overdueRenewalsCount: number;
+  expiredPoliciesCount: number;
+  lapsedPoliciesCount: number;
+  cancelledPoliciesCount: number;
+  archivedPoliciesCount: number;
+  distributionByType: InsuranceTypeDistributionItem[];
+  upcomingRenewals: InsurancePolicy[];
+  overdueRenewals: InsurancePolicy[];
+  recentPayments: InsurancePremiumPayment[];
+}
+
+export interface InsuranceRenewalsData {
+  asOfDate: string;
+  windowDays: number;
+  upcomingRenewals: InsurancePolicy[];
+  overdueRenewals: InsurancePolicy[];
+  expiredPolicies: InsurancePolicy[];
+  lapsedPolicies: InsurancePolicy[];
+}
+
+export interface InsurancePaginatedResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface InsurancePolicyListParams {
+  search?: string;
+  policyType?: InsurancePolicyType;
+  status?: InsuranceEffectiveStatus;
+  storedStatus?: InsuranceStoredStatus;
+  includeArchived?: boolean;
+  sortBy?: 'renewalDate' | 'endDate' | 'premiumAmount' | 'sumInsured' | 'policyName' | 'createdAt';
+  sortOrder?: 'asc' | 'desc';
+  page?: number;
+  limit?: number;
+  renewalWindowDays?: number;
+}
+
+export interface InsurancePaymentListParams {
+  policyId?: string;
+  policyTermId?: string;
+  paymentMethod?: InsurancePaymentMethod;
+  startDate?: string;
+  endDate?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface CreateInsurancePolicyPayload {
+  policyName: string;
+  provider: string;
+  policyNumber: string;
+  policyType: InsurancePolicyType;
+  insuredMembers?: string | null;
+  sumInsured: string;
+  premiumAmount: string;
+  premiumFrequency: InsurancePremiumFrequency;
+  startDate: string;
+  endDate: string;
+  renewalDate: string;
+  nomineeName?: string | null;
+  nomineeRelation?: string | null;
+  nomineeContact?: string | null;
+  notes?: string | null;
+  status?: InsuranceManualEditableStatus;
+}
+
+export interface UpdateInsurancePolicyPayload {
+  policyName?: string;
+  provider?: string;
+  policyNumber?: string;
+  policyType?: InsurancePolicyType;
+  insuredMembers?: string | null;
+  nomineeName?: string | null;
+  nomineeRelation?: string | null;
+  nomineeContact?: string | null;
+  notes?: string | null;
+  status?: InsuranceManualEditableStatus;
+  sumInsured?: string;
+  premiumAmount?: string;
+  premiumFrequency?: InsurancePremiumFrequency;
+  startDate?: string;
+  endDate?: string;
+  renewalDate?: string;
+}
+
+export interface AmendInsuranceTermPayload {
+  reason: string;
+  startDate?: string;
+  endDate?: string;
+  renewalDate?: string;
+  sumInsured?: string;
+  premiumAmount?: string;
+  premiumFrequency?: InsurancePremiumFrequency;
+}
+
+export interface AmendInsuranceTermResult {
+  policy: InsurancePolicy;
+  term: InsurancePolicyTerm;
+  amendment: InsuranceTermAmendment;
+}
+
+export interface RenewInsurancePolicyPayload {
+  startDate: string;
+  endDate: string;
+  renewalDate: string;
+  sumInsured?: string;
+  premiumAmount?: string;
+  premiumFrequency?: InsurancePremiumFrequency;
+  notes?: string | null;
+  reinstateLapsed?: boolean;
+  idempotencyKey?: string | null;
+}
+
+export interface RenewInsurancePolicyResult {
+  policy: InsurancePolicy;
+  newTerm: InsurancePolicyTerm;
+  previousTerm: InsurancePolicyTerm | null;
+  gapDays: number;
+  renewalType: InsuranceRenewalType;
+  deduplicated: boolean;
+}
+
+export interface RecordInsurancePaymentPayload {
+  paymentDate: string;
+  amountPaid: string;
+  paymentMethod: InsurancePaymentMethod;
+  referenceNumber?: string | null;
+  policyTermId?: string | null;
+  billingPeriodStart?: string | null;
+  billingPeriodEnd?: string | null;
+  notes?: string | null;
+  idempotencyKey?: string | null;
+}
+
+export interface RecordInsurancePaymentResult {
+  payment: InsurancePremiumPayment;
+  deduplicated: boolean;
+  message: string;
+}
+
+export interface DeleteInsurancePolicyResult {
+  action: 'ARCHIVED' | 'DELETED';
+  message: string;
+  policy: InsurancePolicy | null;
+}
+
+

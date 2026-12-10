@@ -16,6 +16,7 @@ import { InvestmentTransactionsView } from '../features/investments/pages/Invest
 import { SIPManagementView } from '../features/investments/pages/SIPManagementView.tsx';
 import { InvestmentGoalsView } from '../features/investments/pages/InvestmentGoalsView.tsx';
 import { TaxReportView } from '../features/investments/pages/TaxReportView.tsx';
+import { InsuranceView } from '../features/insurance/pages/InsuranceView.tsx';
 import { FutureModulePlaceholder } from '../features/future/pages/FutureModulePlaceholder.tsx';
 import { NavView } from './routes/routeConfig.ts';
 import { TransactionType, InvestmentTransactionType } from '../types/index.ts';
@@ -173,7 +174,13 @@ export const AppRoutes: React.FC<AppRoutesProps> = ({
         </ErrorBoundary>
       )}
 
-      {['insurance', 'reminders', 'reports', 'ai-assistant'].includes(currentView) && (
+      {currentView === 'insurance' && (
+        <ErrorBoundary fallbackTitle="Unable to load Insurance Policies" onReset={onTriggerRefresh}>
+          <InsuranceView key={refreshKey} />
+        </ErrorBoundary>
+      )}
+
+      {['reminders', 'reports', 'ai-assistant'].includes(currentView) && (
         <ErrorBoundary fallbackTitle="Unable to load module preview" onReset={onTriggerRefresh}>
           <FutureModulePlaceholder
             key={refreshKey}

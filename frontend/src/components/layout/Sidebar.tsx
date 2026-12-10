@@ -435,41 +435,60 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
 
-          {/* Plan & Future Roadmap */}
+          {/* Plan & Wealth Modules */}
           <div>
             <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
               Wealth Modules
             </p>
             <div className="space-y-1">
               {[
-                { id: 'insurance', label: 'Insurance', icon: ShieldCheck },
-                { id: 'reminders', label: 'Reminders', icon: Bell },
+                { id: 'insurance', label: 'Insurance', icon: ShieldCheck, isPreview: false },
+                { id: 'reminders', label: 'Reminders', icon: Bell, isPreview: true },
               ].map((item) => {
                 const Icon = item.icon;
-                const isActive = currentView === item.id;
+                const isActive = isNavViewActive(currentView, item.id);
                 return (
                   <button
                     key={item.id}
                     id={`nav-item-${item.id}`}
+                    data-testid={`nav-item-${item.id}`}
+                    data-nav={item.id}
+                    data-view={item.id}
+                    aria-label={item.label}
+                    aria-current={isActive ? 'page' : undefined}
                     type="button"
                     onClick={() => {
                       onSelectView(item.id as NavView);
                       onClose();
                     }}
                     className={cn(
-                      'w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all text-left cursor-pointer group min-h-[44px] sm:min-h-[38px]',
+                      'w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px]',
+                      item.isPreview ? 'text-xs sm:min-h-[38px]' : 'text-sm sm:min-h-[40px]',
                       isActive
-                        ? 'bg-slate-100 text-slate-900 border border-slate-200 dark:bg-[#141724] dark:text-slate-200 dark:border-white/[0.1]'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent dark:text-slate-400 dark:hover:text-slate-300 dark:hover:bg-white/[0.03]'
+                        ? item.isPreview
+                          ? 'bg-slate-100 text-slate-900 border border-slate-200 dark:bg-[#141724] dark:text-slate-200 dark:border-white/[0.1]'
+                          : 'bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.04] border border-transparent'
                     )}
                   >
-                    <div className="flex items-center gap-2.5 truncate">
-                      <Icon className="w-4 h-4 text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300 shrink-0" />
+                    <div className="flex items-center gap-3 truncate">
+                      <Icon
+                        className={cn(
+                          'w-4 h-4 transition-colors shrink-0',
+                          isActive && !item.isPreview
+                            ? 'text-violet-600 dark:text-violet-400'
+                            : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                        )}
+                      />
                       <span className="truncate">{item.label}</span>
                     </div>
-                    <span className="text-[9px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 dark:bg-[#141724] dark:text-slate-400 dark:border-white/[0.06] shrink-0">
-                      Preview
-                    </span>
+                    {item.isPreview ? (
+                      <span className="text-[9px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 dark:bg-[#141724] dark:text-slate-400 dark:border-white/[0.06] shrink-0">
+                        Preview
+                      </span>
+                    ) : isActive ? (
+                      <span className="w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400 shrink-0" />
+                    ) : null}
                   </button>
                 );
               })}
