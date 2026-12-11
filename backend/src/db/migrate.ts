@@ -155,9 +155,9 @@ export async function runMigrations(options: RunMigrationsOptions = {}) {
       user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
       asset_type TEXT NOT NULL,
-      purchase_value NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+      purchase_value NUMERIC(18, 2),
       current_value NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
-      purchase_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      purchase_date TIMESTAMPTZ,
       notes TEXT,
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -167,6 +167,11 @@ export async function runMigrations(options: RunMigrationsOptions = {}) {
     ALTER TABLE assets ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE assets ADD COLUMN IF NOT EXISTS notes TEXT;
     ALTER TABLE assets ADD COLUMN IF NOT EXISTS asset_type TEXT;
+    -- Phase 13 Batch 1 (HIGH-02): Allow optional NULL purchase_value and purchase_date without altering existing rows
+    ALTER TABLE assets ALTER COLUMN purchase_value DROP NOT NULL;
+    ALTER TABLE assets ALTER COLUMN purchase_value DROP DEFAULT;
+    ALTER TABLE assets ALTER COLUMN purchase_date DROP NOT NULL;
+    ALTER TABLE assets ALTER COLUMN purchase_date DROP DEFAULT;
     -- Backfill asset_type if type column was present
     DO $$
     BEGIN

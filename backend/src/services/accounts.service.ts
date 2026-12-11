@@ -45,9 +45,17 @@ export class AccountsService {
     currency?: string;
     isActive?: boolean;
   }) {
+    const openingBalanceDec = new Decimal(String(data.openingBalance ?? '0').trim());
+    if (!openingBalanceDec.isFinite()) {
+      throw new Error('Opening balance must be a valid number.');
+    }
+    if (data.type !== 'CREDIT_CARD' && openingBalanceDec.lessThan(0)) {
+      throw new Error('Opening balance must be a valid non-negative number for non-credit-card accounts.');
+    }
+
     const client = await getRawPgClient();
     // Rule 1: Current balance initialized strictly from opening balance upon creation. Transactions are the source of truth.
-    const initialBalance = data.openingBalance;
+    const normalizedOpeningBalance = openingBalanceDec.toFixed(2);
 
     const result = await client.query(
       `INSERT INTO accounts (id, user_id, name, type, institution, opening_balance, current_balance, currency, is_active)
@@ -62,8 +70,8 @@ export class AccountsService {
         data.name.trim(),
         data.type,
         data.institution?.trim() || null,
-        data.openingBalance,
-        initialBalance,
+        normalizedOpeningBalance,
+        normalizedOpeningBalance,
         data.currency || 'INR',
         data.isActive !== undefined ? data.isActive : true,
       ]
@@ -95,7 +103,7 @@ export class AccountsService {
     }
     if (data.institution !== undefined) {
       updates.push(`institution = $${idx++}`);
-      values.push(data.institution ? data.institution.trim() : null);
+      values.push(data.institution?.trim() || null);
     }
     if (data.currency !== undefined) {
       updates.push(`currency = $${idx++}`);

@@ -1,4 +1,22 @@
+import Decimal from 'decimal.js';
 import { getRawPgClient } from '../db/index.ts';
+
+function normalizeInterestRate(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error('Interest rate must be a valid percentage between 0 and 100');
+  }
+  let rate: Decimal;
+  try {
+    rate = new Decimal(trimmed);
+  } catch {
+    throw new Error('Interest rate must be a valid percentage between 0 and 100');
+  }
+  if (!rate.isFinite() || rate.lessThan(0) || rate.greaterThan(100)) {
+    throw new Error('Interest rate must be a valid percentage between 0 and 100');
+  }
+  return rate.toFixed(2);
+}
 
 export class LiabilitiesService {
   static async getUserLiabilities(userId: string, options?: { includeInactive?: boolean }) {
@@ -59,6 +77,9 @@ export class LiabilitiesService {
       throw new Error('Credit cards are tracked as accounts and cannot be added as separate liabilities.');
     }
 
+    const normalizedInterestRate =
+      data.interestRate !== undefined ? normalizeInterestRate(data.interestRate) : '0.00';
+
     const client = await getRawPgClient();
     const result = await client.query(
       `INSERT INTO liabilities (id, user_id, name, type, principal_amount, outstanding_amount, interest_rate, emi_amount, start_date, end_date, notes, is_active)
@@ -77,7 +98,7 @@ export class LiabilitiesService {
         data.type,
         data.principalAmount,
         data.outstandingAmount,
-        data.interestRate || '0.00',
+        normalizedInterestRate,
         data.emiAmount || null,
         data.startDate || null,
         data.endDate || null,
@@ -100,6 +121,10 @@ export class LiabilitiesService {
     notes?: string | null;
     isActive?: boolean;
   }) {
+    if (data.type === 'CREDIT_CARD') {
+      throw new Error('Credit cards are tracked as accounts and cannot be added as separate liabilities.');
+    }
+
     const client = await getRawPgClient();
     await this.getLiabilityById(userId, liabilityId);
 
@@ -125,7 +150,7 @@ export class LiabilitiesService {
     }
     if (data.interestRate !== undefined) {
       updates.push(`interest_rate = $${idx++}`);
-      values.push(data.interestRate);
+      values.push(normalizeInterestRate(data.interestRate));
     }
     if (data.emiAmount !== undefined) {
       updates.push(`emi_amount = $${idx++}`);

@@ -28,9 +28,34 @@ export const isNonNegativeDecimalString = (val: unknown): boolean => {
 const decimalString = (name: string) =>
   z
     .string()
+    .trim()
     .refine(isNonNegativeDecimalString, {
       message: `${name} must be a valid non-negative number`,
     });
+
+const signedDecimalString = (name: string) =>
+  z
+    .string()
+    .trim()
+    .refine(isDecimalString, {
+      message: `${name} must be a valid number`,
+    });
+
+const validDateString = (name: string) =>
+  z
+    .string()
+    .trim()
+    .min(1, `${name} must be a valid date`)
+    .refine((val) => !isNaN(Date.parse(val)), {
+      message: `${name} must be a valid date`,
+    });
+
+const isPercentageDecimalString = (val: string): boolean => {
+  const trimmed = val.trim();
+  if (!trimmed || !isDecimalString(trimmed)) return false;
+  const d = new Decimal(trimmed);
+  return d.greaterThanOrEqualTo(0) && d.lessThanOrEqualTo(100);
+};
 
 export const quantityString = (fieldName = 'Quantity') =>
   z
@@ -101,31 +126,68 @@ export const passwordResetConfirmSchema = z.object({
 // ============================================================================
 // ACCOUNT SCHEMAS (CURRENT BALANCE IS READ-ONLY & EXCLUDED)
 // ============================================================================
-export const accountSchema = z.object({
-  name: z.string().min(1, 'Account name is required').max(100),
-  type: z.enum(['BANK', 'CASH', 'CREDIT_CARD', 'INVESTMENT', 'LOAN', 'OTHER']),
-  openingBalance: decimalString('Opening balance').default('0.00'),
-  currency: z.string().min(3).max(5).default('INR'),
-  color: z.string().max(20).optional().nullable(),
-  icon: z.string().max(50).optional().nullable(),
-  notes: z.string().max(1000).optional().nullable(),
-  creditLimit: z.string().optional().nullable(),
-  isArchived: z.boolean().default(false),
-  isActive: z.boolean().default(true),
-});
+const accountTypeEnum = z.enum([
+  'BANK',
+  'CASH',
+  'CREDIT_CARD',
+  'WALLET',
+  'INVESTMENT',
+  'LOAN',
+  'OTHER',
+]);
 
-export const updateAccountSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  type: z.enum(['BANK', 'CASH', 'CREDIT_CARD', 'INVESTMENT', 'LOAN', 'OTHER']).optional(),
-  openingBalance: decimalString('Opening balance').optional(),
-  currency: z.string().min(3).max(5).optional(),
-  color: z.string().max(20).optional().nullable(),
-  icon: z.string().max(50).optional().nullable(),
-  notes: z.string().max(1000).optional().nullable(),
-  creditLimit: z.string().optional().nullable(),
-  isArchived: z.boolean().optional(),
-  isActive: z.boolean().optional(),
-});
+export const accountSchema = z
+  .object({
+    name: z.string().min(1, 'Account name is required').max(100),
+    type: accountTypeEnum,
+    institution: z.string().trim().max(120, 'Institution must be at most 120 characters').optional().nullable(),
+    openingBalance: signedDecimalString('Opening balance').default('0.00'),
+    currency: z.string().min(3).max(5).default('INR'),
+    color: z.string().max(20).optional().nullable(),
+    icon: z.string().max(50).optional().nullable(),
+    notes: z.string().max(1000).optional().nullable(),
+    creditLimit: z.string().optional().nullable(),
+    isArchived: z.boolean().default(false),
+    isActive: z.boolean().default(true),
+  })
+  .superRefine((data, ctx) => {
+    if (data.type !== 'CREDIT_CARD' && new Decimal(data.openingBalance).lessThan(0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['openingBalance'],
+        message: 'Opening balance must be a valid non-negative number for non-credit-card accounts',
+      });
+    }
+  });
+
+export const updateAccountSchema = z
+  .object({
+    name: z.string().min(1).max(100).optional(),
+    type: accountTypeEnum.optional(),
+    institution: z.string().trim().max(120, 'Institution must be at most 120 characters').optional().nullable(),
+    openingBalance: signedDecimalString('Opening balance').optional(),
+    currency: z.string().min(3).max(5).optional(),
+    color: z.string().max(20).optional().nullable(),
+    icon: z.string().max(50).optional().nullable(),
+    notes: z.string().max(1000).optional().nullable(),
+    creditLimit: z.string().optional().nullable(),
+    isArchived: z.boolean().optional(),
+    isActive: z.boolean().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.openingBalance !== undefined &&
+      data.type !== undefined &&
+      data.type !== 'CREDIT_CARD' &&
+      new Decimal(data.openingBalance).lessThan(0)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['openingBalance'],
+        message: 'Opening balance must be a valid non-negative number for non-credit-card accounts',
+      });
+    }
+  });
 
 // ============================================================================
 // CATEGORY SCHEMAS
@@ -167,9 +229,9 @@ export const updateTransactionSchema = transactionSchema.partial();
 export const assetSchema = z.object({
   name: z.string().min(1, 'Asset name is required').max(100),
   assetType: z.enum(['PROPERTY', 'VEHICLE', 'GOLD', 'ELECTRONICS', 'OTHER']),
-  purchaseValue: decimalString('Purchase value'),
+  purchaseValue: decimalString('Purchase value').optional().nullable(),
   currentValue: decimalString('Current value'),
-  purchaseDate: z.string().min(1, 'Purchase date is required'),
+  purchaseDate: validDateString('Purchase date').optional().nullable(),
   notes: z.string().max(1000).optional().nullable(),
   isActive: z.boolean().default(true),
 });
@@ -177,36 +239,39 @@ export const assetSchema = z.object({
 export const updateAssetSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   assetType: z.enum(['PROPERTY', 'VEHICLE', 'GOLD', 'ELECTRONICS', 'OTHER']).optional(),
-  purchaseValue: decimalString('Purchase value').optional(),
+  purchaseValue: decimalString('Purchase value').optional().nullable(),
   currentValue: decimalString('Current value').optional(),
-  purchaseDate: z.string().optional(),
+  purchaseDate: validDateString('Purchase date').optional().nullable(),
   notes: z.string().max(1000).optional().nullable(),
   isActive: z.boolean().optional(),
+});
+
+const liabilityTypeSchema = z.string().superRefine((val, ctx) => {
+  if (val === 'CREDIT_CARD') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Credit cards are tracked as accounts and cannot be added as separate liabilities.',
+    });
+    return;
+  }
+  if (!['HOME_LOAN', 'CAR_LOAN', 'PERSONAL_LOAN', 'OTHER'].includes(val)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Invalid liability type. Must be HOME_LOAN, CAR_LOAN, PERSONAL_LOAN, or OTHER.',
+    });
+  }
 });
 
 export const liabilitySchema = z
   .object({
     name: z.string().min(1, 'Liability / loan name is required').max(100),
-    type: z.string().superRefine((val, ctx) => {
-      if (val === 'CREDIT_CARD') {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Credit cards are tracked as accounts and cannot be added as separate liabilities.',
-        });
-        return;
-      }
-      if (!['HOME_LOAN', 'CAR_LOAN', 'PERSONAL_LOAN', 'OTHER'].includes(val)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Invalid liability type. Must be HOME_LOAN, CAR_LOAN, PERSONAL_LOAN, or OTHER.',
-        });
-      }
-    }),
+    type: liabilityTypeSchema,
     principalAmount: decimalString('Principal amount'),
     outstandingAmount: decimalString('Outstanding amount'),
     interestRate: z
       .string()
-      .refine((val) => val === '' || (!isNaN(Number(val)) && Number(val) >= 0 && Number(val) <= 100), {
+      .trim()
+      .refine(isPercentageDecimalString, {
         message: 'Interest rate must be a valid percentage between 0 and 100',
       })
       .optional(),
@@ -238,12 +303,13 @@ export const liabilitySchema = z
 export const updateLiabilitySchema = z
   .object({
     name: z.string().min(1).max(100).optional(),
-    type: z.enum(['HOME_LOAN', 'CAR_LOAN', 'PERSONAL_LOAN', 'CREDIT_CARD', 'OTHER']).optional(),
+    type: liabilityTypeSchema.optional(),
     principalAmount: decimalString('Principal amount').optional(),
     outstandingAmount: decimalString('Outstanding amount').optional(),
     interestRate: z
       .string()
-      .refine((val) => val === undefined || (!isNaN(Number(val)) && Number(val) >= 0 && Number(val) <= 100), {
+      .trim()
+      .refine(isPercentageDecimalString, {
         message: 'Interest rate must be a valid percentage between 0 and 100',
       })
       .optional(),

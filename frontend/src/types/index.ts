@@ -100,9 +100,9 @@ export interface Asset {
   userId: string;
   name: string;
   assetType: AssetType;
-  purchaseValue: string;
+  purchaseValue: string | null;
   currentValue: string;
-  purchaseDate: string;
+  purchaseDate: string | null;
   notes?: string | null;
   isActive: boolean;
   createdAt: string;

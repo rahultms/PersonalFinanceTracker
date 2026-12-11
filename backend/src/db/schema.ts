@@ -92,9 +92,9 @@ export const assets = pgTable('assets', {
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
   name: text('name').notNull(),
   assetType: text('asset_type').notNull(), // 'PROPERTY' | 'VEHICLE' | 'GOLD' | 'ELECTRONICS' | 'OTHER'
-  purchaseValue: numeric('purchase_value', { precision: 18, scale: 2 }).notNull(),
+  purchaseValue: numeric('purchase_value', { precision: 18, scale: 2 }),
   currentValue: numeric('current_value', { precision: 18, scale: 2 }).notNull(),
-  purchaseDate: timestamp('purchase_date', { withTimezone: true }).notNull(),
+  purchaseDate: timestamp('purchase_date', { withTimezone: true }),
   notes: text('notes'),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

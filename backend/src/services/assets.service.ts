@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { getRawPgClient } from '../db/index.ts';
 
 export class AssetsService {
@@ -42,13 +43,23 @@ export class AssetsService {
   static async createAsset(userId: string, data: {
     name: string;
     assetType: string;
-    purchaseValue: string;
+    purchaseValue?: string | null;
     currentValue: string;
-    purchaseDate: string;
+    purchaseDate?: string | null;
     notes?: string | null;
     isActive?: boolean;
   }) {
     const client = await getRawPgClient();
+    const normalizedPurchaseValue =
+      data.purchaseValue !== undefined && data.purchaseValue !== null
+        ? new Decimal(data.purchaseValue.trim()).toFixed(2)
+        : null;
+    const normalizedCurrentValue = new Decimal(data.currentValue.trim()).toFixed(2);
+    const normalizedPurchaseDate =
+      data.purchaseDate !== undefined && data.purchaseDate !== null
+        ? data.purchaseDate.trim()
+        : null;
+
     const result = await client.query(
       `INSERT INTO assets (id, user_id, name, asset_type, purchase_value, current_value, purchase_date, notes, is_active)
        VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8)
@@ -62,9 +73,9 @@ export class AssetsService {
         userId,
         data.name.trim(),
         data.assetType,
-        data.purchaseValue,
-        data.currentValue,
-        data.purchaseDate,
+        normalizedPurchaseValue,
+        normalizedCurrentValue,
+        normalizedPurchaseDate,
         data.notes ? data.notes.trim() : null,
         data.isActive !== undefined ? data.isActive : true,
       ]
@@ -75,9 +86,9 @@ export class AssetsService {
   static async updateAsset(userId: string, assetId: string, data: {
     name?: string;
     assetType?: string;
-    purchaseValue?: string;
+    purchaseValue?: string | null;
     currentValue?: string;
-    purchaseDate?: string;
+    purchaseDate?: string | null;
     notes?: string | null;
     isActive?: boolean;
   }) {
@@ -98,15 +109,17 @@ export class AssetsService {
     }
     if (data.purchaseValue !== undefined) {
       updates.push(`purchase_value = $${idx++}`);
-      values.push(data.purchaseValue);
+      values.push(
+        data.purchaseValue !== null ? new Decimal(data.purchaseValue.trim()).toFixed(2) : null
+      );
     }
     if (data.currentValue !== undefined) {
       updates.push(`current_value = $${idx++}`);
-      values.push(data.currentValue);
+      values.push(new Decimal(data.currentValue.trim()).toFixed(2));
     }
     if (data.purchaseDate !== undefined) {
       updates.push(`purchase_date = $${idx++}`);
-      values.push(data.purchaseDate);
+      values.push(data.purchaseDate !== null ? data.purchaseDate.trim() : null);
     }
     if (data.notes !== undefined) {
       updates.push(`notes = $${idx++}`);

@@ -28,13 +28,15 @@ export const AssetModal: React.FC<AssetModalProps> = ({
   onSuccess,
   assetToEdit,
 }) => {
-  const [name, setName] = useState('');
-  const [assetType, setAssetType] = useState<AssetType>('PROPERTY');
-  const [purchaseValue, setPurchaseValue] = useState('');
-  const [currentValue, setCurrentValue] = useState('');
-  const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().split('T')[0]);
-  const [notes, setNotes] = useState('');
-  const [isActive, setIsActive] = useState(true);
+  const [name, setName] = useState(assetToEdit?.name || '');
+  const [assetType, setAssetType] = useState<AssetType>(assetToEdit?.assetType || 'PROPERTY');
+  const [purchaseValue, setPurchaseValue] = useState(assetToEdit?.purchaseValue ?? '');
+  const [currentValue, setCurrentValue] = useState(assetToEdit?.currentValue || '');
+  const [purchaseDate, setPurchaseDate] = useState(
+    assetToEdit?.purchaseDate ? new Date(assetToEdit.purchaseDate).toISOString().split('T')[0] : ''
+  );
+  const [notes, setNotes] = useState(assetToEdit?.notes || '');
+  const [isActive, setIsActive] = useState(assetToEdit?.isActive !== undefined ? assetToEdit.isActive : true);
   const [isLoading, setIsLoading] = useState(false);
 
   const { success, error } = useToast();
@@ -43,12 +45,12 @@ export const AssetModal: React.FC<AssetModalProps> = ({
     if (assetToEdit) {
       setName(assetToEdit.name);
       setAssetType(assetToEdit.assetType || 'PROPERTY');
-      setPurchaseValue(assetToEdit.purchaseValue || '');
+      setPurchaseValue(assetToEdit.purchaseValue ?? '');
       setCurrentValue(assetToEdit.currentValue);
       setPurchaseDate(
         assetToEdit.purchaseDate
           ? new Date(assetToEdit.purchaseDate).toISOString().split('T')[0]
-          : new Date().toISOString().split('T')[0]
+          : ''
       );
       setNotes(assetToEdit.notes || '');
       setIsActive(assetToEdit.isActive !== undefined ? assetToEdit.isActive : true);
@@ -57,7 +59,7 @@ export const AssetModal: React.FC<AssetModalProps> = ({
       setAssetType('PROPERTY');
       setPurchaseValue('');
       setCurrentValue('');
-      setPurchaseDate(new Date().toISOString().split('T')[0]);
+      setPurchaseDate('');
       setNotes('');
       setIsActive(true);
     }
@@ -69,8 +71,14 @@ export const AssetModal: React.FC<AssetModalProps> = ({
       error('Asset name is required');
       return;
     }
-    if (!currentValue || isNaN(Number(currentValue)) || Number(currentValue) < 0) {
+    const trimmedCurrentValue = currentValue.trim();
+    if (!trimmedCurrentValue || isNaN(Number(trimmedCurrentValue)) || Number(trimmedCurrentValue) < 0) {
       error('Please enter a valid current valuation');
+      return;
+    }
+    const trimmedPurchaseValue = purchaseValue.trim();
+    if (trimmedPurchaseValue && (isNaN(Number(trimmedPurchaseValue)) || Number(trimmedPurchaseValue) < 0)) {
+      error('Please enter a valid non-negative purchase value');
       return;
     }
 
@@ -79,8 +87,8 @@ export const AssetModal: React.FC<AssetModalProps> = ({
       const payload = {
         name: name.trim(),
         assetType,
-        purchaseValue: purchaseValue ? Number(purchaseValue).toFixed(2) : null,
-        currentValue: Number(currentValue).toFixed(2),
+        purchaseValue: trimmedPurchaseValue ? trimmedPurchaseValue : null,
+        currentValue: trimmedCurrentValue,
         purchaseDate: purchaseDate ? new Date(purchaseDate).toISOString() : null,
         notes: notes.trim() || null,
         isActive,
