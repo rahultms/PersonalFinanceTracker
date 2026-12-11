@@ -1,4 +1,161 @@
+import Decimal from 'decimal.js';
 import { getRawPgClient, executeTransaction } from '../db/index.ts';
+import { ApiError } from '../middleware/error.middleware.ts';
+
+const DATE_ONLY_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_DATE_PREFIX_REGEX = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]|$)/;
+
+interface ParsedDateBound {
+  raw: string;
+  isDateOnly: boolean;
+  /** SQL parameter ISO timestamp */
+  sqlParam: string;
+  /** Operator for endDate ('<' for date-only exclusive next-day, '<=' for full ISO) */
+  endOperator: '<' | '<=';
+  /** Epoch ms representing the start of this bound (for ordering comparison) */
+  startMs: number;
+  /** Epoch ms representing the inclusive upper instant of this bound (for ordering comparison) */
+  inclusiveEndMs: number;
+}
+
+function assertValidCalendarDateParts(year: number, month: number, day: number, fieldName: string, raw: string): void {
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    throw new ApiError(400, `Invalid ${fieldName} '${raw}'. Expected a valid calendar date.`);
+  }
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    throw new ApiError(400, `Invalid ${fieldName} '${raw}'. Calendar date does not exist.`);
+  }
+}
+
+export function parseTransactionDateFilter(rawInput: string, fieldName: 'startDate' | 'endDate'): ParsedDateBound {
+  const raw = rawInput.trim();
+  if (!raw) {
+    throw new ApiError(400, `Invalid ${fieldName}: date value cannot be empty.`);
+  }
+
+  const dateOnlyMatch = raw.match(DATE_ONLY_REGEX);
+  if (dateOnlyMatch) {
+    const year = parseInt(dateOnlyMatch[1], 10);
+    const month = parseInt(dateOnlyMatch[2], 10);
+    const day = parseInt(dateOnlyMatch[3], 10);
+    assertValidCalendarDateParts(year, month, day, fieldName, raw);
+
+    const dayStartUtc = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+    const nextDayStartUtc = new Date(Date.UTC(year, month - 1, day + 1, 0, 0, 0, 0));
+
+    return {
+      raw,
+      isDateOnly: true,
+      sqlParam: fieldName === 'endDate' ? nextDayStartUtc.toISOString() : dayStartUtc.toISOString(),
+      endOperator: '<',
+      startMs: dayStartUtc.getTime(),
+      inclusiveEndMs: nextDayStartUtc.getTime() - 1,
+    };
+  }
+
+  const prefixMatch = raw.match(ISO_DATE_PREFIX_REGEX);
+  if (prefixMatch) {
+    const year = parseInt(prefixMatch[1], 10);
+    const month = parseInt(prefixMatch[2], 10);
+    const day = parseInt(prefixMatch[3], 10);
+    assertValidCalendarDateParts(year, month, day, fieldName, raw);
+  }
+
+  const parsedMs = Date.parse(raw);
+  if (Number.isNaN(parsedMs)) {
+    throw new ApiError(400, `Invalid ${fieldName} '${raw}'. Expected YYYY-MM-DD or valid ISO 8601 timestamp.`);
+  }
+
+  const iso = new Date(parsedMs).toISOString();
+  return {
+    raw,
+    isDateOnly: false,
+    sqlParam: iso,
+    endOperator: '<=',
+    startMs: parsedMs,
+    inclusiveEndMs: parsedMs,
+  };
+}
+
+function parsePositiveAmount(rawAmount: string): Decimal {
+  if (typeof rawAmount !== 'string' || !rawAmount.trim()) {
+    throw new ApiError(400, 'Amount must be a valid number greater than zero.');
+  }
+  let amountDec: Decimal;
+  try {
+    amountDec = new Decimal(rawAmount.trim());
+  } catch {
+    throw new ApiError(400, 'Amount must be a valid number greater than zero.');
+  }
+  if (!amountDec.isFinite() || amountDec.lte(0)) {
+    throw new ApiError(400, 'Amount must be greater than zero.');
+  }
+  return amountDec;
+}
+
+function parseValidTransactionDate(rawDate: string): string {
+  if (typeof rawDate !== 'string' || !rawDate.trim()) {
+    throw new ApiError(400, 'Transaction date must be a valid date.');
+  }
+  const trimmed = rawDate.trim();
+  const dateOnlyMatch = trimmed.match(DATE_ONLY_REGEX);
+  if (dateOnlyMatch) {
+    const year = parseInt(dateOnlyMatch[1], 10);
+    const month = parseInt(dateOnlyMatch[2], 10);
+    const day = parseInt(dateOnlyMatch[3], 10);
+    assertValidCalendarDateParts(year, month, day, 'transactionDate', trimmed);
+    return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0)).toISOString();
+  }
+  const parsedMs = Date.parse(trimmed);
+  if (Number.isNaN(parsedMs)) {
+    throw new ApiError(400, 'Transaction date must be a valid date.');
+  }
+  return trimmed;
+}
+
+interface LockedAccountRow {
+  id: string;
+  is_active: boolean;
+  current_balance: string;
+}
+
+/**
+ * Locks all referenced user accounts in deterministic ascending UUID order (`ORDER BY id ASC FOR UPDATE`)
+ * to prevent lock-order deadlocks across concurrent multi-account operations (such as transfers and account reassignments).
+ */
+async function lockUserAccountsInOrder(
+  client: any,
+  userId: string,
+  accountIds: Array<string | null | undefined>
+): Promise<Map<string, LockedAccountRow>> {
+  const uniqueSortedIds = Array.from(
+    new Set(accountIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
+  ).sort();
+
+  const locked = new Map<string, LockedAccountRow>();
+  if (uniqueSortedIds.length === 0) {
+    return locked;
+  }
+
+  const res = await client.query(
+    `SELECT id, is_active, current_balance::text as current_balance
+     FROM accounts
+     WHERE user_id = $1 AND id = ANY($2::uuid[])
+     ORDER BY id ASC
+     FOR UPDATE`,
+    [userId, uniqueSortedIds]
+  );
+
+  for (const row of res.rows) {
+    locked.set(row.id, row);
+  }
+  return locked;
+}
 
 export class TransactionsService {
   static async getTransactions(
@@ -33,14 +190,35 @@ export class TransactionsService {
       conditions.push(`t.category_id = $${idx++}`);
       values.push(filters.categoryId);
     }
-    if (filters?.startDate) {
-      conditions.push(`t.transaction_date >= $${idx++}`);
-      values.push(filters.startDate);
+
+    const parsedStart =
+      filters?.startDate !== undefined && filters.startDate !== ''
+        ? parseTransactionDateFilter(filters.startDate, 'startDate')
+        : null;
+    const parsedEnd =
+      filters?.endDate !== undefined && filters.endDate !== ''
+        ? parseTransactionDateFilter(filters.endDate, 'endDate')
+        : null;
+
+    if (parsedStart && parsedEnd) {
+      if (parsedStart.isDateOnly && parsedEnd.isDateOnly) {
+        if (parsedStart.raw > parsedEnd.raw) {
+          throw new ApiError(400, 'startDate cannot be later than endDate.');
+        }
+      } else if (parsedStart.startMs > parsedEnd.inclusiveEndMs) {
+        throw new ApiError(400, 'startDate cannot be later than endDate.');
+      }
     }
-    if (filters?.endDate) {
-      conditions.push(`t.transaction_date <= $${idx++}`);
-      values.push(filters.endDate);
+
+    if (parsedStart) {
+      conditions.push(`t.transaction_date >= $${idx++}::timestamptz`);
+      values.push(parsedStart.sqlParam);
     }
+    if (parsedEnd) {
+      conditions.push(`t.transaction_date ${parsedEnd.endOperator} $${idx++}::timestamptz`);
+      values.push(parsedEnd.sqlParam);
+    }
+
     if (filters?.search && filters.search.trim()) {
       conditions.push(
         `(t.description ILIKE $${idx} OR COALESCE(t.notes, '') ILIKE $${idx} OR COALESCE(a.name, '') ILIKE $${idx} OR COALESCE(c.name, '') ILIKE $${idx})`
@@ -153,39 +331,67 @@ export class TransactionsService {
     },
     existingClient?: any
   ) {
+    const amountDec = parsePositiveAmount(data.amount);
+    const normalizedAmount = amountDec.toFixed(2);
+    const normalizedDate = parseValidTransactionDate(data.transactionDate);
+    const normalizedDescription = typeof data.description === 'string' ? data.description.trim() : '';
+    if (!normalizedDescription) {
+      throw new ApiError(400, 'Description is required.');
+    }
+
+    if (data.type === 'TRANSFER') {
+      if (!data.destinationAccountId) {
+        throw new ApiError(400, 'Destination account is required for transfers.');
+      }
+      if (data.destinationAccountId === data.accountId) {
+        throw new ApiError(400, 'Source and destination accounts must be different.');
+      }
+      if (data.categoryId) {
+        throw new ApiError(400, 'Transfer transactions cannot be assigned a category.');
+      }
+    }
+
     const executeLogic = async (client: any) => {
-      // Verify source account ownership
-      const sourceAcc = await client.query(
-        `SELECT id, current_balance FROM accounts WHERE id = $1 AND user_id = $2`,
-        [data.accountId, userId]
-      );
-      if (sourceAcc.rows.length === 0) {
-        throw new Error('Selected account not found or access denied.');
+      // Lock all affected accounts in deterministic UUID order (ASC)
+      const accountsToLock =
+        data.type === 'TRANSFER' ? [data.accountId, data.destinationAccountId] : [data.accountId];
+      const lockedAccounts = await lockUserAccountsInOrder(client, userId, accountsToLock);
+
+      const sourceAcc = lockedAccounts.get(data.accountId);
+      if (!sourceAcc) {
+        throw new ApiError(400, 'Selected account not found or access denied.');
+      }
+      if (!sourceAcc.is_active) {
+        throw new ApiError(400, 'Selected account is archived/inactive and cannot be used for new transactions.');
       }
 
       if (data.type === 'TRANSFER') {
-        if (!data.destinationAccountId) {
-          throw new Error('Destination account is required for transfers.');
+        const destAcc = lockedAccounts.get(data.destinationAccountId!);
+        if (!destAcc) {
+          throw new ApiError(400, 'Selected destination account not found or access denied.');
         }
-        if (data.destinationAccountId === data.accountId) {
-          throw new Error('Source and destination accounts must be different.');
-        }
-        const destAcc = await client.query(
-          `SELECT id, current_balance FROM accounts WHERE id = $1 AND user_id = $2`,
-          [data.destinationAccountId, userId]
-        );
-        if (destAcc.rows.length === 0) {
-          throw new Error('Selected destination account not found or access denied.');
+        if (!destAcc.is_active) {
+          throw new ApiError(400, 'Selected destination account is archived/inactive and cannot be used for new transactions.');
         }
       }
 
       if (data.categoryId) {
         const catCheck = await client.query(
-          `SELECT id FROM categories WHERE id = $1 AND (user_id = $2 OR is_system = TRUE)`,
+          `SELECT id, type, is_active FROM categories WHERE id = $1 AND (user_id = $2 OR is_system = TRUE)`,
           [data.categoryId, userId]
         );
         if (catCheck.rows.length === 0) {
-          throw new Error('Selected category not found or access denied.');
+          throw new ApiError(400, 'Selected category not found or access denied.');
+        }
+        const cat = catCheck.rows[0];
+        if (!cat.is_active) {
+          throw new ApiError(400, 'Selected category is archived/inactive and cannot be used for new transactions.');
+        }
+        if (cat.type !== data.type) {
+          throw new ApiError(
+            400,
+            `Selected category type (${cat.type}) does not match transaction type (${data.type}).`
+          );
         }
       }
 
@@ -197,39 +403,37 @@ export class TransactionsService {
         [
           userId,
           data.accountId,
-          data.destinationAccountId || null,
-          data.categoryId || null,
+          data.type === 'TRANSFER' ? data.destinationAccountId || null : null,
+          data.type === 'TRANSFER' ? null : data.categoryId || null,
           data.type,
-          data.amount,
-          data.transactionDate,
-          data.description.trim(),
+          normalizedAmount,
+          normalizedDate,
+          normalizedDescription,
           data.notes ? data.notes.trim() : null,
           data.externalId ? data.externalId.trim() : null,
         ]
       );
       const txId = insertRes.rows[0].id;
 
-      // Adjust balances atomically
+      // Adjust balances atomically on locked account rows
       if (data.type === 'INCOME') {
         await client.query(
           `UPDATE accounts SET current_balance = current_balance + $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-          [data.amount, data.accountId, userId]
+          [normalizedAmount, data.accountId, userId]
         );
       } else if (data.type === 'EXPENSE') {
         await client.query(
           `UPDATE accounts SET current_balance = current_balance - $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-          [data.amount, data.accountId, userId]
+          [normalizedAmount, data.accountId, userId]
         );
       } else if (data.type === 'TRANSFER') {
-        // Subtract from source
         await client.query(
           `UPDATE accounts SET current_balance = current_balance - $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-          [data.amount, data.accountId, userId]
+          [normalizedAmount, data.accountId, userId]
         );
-        // Add to destination
         await client.query(
           `UPDATE accounts SET current_balance = current_balance + $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-          [data.amount, data.destinationAccountId!, userId]
+          [normalizedAmount, data.destinationAccountId!, userId]
         );
       }
 
@@ -277,9 +481,13 @@ export class TransactionsService {
     }
   ) {
     return await executeTransaction(async (client) => {
+      // Lock the target transaction row first (consistent lock order: transactions -> accounts ASC)
       const existingRes = await client.query(
-        `SELECT id, user_id, account_id, destination_account_id, category_id, type, amount::text, transaction_date, description, notes
-         FROM transactions WHERE id = $1 AND user_id = $2`,
+        `SELECT id, user_id, account_id, destination_account_id, category_id, investment_transaction_id,
+                type, amount::text, transaction_date, description, notes
+         FROM transactions
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
         [transactionId, userId]
       );
       if (existingRes.rows.length === 0) {
@@ -287,85 +495,145 @@ export class TransactionsService {
       }
       const existing = existingRes.rows[0];
 
-      // 1. Revert previous balance impact
-      if (existing.type === 'INCOME') {
-        if (existing.account_id) {
-          await client.query(
-            `UPDATE accounts SET current_balance = current_balance - $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-            [existing.amount, existing.account_id, userId]
-          );
-        }
-      } else if (existing.type === 'EXPENSE') {
-        if (existing.account_id) {
-          await client.query(
-            `UPDATE accounts SET current_balance = current_balance + $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-            [existing.amount, existing.account_id, userId]
-          );
-        }
-      } else if (existing.type === 'TRANSFER') {
-        if (existing.account_id) {
-          await client.query(
-            `UPDATE accounts SET current_balance = current_balance + $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-            [existing.amount, existing.account_id, userId]
-          );
-        }
-        if (existing.destination_account_id) {
-          await client.query(
-            `UPDATE accounts SET current_balance = current_balance - $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-            [existing.amount, existing.destination_account_id, userId]
-          );
-        }
-      }
-
-      // 2. Prepare new values
-      const newAccountId = data.accountId || existing.account_id;
-      const newType = data.type || existing.type;
-      const newAmount = data.amount || existing.amount;
-      const newDestinationAccountId =
-        data.destinationAccountId !== undefined ? data.destinationAccountId : existing.destination_account_id;
-      const newCategoryId = data.categoryId !== undefined ? data.categoryId : existing.category_id;
-      const newDate = data.transactionDate || existing.transaction_date;
-      const newDesc = data.description || existing.description;
-      const newNotes = data.notes !== undefined ? data.notes : existing.notes;
-
-      // Verify target accounts
-      const sourceAcc = await client.query(
-        `SELECT id FROM accounts WHERE id = $1 AND user_id = $2`,
-        [newAccountId, userId]
-      );
-      if (sourceAcc.rows.length === 0) {
-        throw new Error('Selected account not found or access denied.');
-      }
-      if (newType === 'TRANSFER') {
-        if (!newDestinationAccountId || newDestinationAccountId === newAccountId) {
-          throw new Error('Valid destination account required for transfers.');
-        }
-        const destAcc = await client.query(
-          `SELECT id FROM accounts WHERE id = $1 AND user_id = $2`,
-          [newDestinationAccountId, userId]
+      // Block direct mutations on legacy investment-linked transaction rows
+      if (existing.investment_transaction_id !== null && existing.investment_transaction_id !== undefined) {
+        throw new ApiError(
+          409,
+          'Investment-linked transactions cannot be modified directly. Manage them from the Investments module.'
         );
-        if (destAcc.rows.length === 0) {
-          throw new Error('Destination account not found or access denied.');
+      }
+
+      // Resolve and validate new field values before mutating any account balances
+      const newAccountId = data.accountId !== undefined ? data.accountId : existing.account_id;
+      const newType = data.type !== undefined ? data.type : existing.type;
+      const newAmountDec =
+        data.amount !== undefined ? parsePositiveAmount(data.amount) : parsePositiveAmount(existing.amount);
+      const newAmount = newAmountDec.toFixed(2);
+      const newDate =
+        data.transactionDate !== undefined ? parseValidTransactionDate(data.transactionDate) : existing.transaction_date;
+      const newDesc =
+        data.description !== undefined ? data.description.trim() : existing.description;
+      if (!newDesc) {
+        throw new ApiError(400, 'Description is required.');
+      }
+      const newNotes =
+        data.notes !== undefined ? (data.notes === null ? null : data.notes.trim()) : existing.notes;
+
+      const newDestinationAccountId =
+        newType === 'TRANSFER'
+          ? data.destinationAccountId !== undefined
+            ? data.destinationAccountId
+            : existing.destination_account_id
+          : null;
+
+      let newCategoryId: string | null;
+      if (newType === 'TRANSFER') {
+        if (data.categoryId) {
+          throw new ApiError(400, 'Transfer transactions cannot be assigned a category.');
+        }
+        newCategoryId = null;
+      } else {
+        newCategoryId = data.categoryId !== undefined ? data.categoryId : existing.category_id;
+      }
+
+      if (newType === 'TRANSFER') {
+        if (!newDestinationAccountId) {
+          throw new ApiError(400, 'Destination account is required for transfers.');
+        }
+        if (newDestinationAccountId === newAccountId) {
+          throw new ApiError(400, 'Source and destination accounts must be different.');
         }
       }
 
+      // Lock all involved accounts (previous + target) in deterministic ascending UUID order
+      const lockedAccounts = await lockUserAccountsInOrder(client, userId, [
+        existing.account_id,
+        existing.destination_account_id,
+        newAccountId,
+        newDestinationAccountId,
+      ]);
+
+      // Validate target source account (allow unchanged archived account for historical edits)
+      const targetSourceAcc = lockedAccounts.get(newAccountId);
+      if (!targetSourceAcc) {
+        throw new ApiError(400, 'Selected account not found or access denied.');
+      }
+      if (newAccountId !== existing.account_id && !targetSourceAcc.is_active) {
+        throw new ApiError(400, 'Selected account is archived/inactive and cannot be assigned.');
+      }
+
+      // Validate target destination account for transfers (allow unchanged archived destination for historical edits)
+      if (newType === 'TRANSFER') {
+        const targetDestAcc = lockedAccounts.get(newDestinationAccountId!);
+        if (!targetDestAcc) {
+          throw new ApiError(400, 'Selected destination account not found or access denied.');
+        }
+        const isUnchangedDest =
+          existing.type === 'TRANSFER' && newDestinationAccountId === existing.destination_account_id;
+        if (!isUnchangedDest && !targetDestAcc.is_active) {
+          throw new ApiError(400, 'Selected destination account is archived/inactive and cannot be assigned.');
+        }
+      }
+
+      // Validate category ownership, active status (preserving unchanged archived category), and type match
       if (newCategoryId) {
         const catCheck = await client.query(
-          `SELECT id FROM categories WHERE id = $1 AND (user_id = $2 OR is_system = TRUE)`,
+          `SELECT id, type, is_active FROM categories WHERE id = $1 AND (user_id = $2 OR is_system = TRUE)`,
           [newCategoryId, userId]
         );
         if (catCheck.rows.length === 0) {
-          throw new Error('Selected category not found or access denied.');
+          throw new ApiError(400, 'Selected category not found or access denied.');
+        }
+        const cat = catCheck.rows[0];
+        if (newCategoryId !== existing.category_id && !cat.is_active) {
+          throw new ApiError(400, 'Selected category is archived/inactive and cannot be assigned.');
+        }
+        if (cat.type !== newType) {
+          throw new ApiError(
+            400,
+            `Selected category type (${cat.type}) does not match transaction type (${newType}).`
+          );
         }
       }
 
+      // Compute net balance deltas per account using Decimal.js so each locked account is updated cleanly once
+      const deltas = new Map<string, Decimal>();
+      const addDelta = (accId: string | null | undefined, delta: Decimal) => {
+        if (!accId) return;
+        const current = deltas.get(accId) || new Decimal(0);
+        deltas.set(accId, current.plus(delta));
+      };
+
+      const existingAmountDec = new Decimal(existing.amount);
+
+      // 1. Revert previous balance impact
+      if (existing.type === 'INCOME') {
+        addDelta(existing.account_id, existingAmountDec.negated());
+      } else if (existing.type === 'EXPENSE') {
+        addDelta(existing.account_id, existingAmountDec);
+      } else if (existing.type === 'TRANSFER') {
+        addDelta(existing.account_id, existingAmountDec);
+        addDelta(existing.destination_account_id, existingAmountDec.negated());
+      }
+
+      // 2. Apply new balance impact
+      if (newType === 'INCOME') {
+        addDelta(newAccountId, newAmountDec);
+      } else if (newType === 'EXPENSE') {
+        addDelta(newAccountId, newAmountDec.negated());
+      } else if (newType === 'TRANSFER') {
+        addDelta(newAccountId, newAmountDec.negated());
+        addDelta(newDestinationAccountId, newAmountDec);
+      }
+
       // Update transaction record
-      await client.query(
+      const updateRes = await client.query(
         `UPDATE transactions
          SET account_id = $1, destination_account_id = $2, category_id = $3,
              type = $4, amount = $5, transaction_date = $6, description = $7,
              notes = $8, updated_at = NOW()
-         WHERE id = $9 AND user_id = $10`,
+         WHERE id = $9 AND user_id = $10
+         RETURNING id`,
         [
           newAccountId,
           newDestinationAccountId || null,
@@ -379,27 +647,18 @@ export class TransactionsService {
           userId,
         ]
       );
+      if (updateRes.rows.length !== 1) {
+        throw new Error('Transaction not found or access denied.');
+      }
 
-      // 3. Apply new balance impact
-      if (newType === 'INCOME') {
-        await client.query(
-          `UPDATE accounts SET current_balance = current_balance + $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-          [newAmount, newAccountId, userId]
-        );
-      } else if (newType === 'EXPENSE') {
-        await client.query(
-          `UPDATE accounts SET current_balance = current_balance - $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-          [newAmount, newAccountId, userId]
-        );
-      } else if (newType === 'TRANSFER') {
-        await client.query(
-          `UPDATE accounts SET current_balance = current_balance - $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-          [newAmount, newAccountId, userId]
-        );
-        if (newDestinationAccountId) {
+      // Apply account balance deltas in deterministic UUID order
+      const sortedDeltaAccountIds = Array.from(deltas.keys()).sort();
+      for (const accId of sortedDeltaAccountIds) {
+        const delta = deltas.get(accId)!;
+        if (!delta.isZero()) {
           await client.query(
             `UPDATE accounts SET current_balance = current_balance + $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-            [newAmount, newDestinationAccountId, userId]
+            [delta.toFixed(2), accId, userId]
           );
         }
       }
@@ -430,9 +689,12 @@ export class TransactionsService {
 
   static async deleteTransaction(userId: string, transactionId: string) {
     return await executeTransaction(async (client) => {
+      // Lock transaction row first (consistent lock order: transactions -> accounts ASC)
       const existingRes = await client.query(
-        `SELECT id, user_id, account_id, destination_account_id, type, amount::text
-         FROM transactions WHERE id = $1 AND user_id = $2`,
+        `SELECT id, user_id, account_id, destination_account_id, investment_transaction_id, type, amount::text
+         FROM transactions
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
         [transactionId, userId]
       );
       if (existingRes.rows.length === 0) {
@@ -440,38 +702,60 @@ export class TransactionsService {
       }
       const existing = existingRes.rows[0];
 
-      // Revert balance impact
+      // Block direct deletion of legacy investment-linked transaction rows
+      if (existing.investment_transaction_id !== null && existing.investment_transaction_id !== undefined) {
+        throw new ApiError(
+          409,
+          'Investment-linked transactions cannot be deleted directly. Reverse them from the Investments module.'
+        );
+      }
+
+      // Lock affected accounts in deterministic ascending UUID order
+      await lockUserAccountsInOrder(client, userId, [
+        existing.account_id,
+        existing.destination_account_id,
+      ]);
+
+      // Delete with RETURNING id guard before reverting balances so double-reversal is impossible
+      const deleteRes = await client.query(
+        `DELETE FROM transactions WHERE id = $1 AND user_id = $2 RETURNING id`,
+        [transactionId, userId]
+      );
+      if (deleteRes.rows.length !== 1) {
+        throw new Error('Transaction not found or access denied.');
+      }
+
+      // Revert balance impact in deterministic UUID order
+      const deltas = new Map<string, Decimal>();
+      const addDelta = (accId: string | null | undefined, delta: Decimal) => {
+        if (!accId) return;
+        const current = deltas.get(accId) || new Decimal(0);
+        deltas.set(accId, current.plus(delta));
+      };
+
+      const existingAmountDec = new Decimal(existing.amount);
       if (existing.type === 'INCOME') {
-        if (existing.account_id) {
-          await client.query(
-            `UPDATE accounts SET current_balance = current_balance - $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-            [existing.amount, existing.account_id, userId]
-          );
-        }
+        addDelta(existing.account_id, existingAmountDec.negated());
       } else if (existing.type === 'EXPENSE') {
-        if (existing.account_id) {
-          await client.query(
-            `UPDATE accounts SET current_balance = current_balance + $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-            [existing.amount, existing.account_id, userId]
-          );
-        }
+        addDelta(existing.account_id, existingAmountDec);
       } else if (existing.type === 'TRANSFER') {
-        if (existing.account_id) {
+        addDelta(existing.account_id, existingAmountDec);
+        addDelta(existing.destination_account_id, existingAmountDec.negated());
+      }
+
+      const sortedDeltaAccountIds = Array.from(deltas.keys()).sort();
+      for (const accId of sortedDeltaAccountIds) {
+        const delta = deltas.get(accId)!;
+        if (!delta.isZero()) {
           await client.query(
             `UPDATE accounts SET current_balance = current_balance + $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-            [existing.amount, existing.account_id, userId]
-          );
-        }
-        if (existing.destination_account_id) {
-          await client.query(
-            `UPDATE accounts SET current_balance = current_balance - $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
-            [existing.amount, existing.destination_account_id, userId]
+            [delta.toFixed(2), accId, userId]
           );
         }
       }
 
-      await client.query(`DELETE FROM transactions WHERE id = $1 AND user_id = $2`, [transactionId, userId]);
       return { success: true, message: 'Transaction deleted successfully' };
     });
   }
 }
+

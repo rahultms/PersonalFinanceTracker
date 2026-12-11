@@ -25,12 +25,32 @@ export const isNonNegativeDecimalString = (val: unknown): boolean => {
   }
 };
 
+export const isPositiveDecimalString = (val: unknown): boolean => {
+  if (typeof val !== 'string' && typeof val !== 'number') return false;
+  const str = String(val).trim();
+  if (!str) return false;
+  try {
+    const d = new Decimal(str);
+    return d.isFinite() && d.greaterThan(0);
+  } catch {
+    return false;
+  }
+};
+
 const decimalString = (name: string) =>
   z
     .string()
     .trim()
     .refine(isNonNegativeDecimalString, {
       message: `${name} must be a valid non-negative number`,
+    });
+
+const positiveDecimalString = (name: string) =>
+  z
+    .string()
+    .trim()
+    .refine(isPositiveDecimalString, {
+      message: `${name} must be a valid number greater than zero`,
     });
 
 const signedDecimalString = (name: string) =>
@@ -208,20 +228,53 @@ export const updateCategorySchema = categorySchema.partial().extend({
 // ============================================================================
 // TRANSACTION SCHEMAS
 // ============================================================================
-export const transactionSchema = z.object({
+const transactionBaseSchema = z.object({
   accountId: z.string().uuid('Invalid account ID'),
   destinationAccountId: z.string().uuid('Invalid destination account ID').optional().nullable(),
   categoryId: z.string().uuid('Invalid category ID').optional().nullable(),
-  amount: decimalString('Amount'),
+  amount: positiveDecimalString('Amount'),
   type: z.enum(['INCOME', 'EXPENSE', 'TRANSFER']),
-  transactionDate: z.string().min(1, 'Transaction date is required'),
-  description: z.string().min(1, 'Description is required').max(255),
+  transactionDate: validDateString('Transaction date'),
+  description: z.string().trim().min(1, 'Description is required').max(255),
   notes: z.string().max(1000).optional().nullable(),
   isRecurring: z.boolean().default(false),
   tags: z.array(z.string()).optional().nullable(),
 });
 
-export const updateTransactionSchema = transactionSchema.partial();
+export const transactionSchema = transactionBaseSchema.superRefine((data, ctx) => {
+  if (data.type === 'TRANSFER') {
+    if (!data.destinationAccountId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['destinationAccountId'],
+        message: 'Destination account is required for transfers',
+      });
+    } else if (data.destinationAccountId === data.accountId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['destinationAccountId'],
+        message: 'Source and destination accounts must be different',
+      });
+    }
+    if (data.categoryId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['categoryId'],
+        message: 'Transfer transactions cannot be assigned a category',
+      });
+    }
+  }
+});
+
+export const updateTransactionSchema = transactionBaseSchema.partial().superRefine((data, ctx) => {
+  if (data.type === 'TRANSFER' && data.categoryId) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['categoryId'],
+      message: 'Transfer transactions cannot be assigned a category',
+    });
+  }
+});
 
 // ============================================================================
 // ASSETS & LIABILITIES SCHEMAS

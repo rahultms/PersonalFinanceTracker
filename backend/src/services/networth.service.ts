@@ -317,24 +317,102 @@ export class NetWorthService {
   }
 
   /**
+   * Calendar-safe UTC month subtraction returning strict YYYY-MM-DD without JS month-overflow drift
+   * (e.g. 2026-03-31 minus 1 month -> 2026-02-28, 2026-03-31 minus 6 months -> 2025-09-30).
+   */
+  static subtractCalendarMonthsDateOnly(referenceDate: Date, months: number): string {
+    const year = referenceDate.getUTCFullYear();
+    const monthIndex = referenceDate.getUTCMonth();
+    const day = referenceDate.getUTCDate();
+
+    const totalMonths = year * 12 + monthIndex - months;
+    const targetYear = Math.floor(totalMonths / 12);
+    const targetMonthIndex = ((totalMonths % 12) + 12) % 12;
+    const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonthIndex + 1, 0)).getUTCDate();
+    const clampedDay = Math.min(day, daysInTargetMonth);
+
+    const yyyy = String(targetYear).padStart(4, '0');
+    const mm = String(targetMonthIndex + 1).padStart(2, '0');
+    const dd = String(clampedDay).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  /**
+   * Formats a date-only YYYY-MM-DD snapshot date in UTC so display labels never shift by server timezone.
+   */
+  static formatSnapshotDateLabels(snapshotDate: string | Date): { month: string; fullDate: string } {
+    let year: number;
+    let month: number;
+    let day: number;
+
+    if (snapshotDate instanceof Date) {
+      year = snapshotDate.getUTCFullYear();
+      month = snapshotDate.getUTCMonth() + 1;
+      day = snapshotDate.getUTCDate();
+    } else {
+      const raw = String(snapshotDate || '').trim();
+      const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (match) {
+        year = parseInt(match[1], 10);
+        month = parseInt(match[2], 10);
+        day = parseInt(match[3], 10);
+      } else {
+        const parsed = new Date(raw);
+        year = parsed.getUTCFullYear();
+        month = parsed.getUTCMonth() + 1;
+        day = parsed.getUTCDate();
+      }
+    }
+
+    const utcDate = new Date(Date.UTC(year, month - 1, day));
+    const monthLabel = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      month: 'short',
+      day: 'numeric',
+    }).format(utcDate);
+    const fullDateLabel = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(utcDate);
+
+    return { month: monthLabel, fullDate: fullDateLabel };
+  }
+
+  private static toSafeDecimal(value: unknown): Decimal {
+    if (value === null || value === undefined) return new Decimal(0);
+    const trimmed = String(value).trim();
+    if (!trimmed) return new Decimal(0);
+    try {
+      const dec = new Decimal(trimmed);
+      return dec.isFinite() ? dec : new Decimal(0);
+    } catch {
+      return new Decimal(0);
+    }
+  }
+
+  /**
    * Rule 5: Historical net worth trajectory strictly from verified snapshots.
    * Reverse-calculated / fabricated historical data is completely removed.
    * If insufficient snapshots (< 2) exist, returns hasSufficientHistory: false.
    */
-  static async getNetWorthTrend(userId: string, period: '6M' | '1Y' = '6M') {
+  static async getNetWorthTrend(
+    userId: string,
+    period: '6M' | '1Y' = '6M',
+    referenceDate: Date = new Date()
+  ) {
     const client = await getRawPgClient();
     const monthCount = period === '1Y' ? 12 : 6;
 
-    // Current State
+    // Current State (Decimal-safe)
     const current = await this.calculateNetWorth(userId);
-    const currentNetWorth = Number(current.netWorth);
-    const currentAssets = Number(current.totalAssets);
-    const currentLiabilities = Number(current.totalLiabilities);
+    const currentNetWorth = Number(this.toSafeDecimal(current.netWorth).toFixed(2));
+    const currentAssets = Number(this.toSafeDecimal(current.totalAssets).toFixed(2));
+    const currentLiabilities = Number(this.toSafeDecimal(current.totalLiabilities).toFixed(2));
 
-    // Calculate cutoff date for selected period
-    const cutoffDate = new Date();
-    cutoffDate.setMonth(cutoffDate.getMonth() - monthCount);
-    const cutoffDateStr = cutoffDate.toISOString().split('T')[0];
+    // Calendar-safe cutoff date (avoids JS setMonth overflow on month-end dates like Mar 31)
+    const cutoffDateStr = this.subtractCalendarMonthsDateOnly(referenceDate, monthCount);
 
     // Query ONLY actual, recorded snapshots in net_worth_snapshots
     const snapRes = await client.query(
@@ -352,20 +430,38 @@ export class NetWorthService {
 
     const snapshots = snapRes.rows;
 
-    // Rule 5: If fewer than 2 snapshots exist, report insufficient history (no fake lines)
-    if (snapshots.length < 2) {
-      const historyPoints = snapshots.map((s: any) => {
-        const d = new Date(s.snapshotDate);
-        return {
-          month: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-          fullDate: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-          netWorth: Number(s.netWorth || '0'),
-          assets: Number(s.accountValue || '0') + Number(s.assetValue || '0'),
-          liabilities: Number(s.liabilityValue || '0'),
-          savings: 0,
-        };
-      });
+    const mappedSnapshots = snapshots.map((s: any) => {
+      const { month, fullDate } = this.formatSnapshotDateLabels(s.snapshotDate);
+      const accountDec = this.toSafeDecimal(s.accountValue);
+      const assetDec = this.toSafeDecimal(s.assetValue);
+      const investmentDec = this.toSafeDecimal(s.investmentValue);
+      const liabilitiesDec = this.toSafeDecimal(s.liabilityValue);
 
+      // Accounting identity: assets = accountValue + assetValue + investmentValue
+      const assetsDec = accountDec.plus(assetDec).plus(investmentDec);
+      const hasStoredNetWorth =
+        s.netWorth !== null && s.netWorth !== undefined && String(s.netWorth).trim() !== '';
+      const netWorthDec = hasStoredNetWorth
+        ? this.toSafeDecimal(s.netWorth)
+        : assetsDec.minus(liabilitiesDec);
+
+      return {
+        netWorthDec,
+        point: {
+          month,
+          fullDate,
+          netWorth: Number(netWorthDec.toFixed(2)),
+          assets: Number(assetsDec.toFixed(2)),
+          liabilities: Number(liabilitiesDec.toFixed(2)),
+          savings: 0,
+        },
+      };
+    });
+
+    const history = mappedSnapshots.map((item) => item.point);
+
+    // Rule 5: If fewer than 2 snapshots exist, report insufficient history (no fake lines)
+    if (mappedSnapshots.length < 2) {
       return {
         period,
         hasSufficientHistory: false,
@@ -374,33 +470,22 @@ export class NetWorthService {
         currentNetWorth,
         currentAssets,
         currentLiabilities,
-        history: historyPoints,
+        history,
       };
     }
 
-    // Map verified actual snapshots
-    const history = snapshots.map((s: any) => {
-      const d = new Date(s.snapshotDate);
-      const nw = Number(s.netWorth || '0');
-      const ast = Number(s.accountValue || '0') + Number(s.assetValue || '0');
-      const lia = Number(s.liabilityValue || '0');
-
-      return {
-        month: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-        fullDate: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-        netWorth: nw,
-        assets: ast,
-        liabilities: lia,
-        savings: 0,
-      };
-    });
-
-    const firstNw = history[0].netWorth;
-    const lastNw = history[history.length - 1].netWorth;
-    const percentageChange =
-      firstNw !== 0
-        ? Math.round(((lastNw - firstNw) / Math.abs(firstNw)) * 1000) / 10
-        : 0;
+    const firstNwDec = mappedSnapshots[0].netWorthDec;
+    const lastNwDec = mappedSnapshots[mappedSnapshots.length - 1].netWorthDec;
+    const percentageChange = !firstNwDec.isZero()
+      ? Number(
+          lastNwDec
+            .minus(firstNwDec)
+            .dividedBy(firstNwDec.abs())
+            .times(100)
+            .toDecimalPlaces(1, Decimal.ROUND_HALF_UP)
+            .toFixed(1)
+        )
+      : 0;
 
     return {
       period,
@@ -414,5 +499,6 @@ export class NetWorthService {
     };
   }
 }
+
 
 

@@ -13,9 +13,12 @@ router.use(requireAuthenticatedCsrf);
 router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { type, accountId, categoryId, startDate, endDate, search, sortBy, limit, offset, page } = req.query;
-    const limitNum = limit ? parseInt(limit as string, 10) : 25;
-    const pageNum = page ? Math.max(1, parseInt(page as string, 10)) : 1;
-    const offsetNum = offset ? parseInt(offset as string, 10) : (pageNum - 1) * limitNum;
+    const parsedLimit = limit !== undefined ? parseInt(String(limit), 10) : 25;
+    const limitNum = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 25;
+    const parsedPage = page !== undefined ? parseInt(String(page), 10) : 1;
+    const pageNum = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const parsedOffset = offset !== undefined ? parseInt(String(offset), 10) : (pageNum - 1) * limitNum;
+    const offsetNum = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
 
     const result = await TransactionsService.getTransactions(req.user!.id, {
       type: type as string,
@@ -29,15 +32,15 @@ router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
       offset: offsetNum,
     });
 
-    const totalPages = Math.max(1, Math.ceil(result.total / limitNum));
+    const totalPages = Math.max(1, Math.ceil(result.total / result.limit));
 
     return res.json({
       success: true,
       data: {
         items: result.items,
         total: result.total,
-        limit: limitNum,
-        offset: offsetNum,
+        limit: result.limit,
+        offset: result.offset,
         page: pageNum,
         totalPages,
       },

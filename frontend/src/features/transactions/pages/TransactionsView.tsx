@@ -188,11 +188,13 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   };
 
   const handleEdit = (tx: Transaction) => {
+    if (tx.investmentTransactionId) return;
     setEditingTransaction(tx);
     setIsModalOpen(true);
   };
 
   const handleRequestDelete = (tx: Transaction) => {
+    if (tx.investmentTransactionId) return;
     setTransactionToDelete(tx);
   };
 
@@ -526,6 +528,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   {transactions.map((tx) => {
                     const isIncome = tx.type === 'INCOME';
                     const isTransfer = tx.type === 'TRANSFER';
+                    const isInvestmentLinked = Boolean(tx.investmentTransactionId);
 
                     return (
                       <tr
@@ -558,9 +561,16 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                               )}
                             </div>
                             <div className="truncate">
-                              <span className="font-medium text-slate-900 dark:text-slate-100 block truncate">
-                                {tx.description}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="font-medium text-slate-900 dark:text-slate-100 block truncate">
+                                  {tx.description}
+                                </span>
+                                {isInvestmentLinked && (
+                                  <Badge variant="violet" size="sm">
+                                    Investment-linked
+                                  </Badge>
+                                )}
+                              </div>
                               {tx.notes && (
                                 <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
                                   {tx.notes}
@@ -619,18 +629,44 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleEdit(tx)}
-                              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-                              title="Edit Transaction"
-                              aria-label="Edit transaction"
+                              disabled={isInvestmentLinked}
+                              className={`inline-flex items-center justify-center w-9 h-9 rounded-lg transition-colors ${
+                                isInvestmentLinked
+                                  ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-50'
+                                  : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-white/[0.06] cursor-pointer'
+                              }`}
+                              title={
+                                isInvestmentLinked
+                                  ? 'Investment-linked transactions must be managed from the Investments module'
+                                  : 'Edit Transaction'
+                              }
+                              aria-label={
+                                isInvestmentLinked
+                                  ? 'Edit disabled for investment-linked transaction'
+                                  : 'Edit transaction'
+                              }
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleRequestDelete(tx)}
-                              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-rose-500/80 hover:text-rose-600 hover:bg-rose-500/10 dark:text-rose-400/80 dark:hover:text-rose-400 transition-colors cursor-pointer"
-                              title="Delete Transaction"
-                              aria-label="Delete transaction"
+                              disabled={isInvestmentLinked}
+                              className={`inline-flex items-center justify-center w-9 h-9 rounded-lg transition-colors ${
+                                isInvestmentLinked
+                                  ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-50'
+                                  : 'text-rose-500/80 hover:text-rose-600 hover:bg-rose-500/10 dark:text-rose-400/80 dark:hover:text-rose-400 cursor-pointer'
+                              }`}
+                              title={
+                                isInvestmentLinked
+                                  ? 'Investment-linked transactions must be reversed from the Investments module'
+                                  : 'Delete Transaction'
+                              }
+                              aria-label={
+                                isInvestmentLinked
+                                  ? 'Delete disabled for investment-linked transaction'
+                                  : 'Delete transaction'
+                              }
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -648,6 +684,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               {transactions.map((tx) => {
                 const isIncome = tx.type === 'INCOME';
                 const isTransfer = tx.type === 'TRANSFER';
+                const isInvestmentLinked = Boolean(tx.investmentTransactionId);
 
                 return (
                   <div key={tx.id} className="p-4 flex items-center justify-between gap-3">
@@ -671,7 +708,14 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                       </div>
 
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{tx.description}</p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{tx.description}</p>
+                          {isInvestmentLinked && (
+                            <Badge variant="violet" size="sm">
+                              Investment-linked
+                            </Badge>
+                          )}
+                        </div>
                         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                           <span>{formatDate(tx.transactionDate)}</span>
                           <span>•</span>
@@ -698,18 +742,44 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleEdit(tx)}
-                          className="inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-white/[0.06] min-h-[44px] min-w-[44px] transition-colors cursor-pointer"
-                          title="Edit Transaction"
-                          aria-label="Edit transaction"
+                          disabled={isInvestmentLinked}
+                          className={`inline-flex items-center justify-center rounded-lg min-h-[44px] min-w-[44px] transition-colors ${
+                            isInvestmentLinked
+                              ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-50'
+                              : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-white/[0.06] cursor-pointer'
+                          }`}
+                          title={
+                            isInvestmentLinked
+                              ? 'Investment-linked transactions must be managed from the Investments module'
+                              : 'Edit Transaction'
+                          }
+                          aria-label={
+                            isInvestmentLinked
+                              ? 'Edit disabled for investment-linked transaction'
+                              : 'Edit transaction'
+                          }
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleRequestDelete(tx)}
-                          className="inline-flex items-center justify-center rounded-lg text-rose-500/80 hover:text-rose-600 hover:bg-rose-500/10 dark:text-rose-400/80 dark:hover:text-rose-400 min-h-[44px] min-w-[44px] transition-colors cursor-pointer"
-                          title="Delete Transaction"
-                          aria-label="Delete transaction"
+                          disabled={isInvestmentLinked}
+                          className={`inline-flex items-center justify-center rounded-lg min-h-[44px] min-w-[44px] transition-colors ${
+                            isInvestmentLinked
+                              ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-50'
+                              : 'text-rose-500/80 hover:text-rose-600 hover:bg-rose-500/10 dark:text-rose-400/80 dark:hover:text-rose-400 cursor-pointer'
+                          }`}
+                          title={
+                            isInvestmentLinked
+                              ? 'Investment-linked transactions must be reversed from the Investments module'
+                              : 'Delete Transaction'
+                          }
+                          aria-label={
+                            isInvestmentLinked
+                              ? 'Delete disabled for investment-linked transaction'
+                              : 'Delete transaction'
+                          }
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

@@ -59,9 +59,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             setDescription(transactionToEdit.description);
             setNotes(transactionToEdit.notes || '');
           } else {
+            const activeAccs = accs.filter((a) => a.isActive !== false);
             setType(defaultType);
-            if (accs.length > 0) setAccountId(accs[0].id);
-            if (accs.length > 1) setDestinationAccountId(accs[1].id);
+            setAccountId(activeAccs.length > 0 ? activeAccs[0].id : '');
+            setDestinationAccountId(activeAccs.length > 1 ? activeAccs[1].id : '');
             const matchingCats = cats.filter((c) => c.type === defaultType && c.isActive !== false);
             setCategoryId(matchingCats.length > 0 ? matchingCats[0].id : '');
             setAmount('');
@@ -89,6 +90,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const numericAmount = Number(amount);
+    if (!amount.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+      error('Amount must be greater than zero.');
+      return;
+    }
     if (!accountId) {
       error('Please select an account.');
       return;
@@ -127,7 +133,19 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }
   };
 
-  const filteredCategories = categories.filter((c) => c.type === type && (c.isActive !== false || c.id === categoryId));
+  const selectableSourceAccounts = accounts.filter(
+    (a) => a.isActive !== false || Boolean(transactionToEdit && a.id === transactionToEdit.accountId)
+  );
+  const selectableDestinationAccounts = accounts.filter(
+    (a) =>
+      a.id !== accountId &&
+      (a.isActive !== false || Boolean(transactionToEdit && a.id === transactionToEdit.destinationAccountId))
+  );
+  const filteredCategories = categories.filter(
+    (c) =>
+      c.type === type &&
+      (c.isActive !== false || Boolean(transactionToEdit && c.id === transactionToEdit.categoryId))
+  );
 
   return (
     <Modal
@@ -183,6 +201,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             label="Amount"
             type="number"
             step="0.01"
+            min="0.01"
             placeholder="0.00"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
@@ -207,9 +226,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             onChange={(e) => setAccountId(e.target.value)}
             required
           >
-            {accounts.map((acc) => (
+            <option value="">Select Account</option>
+            {selectableSourceAccounts.map((acc) => (
               <option key={acc.id} value={acc.id}>
-                {acc.name} ({acc.type})
+                {acc.name} ({acc.type}){acc.isActive === false ? ' [Archived]' : ''}
               </option>
             ))}
           </Select>
@@ -222,13 +242,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               required
             >
               <option value="">Select Destination</option>
-              {accounts
-                .filter((a) => a.id !== accountId)
-                .map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name} ({acc.type})
-                  </option>
-                ))}
+              {selectableDestinationAccounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name} ({acc.type}){acc.isActive === false ? ' [Archived]' : ''}
+                </option>
+              ))}
             </Select>
           ) : (
             <Select
@@ -239,7 +257,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               <option value="">Uncategorized</option>
               {filteredCategories.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name}
+                  {c.name}{c.isActive === false ? ' [Archived]' : ''}
                 </option>
               ))}
             </Select>

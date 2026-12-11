@@ -71,6 +71,7 @@ export interface Transaction {
   accountId: string;
   destinationAccountId?: string | null;
   categoryId?: string | null;
+  investmentTransactionId?: string | null;
   type: TransactionType;
   amount: string;
   transactionDate: string;
