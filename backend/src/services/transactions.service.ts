@@ -3,16 +3,23 @@ import { getRawPgClient, executeTransaction } from '../db/index.ts';
 import { ApiError } from '../middleware/error.middleware.ts';
 
 const DATE_ONLY_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
-const ISO_DATE_PREFIX_REGEX = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]|$)/;
+const ISO_TIMESTAMP_WITH_OFFSET_REGEX =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:Z|z|([+-])(\d{2}):(\d{2}))$/;
+
+/**
+ * Application business-date timezone policy: Asia/Kolkata (IST, fixed UTC+05:30, no DST).
+ * Aligns with `getIndiaBusinessDateString` in `backend/src/utils/validation.ts`.
+ */
+const IST_OFFSET_MS = 330 * 60 * 1000;
 
 interface ParsedDateBound {
   raw: string;
   isDateOnly: boolean;
-  /** SQL parameter ISO timestamp */
+  /** SQL parameter ISO UTC timestamp */
   sqlParam: string;
-  /** Operator for endDate ('<' for date-only exclusive next-day, '<=' for full ISO) */
+  /** Operator for endDate ('<' for date-only exclusive next-day IST midnight, '<=' for full ISO) */
   endOperator: '<' | '<=';
-  /** Epoch ms representing the start of this bound (for ordering comparison) */
+  /** Epoch ms representing the inclusive lower instant of this bound (for ordering comparison) */
   startMs: number;
   /** Epoch ms representing the inclusive upper instant of this bound (for ordering comparison) */
   inclusiveEndMs: number;
@@ -32,7 +39,11 @@ function assertValidCalendarDateParts(year: number, month: number, day: number, 
   }
 }
 
-export function parseTransactionDateFilter(rawInput: string, fieldName: 'startDate' | 'endDate'): ParsedDateBound {
+export function parseTransactionDateFilter(rawInput: unknown, fieldName: 'startDate' | 'endDate'): ParsedDateBound {
+  if (typeof rawInput !== 'string') {
+    throw new ApiError(400, `Invalid ${fieldName}: expected a single date string.`);
+  }
+
   const raw = rawInput.trim();
   if (!raw) {
     throw new ApiError(400, `Invalid ${fieldName}: date value cannot be empty.`);
@@ -45,30 +56,56 @@ export function parseTransactionDateFilter(rawInput: string, fieldName: 'startDa
     const day = parseInt(dateOnlyMatch[3], 10);
     assertValidCalendarDateParts(year, month, day, fieldName, raw);
 
-    const dayStartUtc = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
-    const nextDayStartUtc = new Date(Date.UTC(year, month - 1, day + 1, 0, 0, 0, 0));
+    // Date-only values represent full Asia/Kolkata (IST, UTC+05:30) business calendar days:
+    // startDate -> inclusive YYYY-MM-DD 00:00:00.000+05:30
+    // endDate   -> exclusive (YYYY-MM-DD + 1 day) 00:00:00.000+05:30
+    const dayStartIstMs = Date.UTC(year, month - 1, day, 0, 0, 0, 0) - IST_OFFSET_MS;
+    const nextDayStartIstMs = Date.UTC(year, month - 1, day + 1, 0, 0, 0, 0) - IST_OFFSET_MS;
 
     return {
       raw,
       isDateOnly: true,
-      sqlParam: fieldName === 'endDate' ? nextDayStartUtc.toISOString() : dayStartUtc.toISOString(),
+      sqlParam: new Date(fieldName === 'endDate' ? nextDayStartIstMs : dayStartIstMs).toISOString(),
       endOperator: '<',
-      startMs: dayStartUtc.getTime(),
-      inclusiveEndMs: nextDayStartUtc.getTime() - 1,
+      startMs: dayStartIstMs,
+      inclusiveEndMs: nextDayStartIstMs - 1,
     };
   }
 
-  const prefixMatch = raw.match(ISO_DATE_PREFIX_REGEX);
-  if (prefixMatch) {
-    const year = parseInt(prefixMatch[1], 10);
-    const month = parseInt(prefixMatch[2], 10);
-    const day = parseInt(prefixMatch[3], 10);
-    assertValidCalendarDateParts(year, month, day, fieldName, raw);
+  // Require explicit timezone offset ('Z' or '±HH:MM') for ISO-8601 timestamps so server-local timezone can never skew parsing
+  const isoMatch = raw.match(ISO_TIMESTAMP_WITH_OFFSET_REGEX);
+  if (!isoMatch) {
+    throw new ApiError(
+      400,
+      `Invalid ${fieldName} '${raw}'. Expected YYYY-MM-DD or ISO 8601 timestamp with explicit timezone offset (Z or ±HH:MM).`
+    );
+  }
+
+  const year = parseInt(isoMatch[1], 10);
+  const month = parseInt(isoMatch[2], 10);
+  const day = parseInt(isoMatch[3], 10);
+  const hour = parseInt(isoMatch[4], 10);
+  const minute = parseInt(isoMatch[5], 10);
+  const second = isoMatch[6] !== undefined ? parseInt(isoMatch[6], 10) : 0;
+  assertValidCalendarDateParts(year, month, day, fieldName, raw);
+
+  if (hour > 23 || minute > 59 || second > 59) {
+    throw new ApiError(400, `Invalid ${fieldName} '${raw}'. Time component is out of range.`);
+  }
+  if (isoMatch[8] !== undefined) {
+    const offsetHours = parseInt(isoMatch[9], 10);
+    const offsetMinutes = parseInt(isoMatch[10], 10);
+    if (offsetHours > 23 || offsetMinutes > 59) {
+      throw new ApiError(400, `Invalid ${fieldName} '${raw}'. Timezone offset is out of range.`);
+    }
   }
 
   const parsedMs = Date.parse(raw);
   if (Number.isNaN(parsedMs)) {
-    throw new ApiError(400, `Invalid ${fieldName} '${raw}'. Expected YYYY-MM-DD or valid ISO 8601 timestamp.`);
+    throw new ApiError(
+      400,
+      `Invalid ${fieldName} '${raw}'. Expected YYYY-MM-DD or ISO 8601 timestamp with explicit timezone offset (Z or ±HH:MM).`
+    );
   }
 
   const iso = new Date(parsedMs).toISOString();
@@ -201,11 +238,7 @@ export class TransactionsService {
         : null;
 
     if (parsedStart && parsedEnd) {
-      if (parsedStart.isDateOnly && parsedEnd.isDateOnly) {
-        if (parsedStart.raw > parsedEnd.raw) {
-          throw new ApiError(400, 'startDate cannot be later than endDate.');
-        }
-      } else if (parsedStart.startMs > parsedEnd.inclusiveEndMs) {
+      if (parsedStart.startMs > parsedEnd.inclusiveEndMs) {
         throw new ApiError(400, 'startDate cannot be later than endDate.');
       }
     }

@@ -43,6 +43,7 @@ import { NetWorthService } from '../backend/src/services/networth.service.ts';
 import { AccountsService } from '../backend/src/services/accounts.service.ts';
 import { ToastProvider } from '../frontend/src/components/common/Toast.tsx';
 import { TransactionModal } from '../frontend/src/features/transactions/components/TransactionModal.tsx';
+import { computeIstDatePresetRange } from '../frontend/src/features/transactions/pages/TransactionsView.tsx';
 
 function getSetCookies(headers: Headers): string[] {
   return typeof (headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function'
@@ -194,9 +195,9 @@ describe('Phase 13 — Sub-Batch 2A: Core Ledger Integrity & Historical Net Wort
   });
 
   // =========================================================================
-  // HIGH-03: Transaction endDate Same-Day Filtering & Date Validation
+  // HIGH-03: Transaction Date Filtering (Asia/Kolkata IST Boundaries & Validation)
   // =========================================================================
-  describe('HIGH-03: Transaction endDate Same-Day Filtering & Validation', () => {
+  describe('HIGH-03: Transaction IST Date Filtering & Validation', () => {
     let filterUser: AuthSession;
     let bankAccountId: string;
     let incomeCatId: string;
@@ -226,55 +227,94 @@ describe('Phase 13 — Sub-Batch 2A: Core Ledger Integrity & Historical Net Wort
       assert.strictEqual(expCat.status, 201);
       expenseCatId = expCat.json.data.id;
 
-      // Seed timestamped transactions across boundary dates
+      // Seed exact IST (UTC+05:30) boundary timestamps around 2026-12-11, leap day, month-end, and year-end
       const seedTxs = [
+        // --- 2026-12-11 IST boundaries ---
         {
           type: 'EXPENSE',
           amount: '100.00',
-          transactionDate: '2026-04-14T23:59:59.000Z',
-          description: 'Prior Day Late',
+          transactionDate: '2026-12-10T18:29:59.999Z', // 2026-12-10 23:59:59.999 IST (1 ms before Dec 11 IST)
+          description: 'IST Dec 10 Last Millisecond',
           categoryId: expenseCatId,
         },
         {
           type: 'INCOME',
           amount: '2500.50',
-          transactionDate: '2026-04-15T00:00:00.000Z',
-          description: 'Same Day Start',
+          transactionDate: '2026-12-10T18:30:00.000Z', // 2026-12-11 00:00:00.000 IST (exact Dec 11 IST start)
+          description: 'IST Dec 11 Exact Midnight',
           categoryId: incomeCatId,
         },
         {
           type: 'EXPENSE',
-          amount: '420.25',
-          transactionDate: '2026-04-15T12:30:00.000Z',
-          description: 'Same Day Midday',
+          amount: '120.25',
+          transactionDate: '2026-12-10T23:59:59.999Z', // 2026-12-11 05:29:59.999 IST (early morning IST)
+          description: 'IST Dec 11 Early Morning',
+          categoryId: expenseCatId,
+        },
+        {
+          type: 'EXPENSE',
+          amount: '300.00',
+          transactionDate: '2026-12-11T12:00:00.000Z', // 2026-12-11 17:30:00.000 IST (evening IST)
+          description: 'IST Dec 11 Evening',
           categoryId: expenseCatId,
         },
         {
           type: 'EXPENSE',
           amount: '79.75',
-          transactionDate: '2026-04-15T23:59:59.999Z',
-          description: 'Same Day Late Night',
+          transactionDate: '2026-12-11T18:29:59.999Z', // 2026-12-11 23:59:59.999 IST (last ms of Dec 11 IST)
+          description: 'IST Dec 11 Last Millisecond',
           categoryId: expenseCatId,
         },
         {
           type: 'INCOME',
           amount: '900.00',
-          transactionDate: '2026-04-16T00:00:00.000Z',
-          description: 'Next Day Midnight',
+          transactionDate: '2026-12-11T18:30:00.000Z', // 2026-12-12 00:00:00.000 IST (exact Dec 12 IST start)
+          description: 'IST Dec 12 Exact Midnight',
           categoryId: incomeCatId,
         },
+        // --- Leap-day IST boundary (2024-02-29 IST) ---
         {
           type: 'EXPENSE',
-          amount: '310.00',
-          transactionDate: '2026-04-17T18:45:00.000Z',
-          description: 'Range Final Day Evening',
+          amount: '29.00',
+          transactionDate: '2024-02-29T18:29:59.999Z', // 2024-02-29 23:59:59.999 IST
+          description: 'IST Leap Day Last Ms',
           categoryId: expenseCatId,
         },
         {
           type: 'EXPENSE',
-          amount: '55.00',
-          transactionDate: '2026-04-18T00:00:00.000Z',
-          description: 'After Multi-Day Range Midnight',
+          amount: '31.00',
+          transactionDate: '2024-02-29T18:30:00.000Z', // 2024-03-01 00:00:00.000 IST
+          description: 'IST Mar 1 Exact Midnight',
+          categoryId: expenseCatId,
+        },
+        // --- Year-end IST boundary (2025-12-31 vs 2026-01-01 IST) ---
+        {
+          type: 'EXPENSE',
+          amount: '310.00',
+          transactionDate: '2025-12-31T18:29:59.999Z', // 2025-12-31 23:59:59.999 IST
+          description: 'IST 2025 Year End Last Ms',
+          categoryId: expenseCatId,
+        },
+        {
+          type: 'INCOME',
+          amount: '1000.00',
+          transactionDate: '2025-12-31T18:30:00.000Z', // 2026-01-01 00:00:00.000 IST
+          description: 'IST 2026 New Year Midnight',
+          categoryId: incomeCatId,
+        },
+        // --- Month-end IST boundary (2026-04-30 vs 2026-05-01 IST) ---
+        {
+          type: 'EXPENSE',
+          amount: '430.00',
+          transactionDate: '2026-04-30T18:29:59.999Z', // 2026-04-30 23:59:59.999 IST
+          description: 'IST Apr 30 Month End Last Ms',
+          categoryId: expenseCatId,
+        },
+        {
+          type: 'EXPENSE',
+          amount: '501.00',
+          transactionDate: '2026-04-30T18:30:00.000Z', // 2026-05-01 00:00:00.000 IST
+          description: 'IST May 1 Exact Midnight',
           categoryId: expenseCatId,
         },
       ];
@@ -288,23 +328,66 @@ describe('Phase 13 — Sub-Batch 2A: Core Ledger Integrity & Historical Net Wort
       }
     });
 
-    it('includes same-day start, midday, and late-night transactions while excluding next-day midnight when startDate=endDate=YYYY-MM-DD', async () => {
+    it('enforces exact Asia/Kolkata lower boundary for startDate=2026-12-11', async () => {
+      const bound = parseTransactionDateFilter('2026-12-11', 'startDate');
+      assert.strictEqual(bound.sqlParam, '2026-12-10T18:30:00.000Z');
+
+      const res = await apiRequest('GET', '/api/transactions?startDate=2026-12-11&limit=50', {
+        auth: filterUser,
+      });
+      assert.strictEqual(res.status, 200);
+      const descriptions = res.json.data.items.map((t: any) => t.description);
+
+      // Include >= 2026-12-10T18:30:00.000Z
+      assert.ok(descriptions.includes('IST Dec 11 Exact Midnight'));
+      assert.ok(descriptions.includes('IST Dec 11 Early Morning'));
+      assert.ok(descriptions.includes('IST Dec 11 Evening'));
+      assert.ok(descriptions.includes('IST Dec 11 Last Millisecond'));
+      assert.ok(descriptions.includes('IST Dec 12 Exact Midnight'));
+      // Exclude 2026-12-10T18:29:59.999Z
+      assert.ok(!descriptions.includes('IST Dec 10 Last Millisecond'));
+      assert.strictEqual(res.json.data.total, 5);
+    });
+
+    it('enforces exact Asia/Kolkata exclusive upper boundary for endDate=2026-12-11', async () => {
+      const bound = parseTransactionDateFilter('2026-12-11', 'endDate');
+      assert.strictEqual(bound.sqlParam, '2026-12-11T18:30:00.000Z');
+      assert.strictEqual(bound.endOperator, '<');
+
+      const res = await apiRequest('GET', '/api/transactions?endDate=2026-12-11&limit=50', {
+        auth: filterUser,
+      });
+      assert.strictEqual(res.status, 200);
+      const descriptions = res.json.data.items.map((t: any) => t.description);
+
+      assert.ok(descriptions.includes('IST Dec 11 Exact Midnight'));
+      assert.ok(descriptions.includes('IST Dec 11 Early Morning'));
+      assert.ok(descriptions.includes('IST Dec 11 Evening'));
+      assert.ok(descriptions.includes('IST Dec 11 Last Millisecond'));
+      // Exclude 2026-12-11T18:30:00.000Z (2026-12-12 00:00 IST)
+      assert.ok(!descriptions.includes('IST Dec 12 Exact Midnight'));
+    });
+
+    it('returns exact IST calendar day records, count, and filtered totals when startDate=endDate=2026-12-11', async () => {
       const res = await apiRequest(
         'GET',
-        '/api/transactions?startDate=2026-04-15&endDate=2026-04-15&limit=50',
+        '/api/transactions?startDate=2026-12-11&endDate=2026-12-11&limit=50',
         { auth: filterUser }
       );
       assert.strictEqual(res.status, 200);
       const items = res.json.data.items;
       const descriptions = items.map((t: any) => t.description);
-      assert.strictEqual(res.json.data.total, 3);
-      assert.ok(descriptions.includes('Same Day Start'));
-      assert.ok(descriptions.includes('Same Day Midday'));
-      assert.ok(descriptions.includes('Same Day Late Night'));
-      assert.ok(!descriptions.includes('Prior Day Late'));
-      assert.ok(!descriptions.includes('Next Day Midnight'));
 
-      // Verify filtered summary totals match exact returned same-day rows
+      assert.strictEqual(res.json.data.total, 4);
+      assert.strictEqual(items.length, 4);
+      assert.ok(descriptions.includes('IST Dec 11 Exact Midnight'));
+      assert.ok(descriptions.includes('IST Dec 11 Early Morning'));
+      assert.ok(descriptions.includes('IST Dec 11 Evening'));
+      assert.ok(descriptions.includes('IST Dec 11 Last Millisecond'));
+      assert.ok(!descriptions.includes('IST Dec 10 Last Millisecond'));
+      assert.ok(!descriptions.includes('IST Dec 12 Exact Midnight'));
+
+      // Verify filtered summary totals match exact returned IST-day rows
       const inflow = items
         .filter((t: any) => t.type === 'INCOME')
         .reduce((acc: Decimal, t: any) => acc.plus(t.amount), new Decimal(0));
@@ -312,45 +395,117 @@ describe('Phase 13 — Sub-Batch 2A: Core Ledger Integrity & Historical Net Wort
         .filter((t: any) => t.type === 'EXPENSE')
         .reduce((acc: Decimal, t: any) => acc.plus(t.amount), new Decimal(0));
       assert.strictEqual(inflow.toFixed(2), '2500.50');
-      assert.strictEqual(outflow.toFixed(2), '500.00');
+      assert.strictEqual(outflow.toFixed(2), '500.00'); // 120.25 + 300.00 + 79.75
       assert.strictEqual(inflow.minus(outflow).toFixed(2), '2000.50');
     });
 
-    it('includes full final day in multi-day YYYY-MM-DD range and excludes the following day midnight', async () => {
-      const res = await apiRequest(
+    it('handles leap-day, month-end, and year-end IST boundaries accurately at API and helper levels', async () => {
+      // Leap day: 2024-02-29 IST -> [2024-02-28T18:30:00.000Z, 2024-02-29T18:30:00.000Z)
+      const leapEnd = parseTransactionDateFilter('2024-02-29', 'endDate');
+      assert.strictEqual(leapEnd.sqlParam, '2024-02-29T18:30:00.000Z');
+      assert.strictEqual(leapEnd.endOperator, '<');
+
+      const leapRes = await apiRequest(
         'GET',
-        '/api/transactions?startDate=2026-04-15&endDate=2026-04-17&limit=50',
+        '/api/transactions?startDate=2024-02-29&endDate=2024-02-29&limit=50',
         { auth: filterUser }
       );
-      assert.strictEqual(res.status, 200);
-      const items = res.json.data.items;
-      const descriptions = items.map((t: any) => t.description);
-      assert.strictEqual(res.json.data.total, 5);
-      assert.ok(descriptions.includes('Same Day Start'));
-      assert.ok(descriptions.includes('Next Day Midnight'));
-      assert.ok(descriptions.includes('Range Final Day Evening'));
-      assert.ok(!descriptions.includes('Prior Day Late'));
-      assert.ok(!descriptions.includes('After Multi-Day Range Midnight'));
-    });
+      assert.strictEqual(leapRes.status, 200);
+      assert.strictEqual(leapRes.json.data.total, 1);
+      assert.strictEqual(leapRes.json.data.items[0].description, 'IST Leap Day Last Ms');
 
-    it('preserves exact timestamp filtering when full ISO-8601 timestamps are provided', async () => {
-      const res = await apiRequest(
+      // Year-end: 2025-12-31 IST excludes 2025-12-31T18:30:00.000Z (2026-01-01 00:00 IST)
+      const yearEndRes = await apiRequest(
         'GET',
-        '/api/transactions?startDate=2026-04-15T10:00:00.000Z&endDate=2026-04-15T15:00:00.000Z&limit=50',
+        '/api/transactions?startDate=2025-12-31&endDate=2025-12-31&limit=50',
         { auth: filterUser }
       );
-      assert.strictEqual(res.status, 200);
-      assert.strictEqual(res.json.data.total, 1);
-      assert.strictEqual(res.json.data.items[0].description, 'Same Day Midday');
+      assert.strictEqual(yearEndRes.status, 200);
+      assert.strictEqual(yearEndRes.json.data.total, 1);
+      assert.strictEqual(yearEndRes.json.data.items[0].description, 'IST 2025 Year End Last Ms');
+
+      const newYearRes = await apiRequest(
+        'GET',
+        '/api/transactions?startDate=2026-01-01&endDate=2026-01-01&limit=50',
+        { auth: filterUser }
+      );
+      assert.strictEqual(newYearRes.status, 200);
+      assert.strictEqual(newYearRes.json.data.total, 1);
+      assert.strictEqual(newYearRes.json.data.items[0].description, 'IST 2026 New Year Midnight');
+
+      // Month-end: 2026-04-30 IST excludes 2026-04-30T18:30:00.000Z (2026-05-01 00:00 IST)
+      const monthEndRes = await apiRequest(
+        'GET',
+        '/api/transactions?startDate=2026-04-30&endDate=2026-04-30&limit=50',
+        { auth: filterUser }
+      );
+      assert.strictEqual(monthEndRes.status, 200);
+      assert.strictEqual(monthEndRes.json.data.total, 1);
+      assert.strictEqual(monthEndRes.json.data.items[0].description, 'IST Apr 30 Month End Last Ms');
     });
 
-    it('rejects malformed dates, nonexistent calendar dates, and inverted startDate > endDate with HTTP 400 (never 500)', async () => {
+    it('preserves exact instant semantics for offset-qualified ISO timestamps and validates mixed date-only + ISO ranges', async () => {
+      // Exact Z-offset ISO timestamp range
+      const isoZRes = await apiRequest(
+        'GET',
+        '/api/transactions?startDate=2026-12-11T10:00:00.000Z&endDate=2026-12-11T15:00:00.000Z&limit=50',
+        { auth: filterUser }
+      );
+      assert.strictEqual(isoZRes.status, 200);
+      assert.strictEqual(isoZRes.json.data.total, 1);
+      assert.strictEqual(isoZRes.json.data.items[0].description, 'IST Dec 11 Evening');
+
+      // Explicit +05:30 offset ISO timestamp range (17:00 IST to 18:00 IST on Dec 11)
+      const isoOffsetRes = await apiRequest(
+        'GET',
+        `/api/transactions?startDate=${encodeURIComponent('2026-12-11T17:00:00+05:30')}&endDate=${encodeURIComponent('2026-12-11T18:00:00+05:30')}&limit=50`,
+        { auth: filterUser }
+      );
+      assert.strictEqual(isoOffsetRes.status, 200);
+      assert.strictEqual(isoOffsetRes.json.data.total, 1);
+      assert.strictEqual(isoOffsetRes.json.data.items[0].description, 'IST Dec 11 Evening');
+
+      // Mixed date-only startDate=2026-12-11 (18:30Z Dec 10) + ISO endDate=2026-12-10T23:59:59.999Z (05:29:59.999 IST Dec 11)
+      // Must SUCCEED and return the two early-morning IST transactions
+      const mixedValidRes = await apiRequest(
+        'GET',
+        '/api/transactions?startDate=2026-12-11&endDate=2026-12-10T23:59:59.999Z&limit=50',
+        { auth: filterUser }
+      );
+      assert.strictEqual(mixedValidRes.status, 200);
+      assert.strictEqual(mixedValidRes.json.data.total, 2);
+      const mixedDescs = mixedValidRes.json.data.items.map((t: any) => t.description);
+      assert.ok(mixedDescs.includes('IST Dec 11 Exact Midnight'));
+      assert.ok(mixedDescs.includes('IST Dec 11 Early Morning'));
+
+      // Mixed inverted: startDate=2026-12-11 (18:30:00.000Z Dec 10) > endDate=2026-12-10T18:29:59.999Z -> 400
+      const mixedInvalidBefore = await apiRequest(
+        'GET',
+        '/api/transactions?startDate=2026-12-11&endDate=2026-12-10T18:29:59.999Z',
+        { auth: filterUser }
+      );
+      assert.strictEqual(mixedInvalidBefore.status, 400);
+
+      // Mixed inverted: startDate=2026-12-11T18:30:00.000Z (Dec 12 00:00 IST) > endDate=2026-12-11 (Dec 11 23:59:59.999 IST) -> 400
+      const mixedInvalidAfter = await apiRequest(
+        'GET',
+        '/api/transactions?startDate=2026-12-11T18:30:00.000Z&endDate=2026-12-11',
+        { auth: filterUser }
+      );
+      assert.strictEqual(mixedInvalidAfter.status, 400);
+    });
+
+    it('rejects malformed dates, nonexistent calendar dates, ambiguous offsetless datetimes, inverted ranges, and repeated query params with HTTP 400 (never 500)', async () => {
       const invalidQueries = [
         '/api/transactions?startDate=not-a-date',
         '/api/transactions?endDate=2026-02-30',
         '/api/transactions?startDate=2026-02-29', // 2026 is not a leap year
-        '/api/transactions?startDate=2026-04-20&endDate=2026-04-15',
-        '/api/transactions?startDate=2026-04-15T18:00:00Z&endDate=2026-04-15T12:00:00Z',
+        '/api/transactions?startDate=2026-12-11T12:00:00', // ambiguous offsetless ISO datetime
+        '/api/transactions?endDate=2026-12-11T12:00:00', // ambiguous offsetless ISO datetime
+        '/api/transactions?startDate=2026-12-20&endDate=2026-12-11',
+        '/api/transactions?startDate=2026-12-11T18:00:00Z&endDate=2026-12-11T12:00:00Z',
+        '/api/transactions?startDate=2026-12-11&startDate=2026-12-12', // repeated startDate array param
+        '/api/transactions?endDate=2026-12-11&endDate=2026-12-12', // repeated endDate array param
       ];
 
       for (const query of invalidQueries) {
@@ -362,11 +517,39 @@ describe('Phase 13 — Sub-Batch 2A: Core Ledger Integrity & Historical Net Wort
         );
         assert.strictEqual(res.json.success, false);
       }
+    });
 
-      // Direct unit check on parseTransactionDateFilter month-end rollover
-      const leapEnd = parseTransactionDateFilter('2024-02-29', 'endDate');
-      assert.strictEqual(leapEnd.sqlParam, '2024-03-01T00:00:00.000Z');
-      assert.strictEqual(leapEnd.endOperator, '<');
+    it('computes frontend date presets in Asia/Kolkata (IST) regardless of browser/server timezone', () => {
+      // 2026-12-10T20:00:00.000Z is Dec 10 in UTC/PST, but already Friday 2026-12-11 01:30 IST
+      const utcDec10NightIstDec11 = new Date('2026-12-10T20:00:00.000Z');
+
+      assert.deepStrictEqual(computeIstDatePresetRange('today', utcDec10NightIstDec11), {
+        computedStartDate: '2026-12-11',
+        computedEndDate: '2026-12-11',
+      });
+      assert.deepStrictEqual(computeIstDatePresetRange('this_week', utcDec10NightIstDec11), {
+        computedStartDate: '2026-12-07', // Monday of that IST week
+        computedEndDate: '2026-12-11',
+      });
+      assert.deepStrictEqual(computeIstDatePresetRange('this_month', utcDec10NightIstDec11), {
+        computedStartDate: '2026-12-01',
+        computedEndDate: '2026-12-11',
+      });
+      assert.deepStrictEqual(computeIstDatePresetRange('last_month', utcDec10NightIstDec11), {
+        computedStartDate: '2026-11-01',
+        computedEndDate: '2026-11-30',
+      });
+
+      // Year rollover boundary: 2025-12-31T19:00:00.000Z is 2026-01-01 00:30 IST
+      const istJan1 = new Date('2025-12-31T19:00:00.000Z');
+      assert.deepStrictEqual(computeIstDatePresetRange('today', istJan1), {
+        computedStartDate: '2026-01-01',
+        computedEndDate: '2026-01-01',
+      });
+      assert.deepStrictEqual(computeIstDatePresetRange('last_month', istJan1), {
+        computedStartDate: '2025-12-01',
+        computedEndDate: '2025-12-31',
+      });
     });
   });
 

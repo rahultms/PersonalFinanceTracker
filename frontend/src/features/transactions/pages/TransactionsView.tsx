@@ -36,6 +36,77 @@ interface TransactionsViewProps {
 type DatePreset = 'all' | 'today' | 'this_week' | 'this_month' | 'last_month' | 'custom';
 type SortOption = 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc';
 
+/**
+ * Computes YYYY-MM-DD date preset boundaries in the application's Asia/Kolkata (IST) business timezone,
+ * independent of browser-local timezone.
+ */
+export function computeIstDatePresetRange(
+  datePreset: DatePreset,
+  referenceDate: Date = new Date(),
+  customStartDate = '',
+  customEndDate = ''
+): { computedStartDate?: string; computedEndDate?: string } {
+  if (datePreset === 'custom') {
+    return {
+      computedStartDate: customStartDate || undefined,
+      computedEndDate: customEndDate || undefined,
+    };
+  }
+  if (datePreset === 'all') {
+    return { computedStartDate: undefined, computedEndDate: undefined };
+  }
+
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(referenceDate);
+
+  const year = Number(parts.find((p) => p.type === 'year')?.value);
+  const month = Number(parts.find((p) => p.type === 'month')?.value);
+  const day = Number(parts.find((p) => p.type === 'day')?.value);
+
+  const formatUtcCalendarDate = (d: Date): string => {
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${dd}`;
+  };
+
+  const todayAnchor = new Date(Date.UTC(year, month - 1, day));
+  const todayStr = formatUtcCalendarDate(todayAnchor);
+
+  if (datePreset === 'today') {
+    return { computedStartDate: todayStr, computedEndDate: todayStr };
+  }
+  if (datePreset === 'this_week') {
+    const dayOfWeek = todayAnchor.getUTCDay(); // 0 is Sunday
+    const diff = day - dayOfWeek + (dayOfWeek === 0 ? -6 : 1); // Monday start
+    const monday = new Date(Date.UTC(year, month - 1, diff));
+    return {
+      computedStartDate: formatUtcCalendarDate(monday),
+      computedEndDate: todayStr,
+    };
+  }
+  if (datePreset === 'this_month') {
+    const firstDay = new Date(Date.UTC(year, month - 1, 1));
+    return {
+      computedStartDate: formatUtcCalendarDate(firstDay),
+      computedEndDate: todayStr,
+    };
+  }
+  if (datePreset === 'last_month') {
+    const firstDayLastMonth = new Date(Date.UTC(year, month - 2, 1));
+    const lastDayLastMonth = new Date(Date.UTC(year, month - 1, 0));
+    return {
+      computedStartDate: formatUtcCalendarDate(firstDayLastMonth),
+      computedEndDate: formatUtcCalendarDate(lastDayLastMonth),
+    };
+  }
+  return { computedStartDate: undefined, computedEndDate: undefined };
+}
+
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
   initialType,
   initialAccountId,
@@ -83,52 +154,11 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Compute actual local YYYY-MM-DD date strings based on preset
-  const { computedStartDate, computedEndDate } = useMemo(() => {
-    const formatLocalDate = (d: Date): string => {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${y}-${m}-${day}`;
-    };
-
-    const now = new Date();
-    const todayStr = formatLocalDate(now);
-    if (datePreset === 'today') {
-      return { computedStartDate: todayStr, computedEndDate: todayStr };
-    }
-    if (datePreset === 'this_week') {
-      const dayOfWeek = now.getDay(); // 0 is Sunday
-      const diff = now.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1); // Monday start
-      const monday = new Date(now.getFullYear(), now.getMonth(), diff);
-      return {
-        computedStartDate: formatLocalDate(monday),
-        computedEndDate: todayStr,
-      };
-    }
-    if (datePreset === 'this_month') {
-      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-      return {
-        computedStartDate: formatLocalDate(firstDay),
-        computedEndDate: todayStr,
-      };
-    }
-    if (datePreset === 'last_month') {
-      const firstDayLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const lastDayLastMonth = new Date(now.getFullYear(), now.getMonth(), 0);
-      return {
-        computedStartDate: formatLocalDate(firstDayLastMonth),
-        computedEndDate: formatLocalDate(lastDayLastMonth),
-      };
-    }
-    if (datePreset === 'custom') {
-      return {
-        computedStartDate: customStartDate || undefined,
-        computedEndDate: customEndDate || undefined,
-      };
-    }
-    return { computedStartDate: undefined, computedEndDate: undefined };
-  }, [datePreset, customStartDate, customEndDate]);
+  // Compute Asia/Kolkata (IST) YYYY-MM-DD date strings based on preset
+  const { computedStartDate, computedEndDate } = useMemo(
+    () => computeIstDatePresetRange(datePreset, new Date(), customStartDate, customEndDate),
+    [datePreset, customStartDate, customEndDate]
+  );
 
   // Load auxiliary account and category filters once
   useEffect(() => {

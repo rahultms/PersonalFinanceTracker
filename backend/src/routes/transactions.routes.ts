@@ -13,6 +13,23 @@ router.use(requireAuthenticatedCsrf);
 router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { type, accountId, categoryId, startDate, endDate, search, sortBy, limit, offset, page } = req.query;
+
+    if (startDate !== undefined && typeof startDate !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid startDate: expected a single date string.',
+      });
+    }
+    if (endDate !== undefined && typeof endDate !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid endDate: expected a single date string.',
+      });
+    }
+
+    const startDateStr = typeof startDate === 'string' ? startDate : undefined;
+    const endDateStr = typeof endDate === 'string' ? endDate : undefined;
+
     const parsedLimit = limit !== undefined ? parseInt(String(limit), 10) : 25;
     const limitNum = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 25;
     const parsedPage = page !== undefined ? parseInt(String(page), 10) : 1;
@@ -24,8 +41,8 @@ router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
       type: type as string,
       accountId: accountId as string,
       categoryId: categoryId as string,
-      startDate: startDate as string,
-      endDate: endDate as string,
+      startDate: startDateStr,
+      endDate: endDateStr,
       search: search as string,
       sortBy: sortBy as any,
       limit: limitNum,
