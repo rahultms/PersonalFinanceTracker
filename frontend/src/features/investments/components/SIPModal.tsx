@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   InvestmentAccount,
   InvestmentInstrument,
@@ -13,6 +13,10 @@ import { Input } from '../../../components/common/Input.tsx';
 import { Select } from '../../../components/common/Select.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { api } from '../../../services/api.ts';
+import {
+  getIndiaTodayDateParts,
+  buildSipModalEntityOptions,
+} from '../utils/sipUiUtils.ts';
 import { Plus, RefreshCw, AlertCircle } from 'lucide-react';
 
 interface SIPModalProps {
@@ -41,13 +45,15 @@ export const SIPModal: React.FC<SIPModalProps> = ({
   defaultInvestmentAccountId,
   defaultInstrumentId,
 }) => {
+  const initialIstDate = useMemo(() => getIndiaTodayDateParts(), []);
+
   const [investmentAccountId, setInvestmentAccountId] = useState(defaultInvestmentAccountId || '');
   const [instrumentId, setInstrumentId] = useState(defaultInstrumentId || '');
   const [sourceAccountId, setSourceAccountId] = useState('');
   const [amount, setAmount] = useState('5000');
   const [frequency, setFrequency] = useState<SIPFrequency>('MONTHLY');
-  const [dayOfMonth, setDayOfMonth] = useState<number>(new Date().getUTCDate());
-  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
+  const [dayOfMonth, setDayOfMonth] = useState<number>(initialIstDate.dayOfMonth);
+  const [startDate, setStartDate] = useState(initialIstDate.isoDate);
   const [endDate, setEndDate] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -57,7 +63,7 @@ export const SIPModal: React.FC<SIPModalProps> = ({
   const [newInstType, setNewInstType] = useState<InvestmentInstrumentType>('MUTUAL_FUND');
   const [newInstSymbol, setNewInstSymbol] = useState('');
 
-  // Dropdown options
+  // Raw loaded entities (filtered per Create vs Edit rules below)
   const [accounts, setAccounts] = useState<InvestmentAccount[]>([]);
   const [instruments, setInstruments] = useState<InvestmentInstrument[]>([]);
   const [bankAccounts, setBankAccounts] = useState<Account[]>([]);
@@ -68,36 +74,105 @@ export const SIPModal: React.FC<SIPModalProps> = ({
 
   const { success, error } = useToast();
 
+  const isEditMode = Boolean(sipToEdit);
+  const isTerminalEdit =
+    sipToEdit?.status === 'CANCELLED' || sipToEdit?.status === 'COMPLETED';
+
+  const accountOptions = useMemo(
+    () =>
+      buildSipModalEntityOptions({
+        mode: isEditMode ? 'edit' : 'create',
+        entities: accounts,
+        formatActiveLabel: (acc) => `${acc.name} (${acc.platform || acc.accountType})`,
+        linkedId: sipToEdit?.investmentAccountId,
+        linkedFallbackName: sipToEdit?.accountName,
+      }),
+    [accounts, isEditMode, sipToEdit?.investmentAccountId, sipToEdit?.accountName]
+  );
+
+  const bankAccountOptions = useMemo(
+    () =>
+      buildSipModalEntityOptions({
+        mode: isEditMode ? 'edit' : 'create',
+        entities: bankAccounts,
+        formatActiveLabel: (bank) => `${bank.name} (₹${bank.currentBalance || '0.00'})`,
+        linkedId: sipToEdit?.sourceAccountId,
+        linkedFallbackName: sipToEdit?.sourceAccountName,
+      }),
+    [bankAccounts, isEditMode, sipToEdit?.sourceAccountId, sipToEdit?.sourceAccountName]
+  );
+
+  const instrumentOptions = useMemo(
+    () =>
+      buildSipModalEntityOptions({
+        mode: isEditMode ? 'edit' : 'create',
+        entities: instruments,
+        formatActiveLabel: (inst) => `${inst.name} (${inst.symbol || inst.instrumentType})`,
+        linkedId: sipToEdit?.instrumentId,
+        linkedFallbackName: sipToEdit?.instrumentName,
+      }),
+    [instruments, isEditMode, sipToEdit?.instrumentId, sipToEdit?.instrumentName]
+  );
+
   const loadDependencies = async () => {
     setIsLoading(true);
     try {
+      const includeInactive = Boolean(sipToEdit);
       const [accs, insts, banks] = await Promise.all([
-        api.investments.getAccounts(false),
-        api.investments.getInstruments({ includeInactive: false }),
+        api.investments.getAccounts(includeInactive),
+        api.investments.getInstruments({ includeInactive }),
         api.accounts.getAll(),
       ]);
-      setAccounts(accs || []);
-      setInstruments(insts || []);
-      setBankAccounts(banks || []);
+
+      const safeAccounts = accs || [];
+      const safeInstruments = insts || [];
+      const safeBanks = banks || [];
+
+      setAccounts(safeAccounts);
+      setInstruments(safeInstruments);
+      setBankAccounts(safeBanks);
 
       if (sipToEdit) {
+        const startDateStr = sipToEdit.startDate ? sipToEdit.startDate.split('T')[0] : '';
+        const parsedDay = startDateStr ? parseInt(startDateStr.split('-')[2], 10) : NaN;
+        const istToday = getIndiaTodayDateParts();
+
         setInvestmentAccountId(sipToEdit.investmentAccountId);
         setInstrumentId(sipToEdit.instrumentId);
         setSourceAccountId(sipToEdit.sourceAccountId || '');
         setAmount(sipToEdit.amount || '5000');
         setFrequency(sipToEdit.frequency || 'MONTHLY');
-        setDayOfMonth(sipToEdit.dayOfMonth || new Date(sipToEdit.startDate).getUTCDate());
-        setStartDate(sipToEdit.startDate ? sipToEdit.startDate.split('T')[0] : '');
+        setDayOfMonth(
+          sipToEdit.dayOfMonth || (Number.isFinite(parsedDay) ? parsedDay : istToday.dayOfMonth)
+        );
+        setStartDate(startDateStr);
         setEndDate(sipToEdit.endDate ? sipToEdit.endDate.split('T')[0] : '');
         setNotes(sipToEdit.notes || '');
       } else {
-        setInvestmentAccountId(defaultInvestmentAccountId || (accs.length > 0 ? accs[0].id : ''));
-        setInstrumentId(defaultInstrumentId || (insts.length > 0 ? insts[0].id : ''));
-        setSourceAccountId(banks.length > 0 ? banks[0].id : '');
+        const activeAccounts = safeAccounts.filter((a) => a.isActive !== false);
+        const activeInstruments = safeInstruments.filter((i) => i.isActive !== false);
+        const activeBanks = safeBanks.filter((b) => b.isActive !== false);
+        const istToday = getIndiaTodayDateParts();
+
+        setInvestmentAccountId(
+          defaultInvestmentAccountId && activeAccounts.some((a) => a.id === defaultInvestmentAccountId)
+            ? defaultInvestmentAccountId
+            : activeAccounts.length > 0
+              ? activeAccounts[0].id
+              : ''
+        );
+        setInstrumentId(
+          defaultInstrumentId && activeInstruments.some((i) => i.id === defaultInstrumentId)
+            ? defaultInstrumentId
+            : activeInstruments.length > 0
+              ? activeInstruments[0].id
+              : ''
+        );
+        setSourceAccountId(activeBanks.length > 0 ? activeBanks[0].id : '');
         setAmount('5000');
         setFrequency('MONTHLY');
-        setDayOfMonth(new Date().getDate());
-        setStartDate(new Date().toISOString().split('T')[0]);
+        setDayOfMonth(istToday.dayOfMonth);
+        setStartDate(istToday.isoDate);
         setEndDate('');
         setNotes('');
       }
@@ -145,8 +220,18 @@ export const SIPModal: React.FC<SIPModalProps> = ({
     e.preventDefault();
     setErrorMsg(null);
 
+    if (isTerminalEdit) {
+      setErrorMsg('Completed or cancelled SIP plans cannot be edited.');
+      return;
+    }
+
     if (!investmentAccountId) {
       setErrorMsg('Please select a target investment account');
+      return;
+    }
+
+    if (!sourceAccountId) {
+      setErrorMsg('Please select an active source bank account');
       return;
     }
 
@@ -207,6 +292,13 @@ export const SIPModal: React.FC<SIPModalProps> = ({
     }
   };
 
+  const missingCreateEntities =
+    !isEditMode &&
+    !isLoading &&
+    (accountOptions.length === 0 ||
+      bankAccountOptions.length === 0 ||
+      (!isCreatingInstrument && instrumentOptions.length === 0));
+
   return (
     <Modal
       isOpen={isOpen}
@@ -222,71 +314,95 @@ export const SIPModal: React.FC<SIPModalProps> = ({
           </div>
         )}
 
-        {/* Investment Account */}
+        {/* Investment Account & Source Bank Account */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Select
-            label="Investment Account / Demat"
-            value={investmentAccountId}
-            onChange={(e) => setInvestmentAccountId(e.target.value)}
-            disabled={isLoading || isSaving}
-            required
-          >
-            <option value="">Select Investment Account</option>
-            {accounts.map((acc) => (
-              <option key={acc.id} value={acc.id}>
-                {acc.name} ({acc.platform || acc.accountType})
-              </option>
-            ))}
-          </Select>
+          <div className="space-y-1">
+            <Select
+              label="Investment Account / Demat"
+              value={investmentAccountId}
+              onChange={(e) => setInvestmentAccountId(e.target.value)}
+              disabled={isLoading || isSaving || isTerminalEdit}
+              required
+            >
+              <option value="">Select Investment Account</option>
+              {accountOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+            {!isEditMode && !isLoading && accountOptions.length === 0 && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                No active investment accounts available. Create or activate one first.
+              </p>
+            )}
+          </div>
 
-          {/* Source Bank Account (Mandatory) */}
-          <Select
-            label="Source Bank Account (Auto-Deduction)"
-            value={sourceAccountId}
-            onChange={(e) => setSourceAccountId(e.target.value)}
-            disabled={isLoading || isSaving}
-            required
-          >
-            <option value="">Select Source Bank Account</option>
-            {bankAccounts.map((bank) => (
-              <option key={bank.id} value={bank.id}>
-                {bank.name} (₹{bank.currentBalance || '0.00'})
-              </option>
-            ))}
-          </Select>
+          <div className="space-y-1">
+            <Select
+              label="Source Bank Account (Auto-Deduction)"
+              value={sourceAccountId}
+              onChange={(e) => setSourceAccountId(e.target.value)}
+              disabled={isLoading || isSaving || isTerminalEdit}
+              required
+            >
+              <option value="">Select Source Bank Account</option>
+              {bankAccountOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+            {!isEditMode && !isLoading && bankAccountOptions.length === 0 && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                No active bank accounts available. Create or activate a bank account first.
+              </p>
+            )}
+          </div>
         </div>
 
         {/* Instrument Selector */}
         {!isCreatingInstrument ? (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Investment Instrument / Fund</label>
-              <button
-                type="button"
-                onClick={() => setIsCreatingInstrument(true)}
-                className="text-[11px] font-medium text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 flex items-center gap-1 transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add New Fund/Stock
-              </button>
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Investment Instrument / Fund
+              </label>
+              {!isTerminalEdit && (
+                <button
+                  type="button"
+                  onClick={() => setIsCreatingInstrument(true)}
+                  className="text-[11px] font-medium text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add New Fund/Stock
+                </button>
+              )}
             </div>
             <Select
               value={instrumentId}
               onChange={(e) => setInstrumentId(e.target.value)}
-              disabled={isLoading || isSaving}
+              disabled={isLoading || isSaving || isTerminalEdit}
               required
             >
               <option value="">Select Mutual Fund or Stock</option>
-              {instruments.map((inst) => (
-                <option key={inst.id} value={inst.id}>
-                  {inst.name} ({inst.symbol || inst.instrumentType})
+              {instrumentOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
                 </option>
               ))}
             </Select>
+            {!isEditMode && !isLoading && instrumentOptions.length === 0 && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                No active instruments found. Click "Add New Fund/Stock" above to create one.
+              </p>
+            )}
           </div>
         ) : (
           <div className="p-3.5 rounded-xl bg-violet-50/80 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-500/20 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-violet-900 dark:text-violet-200">New Instrument Details</span>
+              <span className="text-xs font-semibold text-violet-900 dark:text-violet-200">
+                New Instrument Details
+              </span>
               <button
                 type="button"
                 onClick={() => setIsCreatingInstrument(false)}
@@ -341,7 +457,7 @@ export const SIPModal: React.FC<SIPModalProps> = ({
             min="1"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            disabled={isSaving}
+            disabled={isSaving || isTerminalEdit}
             required
           />
 
@@ -349,7 +465,7 @@ export const SIPModal: React.FC<SIPModalProps> = ({
             label="Frequency"
             value={frequency}
             onChange={(e) => setFrequency(e.target.value as SIPFrequency)}
-            disabled={isSaving}
+            disabled={isSaving || isTerminalEdit}
           >
             <option value="MONTHLY">Monthly</option>
             <option value="QUARTERLY">Quarterly</option>
@@ -362,7 +478,7 @@ export const SIPModal: React.FC<SIPModalProps> = ({
             max="31"
             value={String(dayOfMonth)}
             onChange={(e) => setDayOfMonth(parseInt(e.target.value, 10) || 1)}
-            disabled={isSaving}
+            disabled={isSaving || isTerminalEdit}
             required
           />
         </div>
@@ -374,7 +490,7 @@ export const SIPModal: React.FC<SIPModalProps> = ({
             type="date"
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
-            disabled={isSaving}
+            disabled={isSaving || isTerminalEdit}
             required
           />
 
@@ -383,7 +499,7 @@ export const SIPModal: React.FC<SIPModalProps> = ({
             type="date"
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
-            disabled={isSaving}
+            disabled={isSaving || isTerminalEdit}
           />
         </div>
 
@@ -393,7 +509,7 @@ export const SIPModal: React.FC<SIPModalProps> = ({
           placeholder="e.g. Retirement wealth goal SIP"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          disabled={isSaving}
+          disabled={isSaving || isTerminalEdit}
         />
 
         <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-white/[0.07]">
@@ -402,7 +518,7 @@ export const SIPModal: React.FC<SIPModalProps> = ({
           </Button>
           <Button
             type="submit"
-            disabled={isSaving}
+            disabled={isSaving || isLoading || isTerminalEdit || missingCreateEntities}
             leftIcon={isSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : undefined}
             className="bg-violet-600 hover:bg-violet-500"
           >

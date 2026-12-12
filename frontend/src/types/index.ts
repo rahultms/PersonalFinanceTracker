@@ -23,6 +23,11 @@ export type InvestmentTransactionType =
   | 'FEE'
   | 'BONUS'
   | 'SPLIT'
+  | 'RIGHTS_ISSUE'
+  | 'RIGHTS_SUBSCRIPTION'
+  | 'MERGER'
+  | 'DEMERGER'
+  | 'SPIN_OFF'
   | 'OTHER';
 export type SIPFrequency = 'MONTHLY' | 'QUARTERLY';
 export type SIPStatus = 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELLED';
@@ -398,6 +403,15 @@ export interface InvestmentTransaction {
   instrumentType?: InvestmentInstrumentType;
   symbol?: string | null;
   sourceAccountName?: string;
+}
+
+export interface InvestmentTransactionListResponse {
+  items: InvestmentTransaction[];
+  total: number;
+  limit: number;
+  offset: number;
+  page: number;
+  totalPages: number;
 }
 
 export interface SIPPlan {

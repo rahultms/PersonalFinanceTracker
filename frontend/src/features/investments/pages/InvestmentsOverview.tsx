@@ -15,6 +15,10 @@ import { formatCurrency, formatDate } from '../../../utils/formatters.ts';
 import { Tooltip } from '../../../components/common/Tooltip.tsx';
 import { AssetAllocationDonutChart } from '../components/charts/AssetAllocationDonutChart.tsx';
 import {
+  getInvestmentTransactionTypeMeta,
+  formatInvestmentTransactionDisplay,
+} from '../utils/investmentTransactionTypes.ts';
+import {
   TrendingUp,
   TrendingDown,
   Layers,
@@ -603,48 +607,48 @@ export const InvestmentsOverview: React.FC<InvestmentsOverviewProps> = ({
               <p className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">No trades recorded yet.</p>
             ) : (
               <div className="space-y-2.5">
-                {recentTransactions.map((tx) => (
-                  <div
-                    key={tx.id}
-                    className="p-3 rounded-xl bg-slate-50 border border-slate-200 dark:bg-white/[0.02] dark:border-white/[0.05] flex items-center justify-between"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Badge
-                        variant={
-                          tx.transactionType === 'BUY'
-                            ? 'emerald'
-                            : tx.transactionType === 'SELL'
-                            ? 'rose'
-                            : tx.transactionType === 'DIVIDEND'
-                            ? 'cyan'
-                            : 'amber'
-                        }
-                        size="sm"
-                      >
-                        {tx.transactionType}
-                      </Badge>
-                      <div>
-                        <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                          {tx.instrumentName || 'General Account Fee'}
-                        </div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                          {formatDate(tx.transactionDate)} • {tx.accountName}
-                        </div>
-                      </div>
-                    </div>
+                {recentTransactions.map((tx) => {
+                  const typeMeta = getInvestmentTransactionTypeMeta(tx.transactionType);
+                  const valueDisplay = formatInvestmentTransactionDisplay(tx);
 
-                    <div className="text-right">
-                      <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {formatCurrency(tx.netAmount)}
-                      </div>
-                      {tx.quantity && parseFloat(tx.quantity) > 0 && (
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                          {tx.quantity} @ {formatCurrency(tx.price)}
+                  return (
+                    <div
+                      key={tx.id}
+                      className="p-3 rounded-xl bg-slate-50 border border-slate-200 dark:bg-white/[0.02] dark:border-white/[0.05] flex items-center justify-between"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Badge variant={typeMeta.badgeVariant} size="sm">
+                          {typeMeta.label}
+                        </Badge>
+                        <div>
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                            {tx.instrumentName || 'General Account Fee'}
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            {formatDate(tx.transactionDate)} • {tx.accountName}
+                          </div>
                         </div>
-                      )}
+                      </div>
+
+                      <div className="text-right">
+                        <div
+                          className={`text-xs font-mono font-semibold ${
+                            valueDisplay.isUnitDisplay
+                              ? 'text-violet-700 dark:text-violet-300'
+                              : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                        >
+                          {valueDisplay.primaryText}
+                        </div>
+                        {valueDisplay.secondaryText && (
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                            {valueDisplay.secondaryText}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

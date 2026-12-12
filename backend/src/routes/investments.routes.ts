@@ -14,6 +14,7 @@ import {
   executeSipSchema,
   updateInvestmentHoldingSchema,
   changeIdentifierSchema,
+  parseInvestmentTransactionListQuery,
 } from '../utils/validation.ts';
 import { InvestmentAccountsService } from '../services/investment-accounts.service.ts';
 import { InvestmentInstrumentsService } from '../services/investment-instruments.service.ts';
@@ -428,13 +429,23 @@ router.put('/holdings/:id', async (req: any, res, next: NextFunction) => {
 
 router.get('/transactions', async (req: any, res, next: NextFunction) => {
   try {
-    const result = await InvestmentTransactionsService.listTransactions(req.user.id, {
-      investmentAccountId: req.query.investmentAccountId as string,
-      instrumentId: req.query.instrumentId as string,
-      transactionType: req.query.transactionType as string,
-      limit: req.query.limit ? parseInt(req.query.limit as string, 10) : 50,
-      offset: req.query.offset ? parseInt(req.query.offset as string, 10) : 0,
-    });
+    let parsedQuery;
+    try {
+      parsedQuery = parseInvestmentTransactionListQuery(
+        req.query as Record<string, unknown>
+      );
+    } catch (validationErr: unknown) {
+      const message =
+        validationErr instanceof Error
+          ? validationErr.message
+          : 'Invalid query parameters.';
+      return res.status(400).json({ success: false, error: message });
+    }
+
+    const result = await InvestmentTransactionsService.listTransactions(
+      req.user.id,
+      parsedQuery
+    );
     return res.json({ success: true, data: result });
   } catch (err: unknown) {
     return forwardRouteError(err, next, {

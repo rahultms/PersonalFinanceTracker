@@ -688,6 +688,190 @@ export const updateInvestmentHoldingSchema = investmentHoldingSchema
   });
 
 // 4. Investment Transaction Schema
+export const VALID_INVESTMENT_TRANSACTION_TYPES = [
+  'BUY',
+  'SELL',
+  'DIVIDEND',
+  'INTEREST',
+  'FEE',
+  'BONUS',
+  'SPLIT',
+  'RIGHTS_ISSUE',
+  'RIGHTS_SUBSCRIPTION',
+  'MERGER',
+  'DEMERGER',
+  'SPIN_OFF',
+  'OTHER',
+] as const;
+
+export type ValidInvestmentTransactionType =
+  (typeof VALID_INVESTMENT_TRANSACTION_TYPES)[number];
+
+const VALID_INVESTMENT_TRANSACTION_TYPE_SET = new Set<string>(
+  VALID_INVESTMENT_TRANSACTION_TYPES
+);
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const INVESTMENT_TX_MAX_LIMIT = 100;
+export const INVESTMENT_TX_DEFAULT_LIMIT = 50;
+export const INVESTMENT_TX_MAX_PAGE = 10_000_000;
+export const INVESTMENT_TX_MAX_OFFSET = 1_000_000_000;
+export const INVESTMENT_TX_MAX_SEARCH_LENGTH = 200;
+
+/**
+ * Normalizes and validates an investment transaction type filter value against
+ * the canonical 13-type allowlist (including corporate action history types).
+ * Rejects unsupported values explicitly rather than coercing them to OTHER.
+ */
+export function normalizeAndValidateInvestmentTransactionType(
+  rawType: unknown
+): ValidInvestmentTransactionType {
+  if (typeof rawType !== 'string') {
+    throw new Error(
+      `Invalid transactionType: expected a single string value. Allowed values: ${VALID_INVESTMENT_TRANSACTION_TYPES.join(', ')}`
+    );
+  }
+  const normalized = rawType.trim().toUpperCase();
+  if (!normalized || !VALID_INVESTMENT_TRANSACTION_TYPE_SET.has(normalized)) {
+    throw new Error(
+      `Unsupported transactionType "${rawType}". Allowed values: ${VALID_INVESTMENT_TRANSACTION_TYPES.join(', ')}`
+    );
+  }
+  return normalized as ValidInvestmentTransactionType;
+}
+
+function parseSingleQueryParam(raw: unknown, paramName: string): string | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string') {
+    throw new Error(
+      `Invalid ${paramName}: repeated or non-string query parameter is not allowed.`
+    );
+  }
+  return raw;
+}
+
+function parseStrictBoundedIntegerQueryParam(
+  raw: unknown,
+  paramName: string,
+  min: number,
+  max: number
+): number | undefined {
+  const str = parseSingleQueryParam(raw, paramName);
+  if (str === undefined) return undefined;
+  const trimmed = str.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) {
+    throw new Error(
+      `Invalid ${paramName}: must be an integer between ${min} and ${max}.`
+    );
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    throw new Error(
+      `Invalid ${paramName}: must be an integer between ${min} and ${max}.`
+    );
+  }
+  return parsed;
+}
+
+export interface ParsedInvestmentTransactionListQuery {
+  investmentAccountId?: string;
+  instrumentId?: string;
+  transactionType?: ValidInvestmentTransactionType;
+  search?: string;
+  limit: number;
+  offset: number;
+  page?: number;
+}
+
+/**
+ * Validates and normalizes query parameters for GET /api/investments/transactions.
+ *
+ * Pagination precedence:
+ * - Both `page` and `offset` are validated if supplied.
+ * - When `page` is supplied, `page` takes deterministic precedence and
+ *   `offset` is calculated as `(page - 1) * limit`.
+ * - When `page` is omitted and `offset` is supplied, explicit `offset` is preserved.
+ */
+export function parseInvestmentTransactionListQuery(
+  query: Record<string, unknown>
+): ParsedInvestmentTransactionListQuery {
+  const rawAccountId = parseSingleQueryParam(query.investmentAccountId, 'investmentAccountId');
+  let investmentAccountId: string | undefined;
+  if (rawAccountId !== undefined) {
+    const trimmed = rawAccountId.trim();
+    if (!trimmed || !UUID_REGEX.test(trimmed)) {
+      throw new Error('Invalid investmentAccountId: must be a valid UUID.');
+    }
+    investmentAccountId = trimmed;
+  }
+
+  const rawInstrumentId = parseSingleQueryParam(query.instrumentId, 'instrumentId');
+  let instrumentId: string | undefined;
+  if (rawInstrumentId !== undefined) {
+    const trimmed = rawInstrumentId.trim();
+    if (!trimmed || !UUID_REGEX.test(trimmed)) {
+      throw new Error('Invalid instrumentId: must be a valid UUID.');
+    }
+    instrumentId = trimmed;
+  }
+
+  let transactionType: ValidInvestmentTransactionType | undefined;
+  if (query.transactionType !== undefined) {
+    transactionType = normalizeAndValidateInvestmentTransactionType(query.transactionType);
+  }
+
+  const rawSearch = parseSingleQueryParam(query.search, 'search');
+  let search: string | undefined;
+  if (rawSearch !== undefined) {
+    const trimmed = rawSearch.trim();
+    if (trimmed.length > INVESTMENT_TX_MAX_SEARCH_LENGTH) {
+      throw new Error(
+        `Invalid search: must be at most ${INVESTMENT_TX_MAX_SEARCH_LENGTH} characters.`
+      );
+    }
+    if (trimmed.length > 0) {
+      search = trimmed;
+    }
+  }
+
+  const limit =
+    parseStrictBoundedIntegerQueryParam(
+      query.limit,
+      'limit',
+      1,
+      INVESTMENT_TX_MAX_LIMIT
+    ) ?? INVESTMENT_TX_DEFAULT_LIMIT;
+
+  const page = parseStrictBoundedIntegerQueryParam(
+    query.page,
+    'page',
+    1,
+    INVESTMENT_TX_MAX_PAGE
+  );
+
+  const explicitOffset = parseStrictBoundedIntegerQueryParam(
+    query.offset,
+    'offset',
+    0,
+    INVESTMENT_TX_MAX_OFFSET
+  );
+
+  const offset =
+    page !== undefined ? (page - 1) * limit : (explicitOffset ?? 0);
+
+  return {
+    investmentAccountId,
+    instrumentId,
+    transactionType,
+    search,
+    limit,
+    offset,
+    page,
+  };
+}
+
 export const investmentTransactionSchema = z
   .object({
     investmentAccountId: z.string().uuid('Invalid investment account ID'),

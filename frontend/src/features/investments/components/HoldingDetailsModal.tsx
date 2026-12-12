@@ -19,6 +19,64 @@ import {
   Tag,
 } from 'lucide-react';
 import { ChangeIdentifierModal } from './ChangeIdentifierModal.tsx';
+import {
+  getInvestmentTransactionTypeMeta,
+  formatInvestmentTransactionDisplay,
+} from '../utils/investmentTransactionTypes.ts';
+
+export const HoldingTransactionHistoryRow: React.FC<{
+  tx: InvestmentTransaction;
+  currency?: string;
+}> = ({ tx, currency = 'INR' }) => {
+  const typeMeta = getInvestmentTransactionTypeMeta(tx.transactionType);
+  const valueDisplay = formatInvestmentTransactionDisplay(tx, currency);
+  const totalFees = parseFloat(tx.fees || '0') + parseFloat(tx.taxes || '0');
+
+  return (
+    <div className="p-3 rounded-xl bg-white dark:bg-white/[0.02] hover:bg-slate-50 dark:hover:bg-white/[0.04] border border-slate-200 dark:border-white/[0.06] flex items-center justify-between text-xs transition-colors shadow-sm">
+      <div className="flex items-center gap-3">
+        <Badge variant={typeMeta.badgeVariant}>{typeMeta.label}</Badge>
+        <div>
+          <div className="font-medium text-slate-800 dark:text-slate-200">
+            {valueDisplay.secondaryText || valueDisplay.primaryText}
+          </div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
+            <span>{formatDate(tx.transactionDate)}</span>
+            {tx.transactionType === 'SELL' && tx.realizedPnl !== null && tx.realizedPnl !== undefined && (
+              <span
+                className={`font-mono font-medium ${
+                  parseFloat(tx.realizedPnl) >= 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                P&L: {parseFloat(tx.realizedPnl) > 0 ? '+' : ''}
+                {formatCurrency(tx.realizedPnl, currency)}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="text-right">
+        <div
+          className={`font-mono font-semibold ${
+            valueDisplay.isUnitDisplay
+              ? 'text-violet-700 dark:text-violet-300'
+              : 'text-slate-900 dark:text-slate-100'
+          }`}
+        >
+          {valueDisplay.primaryText}
+        </div>
+        {totalFees > 0 && (
+          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+            Fees: {formatCurrency(totalFees, currency)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
 
 interface HoldingDetailsModalProps {
   isOpen: boolean;
@@ -34,6 +92,7 @@ export const HoldingDetailsModal: React.FC<HoldingDetailsModalProps> = ({
   onValuationUpdated,
 }) => {
   const [transactions, setTransactions] = useState<InvestmentTransaction[]>([]);
+  const [totalTxCount, setTotalTxCount] = useState(0);
   const [isLoadingTx, setIsLoadingTx] = useState(false);
 
   // Price Edit Mode
@@ -62,6 +121,7 @@ export const HoldingDetailsModal: React.FC<HoldingDetailsModalProps> = ({
         instrumentId: holding.instrumentId,
       });
       setTransactions(res.items || []);
+      setTotalTxCount(res.total ?? (res.items || []).length);
     } catch (err: any) {
       error('Failed to load transaction history');
     } finally {
@@ -128,23 +188,6 @@ export const HoldingDetailsModal: React.FC<HoldingDetailsModalProps> = ({
   const totalDividendIncome = parseFloat(holding.totalDividendIncome || '0');
   const totalPnl = parseFloat(holding.totalPnl || String(unrealizedPnl + realizedPnl));
   const isProfit = unrealizedPnl >= 0;
-
-  const getTxBadge = (type: string) => {
-    switch (type) {
-      case 'BUY':
-        return <Badge variant="emerald">BUY</Badge>;
-      case 'SELL':
-        return <Badge variant="rose">SELL</Badge>;
-      case 'DIVIDEND':
-        return <Badge variant="cyan">DIVIDEND</Badge>;
-      case 'INTEREST':
-        return <Badge variant="amber">INTEREST</Badge>;
-      case 'FEE':
-        return <Badge variant="slate">FEE</Badge>;
-      default:
-        return <Badge variant="slate">{type}</Badge>;
-    }
-  };
 
   return (
     <Modal
@@ -326,7 +369,7 @@ export const HoldingDetailsModal: React.FC<HoldingDetailsModalProps> = ({
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
-              Transaction History ({transactions.length})
+              Transaction History ({totalTxCount})
             </h4>
           </div>
 
@@ -339,40 +382,11 @@ export const HoldingDetailsModal: React.FC<HoldingDetailsModalProps> = ({
           ) : (
             <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
               {transactions.map((tx) => (
-                <div
+                <HoldingTransactionHistoryRow
                   key={tx.id}
-                  className="p-3 rounded-xl bg-white dark:bg-white/[0.02] hover:bg-slate-50 dark:hover:bg-white/[0.04] border border-slate-200 dark:border-white/[0.06] flex items-center justify-between text-xs transition-colors shadow-sm"
-                >
-                  <div className="flex items-center gap-3">
-                    {getTxBadge(tx.transactionType)}
-                    <div>
-                      <div className="font-medium text-slate-800 dark:text-slate-200">
-                        {tx.transactionType === 'BUY' || tx.transactionType === 'SELL'
-                          ? `${tx.quantity} units @ ${formatCurrency(tx.price)}`
-                          : formatCurrency(tx.netAmount)}
-                      </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
-                        <span>{formatDate(tx.transactionDate)}</span>
-                        {tx.transactionType === 'SELL' && tx.realizedPnl !== null && tx.realizedPnl !== undefined && (
-                          <span className={`font-mono font-medium ${parseFloat(tx.realizedPnl) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                            P&L: {parseFloat(tx.realizedPnl) > 0 ? '+' : ''}{formatCurrency(tx.realizedPnl)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="text-right">
-                    <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                      {formatCurrency(tx.netAmount)}
-                    </div>
-                    {parseFloat(tx.fees || '0') + parseFloat(tx.taxes || '0') > 0 && (
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                        Fees: {formatCurrency(parseFloat(tx.fees || '0') + parseFloat(tx.taxes || '0'))}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  tx={tx}
+                  currency={holding.currency}
+                />
               ))}
             </div>
           )}

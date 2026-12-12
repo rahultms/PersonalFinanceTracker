@@ -17,6 +17,7 @@ import {
   InvestmentInstrument,
   InvestmentHolding,
   InvestmentTransaction,
+  InvestmentTransactionListResponse,
   MarketPrice,
   SIPPlan,
   SIPExecution,
@@ -1255,6 +1256,8 @@ export const api = {
       investmentAccountId?: string;
       instrumentId?: string;
       transactionType?: string;
+      search?: string;
+      page?: number;
       limit?: number;
       offset?: number;
     }) => {
@@ -1262,10 +1265,14 @@ export const api = {
       if (params?.investmentAccountId) sp.append('investmentAccountId', params.investmentAccountId);
       if (params?.instrumentId) sp.append('instrumentId', params.instrumentId);
       if (params?.transactionType) sp.append('transactionType', params.transactionType);
-      if (params?.limit) sp.append('limit', String(params.limit));
-      if (params?.offset) sp.append('offset', String(params.offset));
+      if (params?.search !== undefined && params.search.trim() !== '') {
+        sp.append('search', params.search.trim());
+      }
+      if (params?.page !== undefined) sp.append('page', String(params.page));
+      if (params?.limit !== undefined) sp.append('limit', String(params.limit));
+      if (params?.offset !== undefined) sp.append('offset', String(params.offset));
       const qs = sp.toString();
-      return request<{ items: InvestmentTransaction[]; total: number; limit: number; offset: number }>(
+      return request<InvestmentTransactionListResponse>(
         `/api/investments/transactions${qs ? '?' + qs : ''}`
       );
     },

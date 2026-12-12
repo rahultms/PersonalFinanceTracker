@@ -1,6 +1,14 @@
 import Decimal from 'decimal.js';
 import { executeTransaction, getRawPgClient } from '../db/index.ts';
 import { TaxEngineService } from './tax-engine.service.ts';
+import {
+  INVESTMENT_TX_DEFAULT_LIMIT,
+  INVESTMENT_TX_MAX_LIMIT,
+  INVESTMENT_TX_MAX_OFFSET,
+  INVESTMENT_TX_MAX_PAGE,
+  INVESTMENT_TX_MAX_SEARCH_LENGTH,
+  normalizeAndValidateInvestmentTransactionType,
+} from '../utils/validation.ts';
 
 export class InvestmentTransactionsService {
   /**
@@ -12,8 +20,10 @@ export class InvestmentTransactionsService {
       investmentAccountId?: string;
       instrumentId?: string;
       transactionType?: string;
+      search?: string;
       limit?: number;
       offset?: number;
+      page?: number;
     }
   ) {
     const client = await getRawPgClient();
@@ -30,17 +40,91 @@ export class InvestmentTransactionsService {
       conditions.push(`tx.instrument_id = $${params.length}`);
     }
 
-    if (filters?.transactionType) {
-      params.push(filters.transactionType);
+    if (filters?.transactionType !== undefined) {
+      const normalizedType = normalizeAndValidateInvestmentTransactionType(
+        filters.transactionType
+      );
+      params.push(normalizedType);
       conditions.push(`tx.transaction_type = $${params.length}`);
     }
 
-    const limit = Math.min(filters?.limit || 50, 100);
-    const offset = filters?.offset || 0;
+    if (filters?.search !== undefined) {
+      if (typeof filters.search !== 'string') {
+        throw new Error('Invalid search: expected a string value.');
+      }
+      const trimmedSearch = filters.search.trim();
+      if (trimmedSearch.length > INVESTMENT_TX_MAX_SEARCH_LENGTH) {
+        throw new Error(
+          `Invalid search: must be at most ${INVESTMENT_TX_MAX_SEARCH_LENGTH} characters.`
+        );
+      }
+      if (trimmedSearch.length > 0) {
+        const escapedSearch = trimmedSearch.replace(/[\\%_]/g, '\\$&');
+        params.push(`%${escapedSearch}%`);
+        const searchIdx = params.length;
+        conditions.push(
+          `(i.name ILIKE $${searchIdx} ESCAPE '\\' OR COALESCE(i.symbol, '') ILIKE $${searchIdx} ESCAPE '\\' OR COALESCE(tx.notes, '') ILIKE $${searchIdx} ESCAPE '\\')`
+        );
+      }
+    }
+
+    let limit = INVESTMENT_TX_DEFAULT_LIMIT;
+    if (filters?.limit !== undefined) {
+      if (
+        typeof filters.limit !== 'number' ||
+        !Number.isSafeInteger(filters.limit) ||
+        filters.limit < 1 ||
+        filters.limit > INVESTMENT_TX_MAX_LIMIT
+      ) {
+        throw new Error(
+          `Invalid limit: must be an integer between 1 and ${INVESTMENT_TX_MAX_LIMIT}.`
+        );
+      }
+      limit = filters.limit;
+    }
+
+    if (filters?.page !== undefined) {
+      if (
+        typeof filters.page !== 'number' ||
+        !Number.isSafeInteger(filters.page) ||
+        filters.page < 1 ||
+        filters.page > INVESTMENT_TX_MAX_PAGE
+      ) {
+        throw new Error(
+          `Invalid page: must be an integer between 1 and ${INVESTMENT_TX_MAX_PAGE}.`
+        );
+      }
+    }
+
+    if (filters?.offset !== undefined) {
+      if (
+        typeof filters.offset !== 'number' ||
+        !Number.isSafeInteger(filters.offset) ||
+        filters.offset < 0 ||
+        filters.offset > INVESTMENT_TX_MAX_OFFSET
+      ) {
+        throw new Error(
+          `Invalid offset: must be an integer between 0 and ${INVESTMENT_TX_MAX_OFFSET}.`
+        );
+      }
+    }
+
+    // Deterministic precedence: when `page` is supplied, `offset = (page - 1) * limit`.
+    // When `page` is omitted, preserve explicit `offset` (defaulting to 0).
+    const offset =
+      filters?.page !== undefined
+        ? (filters.page - 1) * limit
+        : (filters?.offset ?? 0);
+    const page =
+      filters?.page !== undefined
+        ? filters.page
+        : Math.floor(offset / limit) + 1;
 
     const countQuery = `
       SELECT COUNT(tx.id)::int as total
       FROM investment_transactions tx
+      JOIN investment_accounts a ON a.id = tx.investment_account_id
+      JOIN investment_instruments i ON i.id = tx.instrument_id
       WHERE ${conditions.join(' AND ')}
     `;
     const countRes = await client.query(countQuery, params);
@@ -83,7 +167,7 @@ export class InvestmentTransactionsService {
       LEFT JOIN accounts src ON src.id = tx.source_account_id
       LEFT JOIN investment_cash_movements cm ON cm.investment_transaction_id = tx.id
       WHERE ${conditions.join(' AND ')}
-      ORDER BY tx.transaction_date DESC, tx.created_at DESC
+      ORDER BY tx.transaction_date DESC, tx.created_at DESC, tx.id DESC
       LIMIT $${queryParams.length - 1} OFFSET $${queryParams.length}
     `;
 
@@ -94,8 +178,8 @@ export class InvestmentTransactionsService {
       total,
       limit,
       offset,
-      page: Math.floor(offset / limit) + 1,
-      totalPages: Math.ceil(total / limit) || 1,
+      page,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
     };
   }
 
