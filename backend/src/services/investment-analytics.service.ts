@@ -136,7 +136,12 @@ export class InvestmentAnalyticsService {
 
     // Determine earliest transaction date for unified date window computation
     const earliestTxRes = await client.query(
-      `SELECT MIN(transaction_date) as "minDate" FROM investment_transactions WHERE user_id = $1 ${options?.accountId ? 'AND investment_account_id = $2' : ''}`,
+      `SELECT MIN(tx.transaction_date) as "minDate"
+       FROM investment_transactions tx
+       JOIN investment_accounts a ON a.id = tx.investment_account_id
+       LEFT JOIN investment_instruments i ON i.id = tx.instrument_id
+       WHERE tx.user_id = $1 AND a.is_active = TRUE AND (tx.instrument_id IS NULL OR i.is_active = TRUE)
+         ${options?.accountId ? 'AND tx.investment_account_id = $2' : ''}`,
       options?.accountId ? [userId, options.accountId] : [userId]
     );
     const earliestTxDate = earliestTxRes.rows[0]?.minDate ? new Date(earliestTxRes.rows[0].minDate) : undefined;
@@ -408,7 +413,7 @@ export class InvestmentAnalyticsService {
     let accFilter = '';
     if (accountId) {
       params.push(accountId);
-      accFilter = `AND investment_account_id = $${params.length}`;
+      accFilter = `AND tx.investment_account_id = $${params.length}`;
     }
 
     let dateFilterTx = '';
@@ -417,21 +422,23 @@ export class InvestmentAnalyticsService {
       const sIdx = params.length;
       params.push(dateRange.endDate.toISOString());
       const eIdx = params.length;
-      dateFilterTx = `AND transaction_date >= $${sIdx} AND transaction_date <= $${eIdx}`;
+      dateFilterTx = `AND tx.transaction_date >= $${sIdx} AND tx.transaction_date <= $${eIdx}`;
     }
 
-    // 1. Transaction aggregations
+    // 1. Transaction aggregations (active investment accounts & active instruments)
     const aggRes = await client.query(
       `SELECT 
-         COUNT(id) FILTER (WHERE transaction_type = 'BUY')::int as "buyCount",
-         COUNT(id) FILTER (WHERE transaction_type = 'SELL')::int as "sellCount",
-         COUNT(id) FILTER (WHERE transaction_type = 'DIVIDEND')::int as "dividendCount",
-         COALESCE(SUM(CASE WHEN transaction_type = 'BUY' THEN net_amount ELSE 0 END), 0)::text as "totalContributions",
-         COALESCE(SUM(CASE WHEN transaction_type = 'SELL' THEN net_amount ELSE 0 END), 0)::text as "totalWithdrawals",
-         COALESCE(SUM(CASE WHEN transaction_type = 'DIVIDEND' THEN net_amount ELSE 0 END), 0)::text as "totalDividendIncome",
-         COALESCE(SUM(fees + taxes + CASE WHEN transaction_type = 'FEE' THEN net_amount ELSE 0 END), 0)::text as "totalFeesAndTaxes"
-       FROM investment_transactions
-       WHERE user_id = $1 ${accFilter} ${dateFilterTx}`,
+         COUNT(tx.id) FILTER (WHERE tx.transaction_type = 'BUY')::int as "buyCount",
+         COUNT(tx.id) FILTER (WHERE tx.transaction_type = 'SELL')::int as "sellCount",
+         COUNT(tx.id) FILTER (WHERE tx.transaction_type = 'DIVIDEND')::int as "dividendCount",
+         COALESCE(SUM(CASE WHEN tx.transaction_type = 'BUY' THEN tx.net_amount ELSE 0 END), 0)::text as "totalContributions",
+         COALESCE(SUM(CASE WHEN tx.transaction_type = 'SELL' THEN tx.net_amount ELSE 0 END), 0)::text as "totalWithdrawals",
+         COALESCE(SUM(CASE WHEN tx.transaction_type = 'DIVIDEND' THEN tx.net_amount ELSE 0 END), 0)::text as "totalDividendIncome",
+         COALESCE(SUM(tx.fees + tx.taxes + CASE WHEN tx.transaction_type = 'FEE' THEN tx.net_amount ELSE 0 END), 0)::text as "totalFeesAndTaxes"
+       FROM investment_transactions tx
+       JOIN investment_accounts a ON a.id = tx.investment_account_id
+       LEFT JOIN investment_instruments i ON i.id = tx.instrument_id
+       WHERE tx.user_id = $1 AND a.is_active = TRUE AND (tx.instrument_id IS NULL OR i.is_active = TRUE) ${accFilter} ${dateFilterTx}`,
       params
     );
 
@@ -445,7 +452,7 @@ export class InvestmentAnalyticsService {
     let sipAccFilter = '';
     if (accountId) {
       sipParams.push(accountId);
-      sipAccFilter = `AND sip_plan_id IN (SELECT id FROM sip_plans WHERE investment_account_id = $${sipParams.length})`;
+      sipAccFilter = `AND sp.investment_account_id = $${sipParams.length}`;
     }
     let sipDateFilter = '';
     if (dateRange) {
@@ -453,31 +460,37 @@ export class InvestmentAnalyticsService {
       const sIdx = sipParams.length;
       sipParams.push(dateRange.endDate.toISOString());
       const eIdx = sipParams.length;
-      sipDateFilter = `AND execution_date >= $${sIdx} AND execution_date <= $${eIdx}`;
+      sipDateFilter = `AND se.execution_date >= $${sIdx} AND se.execution_date <= $${eIdx}`;
     }
 
     const sipRes = await client.query(
-      `SELECT COALESCE(SUM(amount), 0)::text as "sipContributions"
-       FROM sip_executions
-       WHERE user_id = $1 AND status = 'EXECUTED'
+      `SELECT COALESCE(SUM(se.amount), 0)::text as "sipContributions"
+       FROM sip_executions se
+       JOIN sip_plans sp ON sp.id = se.sip_plan_id
+       JOIN investment_accounts a ON a.id = sp.investment_account_id
+       JOIN investment_instruments i ON i.id = sp.instrument_id
+       WHERE se.user_id = $1 AND se.status = 'EXECUTED'
+         AND a.is_active = TRUE AND i.is_active = TRUE
          ${sipAccFilter}
          ${sipDateFilter}`,
       sipParams
     );
     const sipContributions = new Decimal(sipRes.rows[0]?.sipContributions || '0').toFixed(2);
 
-    // 3. Monthly activity trends
+    // 3. Monthly activity trends (active investment accounts & active instruments)
     const trendsRes = await client.query(
       `SELECT 
-         to_char(transaction_date, 'YYYY-MM') as "month",
-         COALESCE(SUM(CASE WHEN transaction_type = 'BUY' THEN net_amount ELSE 0 END), 0)::text as "contributions",
-         COALESCE(SUM(CASE WHEN transaction_type = 'SELL' THEN net_amount ELSE 0 END), 0)::text as "withdrawals",
-         COALESCE(SUM(CASE WHEN transaction_type = 'DIVIDEND' THEN net_amount ELSE 0 END), 0)::text as "dividends",
-         COUNT(id)::int as "transactionCount"
-       FROM investment_transactions
-       WHERE user_id = $1 ${accFilter} ${dateFilterTx}
-       GROUP BY to_char(transaction_date, 'YYYY-MM')
-       ORDER BY to_char(transaction_date, 'YYYY-MM') ASC`,
+         to_char(tx.transaction_date, 'YYYY-MM') as "month",
+         COALESCE(SUM(CASE WHEN tx.transaction_type = 'BUY' THEN tx.net_amount ELSE 0 END), 0)::text as "contributions",
+         COALESCE(SUM(CASE WHEN tx.transaction_type = 'SELL' THEN tx.net_amount ELSE 0 END), 0)::text as "withdrawals",
+         COALESCE(SUM(CASE WHEN tx.transaction_type = 'DIVIDEND' THEN tx.net_amount ELSE 0 END), 0)::text as "dividends",
+         COUNT(tx.id)::int as "transactionCount"
+       FROM investment_transactions tx
+       JOIN investment_accounts a ON a.id = tx.investment_account_id
+       LEFT JOIN investment_instruments i ON i.id = tx.instrument_id
+       WHERE tx.user_id = $1 AND a.is_active = TRUE AND (tx.instrument_id IS NULL OR i.is_active = TRUE) ${accFilter} ${dateFilterTx}
+       GROUP BY to_char(tx.transaction_date, 'YYYY-MM')
+       ORDER BY to_char(tx.transaction_date, 'YYYY-MM') ASC`,
       params
     );
 
@@ -522,24 +535,26 @@ export class InvestmentAnalyticsService {
   ): Promise<PerformanceOverTime> {
     const client = await getRawPgClient();
 
-    // 1. Fetch user's transactions in chronological order
+    // 1. Fetch user's active-portfolio transactions in chronological order
     const txParams: any[] = [userId];
     let txQuery = `SELECT 
-         id,
-         instrument_id as "instrumentId",
-         transaction_type as "transactionType",
-         transaction_date as "transactionDate",
-         quantity::text as "quantity",
-         price::text as "price",
-         net_amount::text as "netAmount",
-         realized_pnl::text as "realizedPnl"
-       FROM investment_transactions
-       WHERE user_id = $1`;
+         tx.id,
+         tx.instrument_id as "instrumentId",
+         tx.transaction_type as "transactionType",
+         tx.transaction_date as "transactionDate",
+         tx.quantity::text as "quantity",
+         tx.price::text as "price",
+         tx.net_amount::text as "netAmount",
+         tx.realized_pnl::text as "realizedPnl"
+       FROM investment_transactions tx
+       JOIN investment_accounts a ON a.id = tx.investment_account_id
+       LEFT JOIN investment_instruments i ON i.id = tx.instrument_id
+       WHERE tx.user_id = $1 AND a.is_active = TRUE AND (tx.instrument_id IS NULL OR i.is_active = TRUE)`;
     if (accountId) {
       txParams.push(accountId);
-      txQuery += ` AND investment_account_id = $2`;
+      txQuery += ` AND tx.investment_account_id = $2`;
     }
-    txQuery += ` ORDER BY transaction_date ASC`;
+    txQuery += ` ORDER BY tx.transaction_date ASC`;
 
     const txRes = await client.query(txQuery, txParams);
     const transactions = txRes.rows;
@@ -847,26 +862,28 @@ export class InvestmentAnalyticsService {
       };
     }
 
-    // 2. Fetch all investment transactions for the user (scoped to accountId if provided)
+    // 2. Fetch active-portfolio investment transactions for the user (scoped to accountId if provided)
     const txParams: unknown[] = [userId];
     let txQuery = `SELECT 
-         id,
-         instrument_id as "instrumentId",
-         investment_account_id as "investmentAccountId",
-         transaction_type as "transactionType",
-         transaction_date as "transactionDate",
-         quantity::text as "quantity",
-         price::text as "price",
-         gross_amount::text as "grossAmount",
-         net_amount::text as "netAmount",
-         realized_pnl::text as "realizedPnl",
-         fees::text as "fees",
-         taxes::text as "taxes"
-       FROM investment_transactions
-       WHERE user_id = $1`;
+         tx.id,
+         tx.instrument_id as "instrumentId",
+         tx.investment_account_id as "investmentAccountId",
+         tx.transaction_type as "transactionType",
+         tx.transaction_date as "transactionDate",
+         tx.quantity::text as "quantity",
+         tx.price::text as "price",
+         tx.gross_amount::text as "grossAmount",
+         tx.net_amount::text as "netAmount",
+         tx.realized_pnl::text as "realizedPnl",
+         tx.fees::text as "fees",
+         tx.taxes::text as "taxes"
+       FROM investment_transactions tx
+       JOIN investment_accounts a ON a.id = tx.investment_account_id
+       LEFT JOIN investment_instruments i ON i.id = tx.instrument_id
+       WHERE tx.user_id = $1 AND a.is_active = TRUE AND (tx.instrument_id IS NULL OR i.is_active = TRUE)`;
     if (options?.accountId) {
       txParams.push(options.accountId);
-      txQuery += ` AND investment_account_id = $2`;
+      txQuery += ` AND tx.investment_account_id = $2`;
     }
     txQuery += ` ORDER BY transaction_date ASC`;
 

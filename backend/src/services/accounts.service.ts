@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
-import { getRawPgClient } from '../db/index.ts';
+import { executeTransaction, getRawPgClient } from '../db/index.ts';
+import { assertNoActiveSIPsForEntity } from '../utils/sip-utils.ts';
 
 export class AccountsService {
   static async getUserAccounts(userId: string) {
@@ -86,9 +87,6 @@ export class AccountsService {
     currency?: string;
     isActive?: boolean;
   }) {
-    const client = await getRawPgClient();
-    await this.getAccountById(userId, accountId); // Verify ownership
-
     const updates: string[] = [];
     const values: any[] = [];
     let idx = 1;
@@ -118,57 +116,91 @@ export class AccountsService {
       return this.getAccountById(userId, accountId);
     }
 
-    updates.push(`updated_at = NOW()`);
-    values.push(accountId);
-    values.push(userId);
+    return await executeTransaction(async (txClient) => {
+      const locked = await txClient.query(
+        `SELECT id FROM accounts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+        [accountId, userId]
+      );
+      if (locked.rows.length === 0) {
+        throw new Error('Account not found or access denied.');
+      }
 
-    const sql = `UPDATE accounts SET ${updates.join(', ')} WHERE id = $${idx++} AND user_id = $${idx}
-                 RETURNING id, user_id as "userId", name, type, institution,
-                           opening_balance::text as "openingBalance",
-                           current_balance::text as "currentBalance",
-                           currency, is_active as "isActive",
-                           created_at as "createdAt", updated_at as "updatedAt"`;
-    const result = await client.query(sql, values);
-    return result.rows[0];
+      // Option A (M6-06): Block deactivation when one or more active SIP plans are linked
+      if (data.isActive === false) {
+        await assertNoActiveSIPsForEntity(txClient, userId, 'BANK_ACCOUNT', accountId);
+      }
+
+      updates.push(`updated_at = NOW()`);
+      values.push(accountId);
+      values.push(userId);
+
+      const sql = `UPDATE accounts SET ${updates.join(', ')} WHERE id = $${idx++} AND user_id = $${idx}
+                   RETURNING id, user_id as "userId", name, type, institution,
+                             opening_balance::text as "openingBalance",
+                             current_balance::text as "currentBalance",
+                             currency, is_active as "isActive",
+                             created_at as "createdAt", updated_at as "updatedAt"`;
+      const result = await txClient.query(sql, values);
+      return result.rows[0];
+    });
   }
 
   static async deleteAccount(userId: string, accountId: string) {
-    const client = await getRawPgClient();
-    await this.getAccountById(userId, accountId); // Verify ownership
-
-    // Check if account has any associated normal transactions or investment cash movements
-    const txCheck = await client.query(
-      `SELECT COUNT(id)::int as count FROM transactions
-       WHERE user_id = $1 AND (account_id = $2 OR destination_account_id = $2)`,
-      [userId, accountId]
-    );
-    const invCheck = await client.query(
-      `SELECT COUNT(id)::int as count FROM investment_cash_movements
-       WHERE user_id = $1 AND account_id = $2`,
-      [userId, accountId]
-    );
-    const txCount = (txCheck.rows[0]?.count || 0) + (invCheck.rows[0]?.count || 0);
-
-    if (txCount > 0) {
-      // Account has transaction/cash movement history: do NOT hard-delete to preserve ledger integrity. Deactivate instead.
-      await client.query(
-        `UPDATE accounts SET is_active = FALSE, updated_at = NOW() WHERE id = $1 AND user_id = $2`,
+    return await executeTransaction(async (txClient) => {
+      const locked = await txClient.query(
+        `SELECT id FROM accounts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
         [accountId, userId]
       );
-      return {
-        success: true,
-        deactivated: true,
-        message: 'Account has associated transaction history. It has been deactivated and archived to preserve your financial ledger integrity.',
-      };
-    } else {
-      // No transaction history: safe to delete
-      await client.query(`DELETE FROM accounts WHERE id = $1 AND user_id = $2`, [accountId, userId]);
-      return {
-        success: true,
-        deactivated: false,
-        message: 'Account deleted successfully.',
-      };
-    }
+      if (locked.rows.length === 0) {
+        throw new Error('Account not found or access denied.');
+      }
+
+      // Option A (M6-06): Block archival/deactivation/deletion if any ACTIVE SIP plan uses this bank account
+      await assertNoActiveSIPsForEntity(txClient, userId, 'BANK_ACCOUNT', accountId);
+
+      // Check if account has any associated normal transactions, investment cash movements, or historical SIP plans
+      const txCheck = await txClient.query(
+        `SELECT COUNT(id)::int as count FROM transactions
+         WHERE user_id = $1 AND (account_id = $2 OR destination_account_id = $2)`,
+        [userId, accountId]
+      );
+      const invCheck = await txClient.query(
+        `SELECT COUNT(id)::int as count FROM investment_cash_movements
+         WHERE user_id = $1 AND account_id = $2`,
+        [userId, accountId]
+      );
+      const sipRefCheck = await txClient.query(
+        `SELECT COUNT(id)::int as count FROM sip_plans
+         WHERE user_id = $1 AND source_account_id = $2`,
+        [userId, accountId]
+      );
+      const txCount = (txCheck.rows[0]?.count || 0) + (invCheck.rows[0]?.count || 0);
+      const historicalSipCount = Number(sipRefCheck.rows[0]?.count || 0);
+
+      if (txCount > 0 || historicalSipCount > 0) {
+        // Account has transaction, cash movement, or historical SIP references: deactivate to preserve integrity.
+        await txClient.query(
+          `UPDATE accounts SET is_active = FALSE, updated_at = NOW() WHERE id = $1 AND user_id = $2`,
+          [accountId, userId]
+        );
+        return {
+          success: true,
+          deactivated: true,
+          message:
+            txCount > 0
+              ? 'Account has associated transaction history. It has been deactivated and archived to preserve your financial ledger integrity.'
+              : 'Account has associated historical SIP plans. It has been deactivated and archived to preserve your SIP history.',
+        };
+      } else {
+        // No transaction or SIP history: safe to delete
+        await txClient.query(`DELETE FROM accounts WHERE id = $1 AND user_id = $2`, [accountId, userId]);
+        return {
+          success: true,
+          deactivated: false,
+          message: 'Account deleted successfully.',
+        };
+      }
+    });
   }
 
   static async recalculateBalance(userId: string, accountId: string) {

@@ -697,7 +697,7 @@ describe('Phase 2D: Final Free Daily Market Data Comprehensive Suite (26 Core Te
           price: '-500',
           priceTimestamp: new Date(),
         }),
-        /Market price must be a valid non-negative number/
+        /Market price must be a valid positive number greater than zero/
       );
 
       await assert.rejects(
@@ -705,7 +705,7 @@ describe('Phase 2D: Final Free Daily Market Data Comprehensive Suite (26 Core Te
           price: 'NaN',
           priceTimestamp: new Date(),
         }),
-        /Market price must be a valid non-negative number/
+        /Market price must be a valid positive number greater than zero/
       );
     });
 

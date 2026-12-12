@@ -15,6 +15,7 @@ import {
   getCalendarDateString,
   isFutureEffectiveDate,
 } from '../utils/validation.ts';
+import { assertNoActiveSIPsForEntity } from '../utils/sip-utils.ts';
 
 export class InvestmentInstrumentsService {
   /**
@@ -600,10 +601,18 @@ export class InvestmentInstrumentsService {
 
     const updatedRow = await executeTransaction(async (txClient) => {
       // 1. Lock instrument row
-      await txClient.query(
+      const lockedInst = await txClient.query(
         `SELECT id FROM investment_instruments WHERE id = $1 AND user_id = $2 FOR UPDATE`,
         [id, userId]
       );
+      if (lockedInst.rows.length === 0) {
+        throw new Error('Investment instrument not found or access denied');
+      }
+
+      // Option A (M6-06): Block deactivation when one or more active SIP plans are linked
+      if (data.isActive === false) {
+        await assertNoActiveSIPsForEntity(txClient, userId, 'INSTRUMENT', id);
+      }
 
       // 2. If symbol changed, execute identifier change and record history
       if (symbolWillChange && normalizedSymbol) {
@@ -1136,21 +1145,28 @@ export class InvestmentInstrumentsService {
 
   /**
    * Archive / Soft delete instrument (historical transactions and holdings are preserved)
+   * Option A (M6-06): Blocked with HTTP 409 if any ACTIVE SIP plan references this instrument.
    */
   static async archiveInstrument(userId: string, id: string) {
-    const client = await getRawPgClient();
-    const res = await client.query(
-      `UPDATE investment_instruments
-       SET is_active = FALSE, updated_at = NOW()
-       WHERE id = $1 AND user_id = $2
-       RETURNING id`,
-      [id, userId]
-    );
+    return await executeTransaction(async (txClient) => {
+      const locked = await txClient.query(
+        `SELECT id FROM investment_instruments WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+        [id, userId]
+      );
+      if (locked.rows.length === 0) {
+        throw new Error('Investment instrument not found or access denied');
+      }
 
-    if (res.rows.length === 0) {
-      throw new Error('Investment instrument not found or access denied');
-    }
+      await assertNoActiveSIPsForEntity(txClient, userId, 'INSTRUMENT', id);
 
-    return { success: true, message: 'Instrument archived successfully' };
+      await txClient.query(
+        `UPDATE investment_instruments
+         SET is_active = FALSE, updated_at = NOW()
+         WHERE id = $1 AND user_id = $2`,
+        [id, userId]
+      );
+
+      return { success: true, message: 'Instrument archived successfully' };
+    });
   }
 }

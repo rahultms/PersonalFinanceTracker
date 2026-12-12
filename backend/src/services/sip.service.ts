@@ -126,8 +126,28 @@ export class SIPService {
     return res.rows[0] || null;
   }
 
+  private static readonly VALID_SIP_STATUSES = ['ACTIVE', 'PAUSED', 'CANCELLED', 'COMPLETED'] as const;
+
+  private static assertValidSIPStatusTransition(currentStatus: string, nextStatus: string) {
+    const curr = (currentStatus || '').trim().toUpperCase();
+    const next = (nextStatus || '').trim().toUpperCase();
+    if (!SIPService.VALID_SIP_STATUSES.includes(next as any)) {
+      throw new Error(`Invalid SIP status '${nextStatus}'. Must be one of: ${SIPService.VALID_SIP_STATUSES.join(', ')}`);
+    }
+    if (curr === next) {
+      return;
+    }
+    if (curr === 'CANCELLED') {
+      throw new Error(`Cannot transition SIP plan from CANCELLED to ${next}. Cancelled SIP plans cannot be reactivated.`);
+    }
+    if (curr === 'COMPLETED') {
+      throw new Error(`Cannot transition SIP plan from COMPLETED to ${next}. Completed SIP plans cannot be reactivated.`);
+    }
+  }
+
   /**
    * Create a new SIP plan (recurring instruction only - does NOT affect ledger or net worth)
+   * Canonical lock order: (1) investment_accounts -> (2) investment_instruments -> (3) accounts
    */
   static async createSIPPlan(
     userId: string,
@@ -145,8 +165,6 @@ export class SIPService {
       notes?: string | null;
     }
   ) {
-    const client = await getRawPgClient();
-
     // 1. Mandatory source bank account
     if (!data.sourceAccountId) {
       throw new Error('Source bank account is required for SIP plan');
@@ -164,34 +182,13 @@ export class SIPService {
       throw new Error('SIP amount must be greater than zero');
     }
 
-    // Verify investment account ownership
-    const accCheck = await client.query(
-      `SELECT id FROM investment_accounts WHERE id = $1 AND user_id = $2`,
-      [data.investmentAccountId, userId]
-    );
-    if (accCheck.rows.length === 0) {
-      throw new Error('Investment account not found or access denied');
+    // 4. Initial status validation
+    const initialStatus = (data.status || 'ACTIVE').trim().toUpperCase();
+    if (initialStatus !== 'ACTIVE' && initialStatus !== 'PAUSED') {
+      throw new Error('Invalid initial SIP status. New SIP plans must start as ACTIVE or PAUSED.');
     }
 
-    // Verify instrument ownership
-    const instCheck = await client.query(
-      `SELECT id FROM investment_instruments WHERE id = $1 AND user_id = $2`,
-      [data.instrumentId, userId]
-    );
-    if (instCheck.rows.length === 0) {
-      throw new Error('Investment instrument not found or access denied');
-    }
-
-    // Verify source cash account ownership
-    const srcCheck = await client.query(
-      `SELECT id FROM accounts WHERE id = $1 AND user_id = $2`,
-      [data.sourceAccountId, userId]
-    );
-    if (srcCheck.rows.length === 0) {
-      throw new Error('Source bank account not found or access denied');
-    }
-
-    // Validate day_of_month if provided: must be an integer between 1 and 31
+    // 5. Validate day_of_month if provided: must be an integer between 1 and 31
     let dayOfMonth = data.dayOfMonth ?? null;
     if (dayOfMonth !== undefined && dayOfMonth !== null) {
       if (!Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) {
@@ -205,48 +202,105 @@ export class SIPService {
       }
     }
 
-    const nextDue = data.nextDueDate
-      ? new Date(data.nextDueDate).toISOString()
-      : new Date(data.startDate).toISOString();
+    const startDateIso = new Date(data.startDate).toISOString();
+    const nextDue = data.nextDueDate ? new Date(data.nextDueDate).toISOString() : startDateIso;
     const endDate = data.endDate ? new Date(data.endDate).toISOString() : null;
+    if (endDate && new Date(endDate) < new Date(startDateIso)) {
+      throw new Error('SIP End date must not be before start date');
+    }
 
-    const res = await client.query(
-      `INSERT INTO sip_plans (
-         user_id, investment_account_id, instrument_id, source_account_id, amount, frequency,
-         start_date, next_due_date, end_date, status, day_of_month, notes
-       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-       RETURNING id, user_id as "userId", investment_account_id as "investmentAccountId",
-                 instrument_id as "instrumentId", source_account_id as "sourceAccountId",
-                 amount::text as "amount", frequency,
-                 start_date as "startDate", next_due_date as "nextDueDate", end_date as "endDate",
-                 status, day_of_month as "dayOfMonth", notes, created_at as "createdAt", updated_at as "updatedAt"`,
-      [
-        userId,
-        data.investmentAccountId,
-        data.instrumentId,
-        data.sourceAccountId,
-        amt.toFixed(2),
-        freq,
-        new Date(data.startDate).toISOString(),
-        nextDue,
-        endDate,
-        data.status || 'ACTIVE',
-        dayOfMonth,
-        data.notes?.trim() || null,
-      ]
-    );
+    // Execute inside transaction locking linked entities in canonical order so concurrent
+    // archive/deactivation (Option A) and SIP creation serialize safely without race bypass.
+    return await executeTransaction(async (txClient) => {
+      // Lock (1): Investment Account
+      const accCheck = await txClient.query(
+        `SELECT id, is_active as "isActive"
+         FROM investment_accounts
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [data.investmentAccountId, userId]
+      );
+      if (accCheck.rows.length === 0) {
+        throw new Error('Investment account not found or access denied');
+      }
+      if (!accCheck.rows[0].isActive) {
+        throw new Error('Cannot create SIP plan for an inactive or archived investment account');
+      }
 
-    return res.rows[0];
+      // Lock (2): Investment Instrument
+      const instCheck = await txClient.query(
+        `SELECT id, is_active as "isActive"
+         FROM investment_instruments
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [data.instrumentId, userId]
+      );
+      if (instCheck.rows.length === 0) {
+        throw new Error('Investment instrument not found or access denied');
+      }
+      if (!instCheck.rows[0].isActive) {
+        throw new Error('Cannot create SIP plan for an inactive or archived instrument');
+      }
+
+      // Lock (3): Source Bank Account
+      const srcCheck = await txClient.query(
+        `SELECT id, is_active as "isActive"
+         FROM accounts
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [data.sourceAccountId, userId]
+      );
+      if (srcCheck.rows.length === 0) {
+        throw new Error('Source bank account not found or access denied');
+      }
+      if (!srcCheck.rows[0].isActive) {
+        throw new Error('Cannot create SIP plan with an inactive or archived source bank account');
+      }
+
+      const res = await txClient.query(
+        `INSERT INTO sip_plans (
+           user_id, investment_account_id, instrument_id, source_account_id, amount, frequency,
+           start_date, next_due_date, end_date, status, day_of_month, notes
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+         RETURNING id, user_id as "userId", investment_account_id as "investmentAccountId",
+                   instrument_id as "instrumentId", source_account_id as "sourceAccountId",
+                   amount::text as "amount", frequency,
+                   start_date as "startDate", next_due_date as "nextDueDate", end_date as "endDate",
+                   status, day_of_month as "dayOfMonth", notes, created_at as "createdAt", updated_at as "updatedAt"`,
+        [
+          userId,
+          data.investmentAccountId,
+          data.instrumentId,
+          data.sourceAccountId,
+          amt.toFixed(2),
+          freq,
+          startDateIso,
+          nextDue,
+          endDate,
+          initialStatus,
+          dayOfMonth,
+          data.notes?.trim() || null,
+        ]
+      );
+
+      return res.rows[0];
+    });
   }
 
   /**
    * Update SIP plan
+   * - Validates newly assigned entity references against active state.
+   * - Preserves unchanged historical references when not activating.
+   * - Enforces lifecycle transitions and prevents silent reactivation on unrelated updates.
+   * - Uses canonical lock order: (1) investment_accounts -> (2) investment_instruments -> (3) accounts -> (4) sip_plans
    */
   static async updateSIPPlan(
     userId: string,
     id: string,
     data: {
+      investmentAccountId?: string;
+      instrumentId?: string;
       sourceAccountId?: string | null;
       amount?: string;
       frequency?: string;
@@ -258,27 +312,6 @@ export class SIPService {
       notes?: string | null;
     }
   ) {
-    const existing = await this.getSIPPlanById(userId, id);
-    if (!existing) {
-      throw new Error('SIP plan not found or access denied');
-    }
-
-    const client = await getRawPgClient();
-
-    // Verify source cash account ownership if updated
-    if (data.sourceAccountId !== undefined) {
-      if (!data.sourceAccountId) {
-        throw new Error('Source bank account is required for SIP plan');
-      }
-      const srcCheck = await client.query(
-        `SELECT id FROM accounts WHERE id = $1 AND user_id = $2`,
-        [data.sourceAccountId, userId]
-      );
-      if (srcCheck.rows.length === 0) {
-        throw new Error('Source bank account not found or access denied');
-      }
-    }
-
     // Validate frequency if provided
     let freq = data.frequency;
     if (freq !== undefined) {
@@ -305,64 +338,240 @@ export class SIPService {
       }
     }
 
-    const res = await client.query(
-      `UPDATE sip_plans
-       SET source_account_id = CASE WHEN $1::uuid IS NOT NULL THEN $1::uuid ELSE source_account_id END,
-           amount = COALESCE($2, amount),
-           frequency = COALESCE($3, frequency),
-           start_date = CASE WHEN $4::timestamptz IS NOT NULL THEN $4::timestamptz ELSE start_date END,
-           next_due_date = CASE WHEN $5::timestamptz IS NOT NULL THEN $5::timestamptz ELSE next_due_date END,
-           end_date = CASE WHEN $6::timestamptz IS NOT NULL THEN $6::timestamptz ELSE end_date END,
-           status = COALESCE($7, status),
-           day_of_month = CASE WHEN $8::integer IS NOT NULL THEN $8::integer ELSE day_of_month END,
-           notes = CASE WHEN $9::text IS NOT NULL THEN $9 ELSE notes END,
-           updated_at = NOW()
-       WHERE id = $10 AND user_id = $11
-       RETURNING id, user_id as "userId", investment_account_id as "investmentAccountId",
-                 instrument_id as "instrumentId", source_account_id as "sourceAccountId",
-                 amount::text as "amount", frequency,
-                 start_date as "startDate", next_due_date as "nextDueDate", end_date as "endDate",
-                 status, day_of_month as "dayOfMonth", notes, created_at as "createdAt", updated_at as "updatedAt"`,
-      [
-        data.sourceAccountId !== undefined ? data.sourceAccountId : null,
-        amtStr,
-        freq ?? null,
-        data.startDate ? new Date(data.startDate).toISOString() : null,
-        data.nextDueDate !== undefined ? (data.nextDueDate ? new Date(data.nextDueDate).toISOString() : null) : null,
-        data.endDate !== undefined ? (data.endDate ? new Date(data.endDate).toISOString() : null) : null,
-        data.status ?? null,
-        data.dayOfMonth ?? null,
-        data.notes !== undefined ? (data.notes?.trim() || null) : null,
-        id,
-        userId,
-      ]
-    );
+    if (data.sourceAccountId !== undefined && !data.sourceAccountId) {
+      throw new Error('Source bank account is required for SIP plan');
+    }
 
-    return res.rows[0];
-  }
+    const normalizedNextStatus = data.status !== undefined ? data.status.trim().toUpperCase() : undefined;
+    if (
+      normalizedNextStatus !== undefined &&
+      !SIPService.VALID_SIP_STATUSES.includes(normalizedNextStatus as any)
+    ) {
+      throw new Error(`Invalid SIP status '${data.status}'`);
+    }
 
-  /**
-   * Pause or Cancel a SIP plan
-   */
-  static async setStatus(userId: string, id: string, status: 'ACTIVE' | 'PAUSED' | 'CANCELLED' | 'COMPLETED') {
-    const client = await getRawPgClient();
-    const res = await client.query(
-      `UPDATE sip_plans
-       SET status = $1, updated_at = NOW()
-       WHERE id = $2 AND user_id = $3
-       RETURNING id, status`,
-      [status, id, userId]
-    );
-
-    if (res.rows.length === 0) {
+    // Quick pre-read for canonical lock targets
+    const preRead = await this.getSIPPlanById(userId, id);
+    if (!preRead) {
       throw new Error('SIP plan not found or access denied');
     }
 
-    return { success: true, id, status };
+    return await executeTransaction(async (txClient) => {
+      const targetInvAccountId = data.investmentAccountId ?? preRead.investmentAccountId;
+      const targetInstrumentId = data.instrumentId ?? preRead.instrumentId;
+      const targetSourceAccountId = data.sourceAccountId ?? preRead.sourceAccountId;
+
+      const isChangingInvAccount =
+        data.investmentAccountId !== undefined && data.investmentAccountId !== preRead.investmentAccountId;
+      const isChangingInstrument =
+        data.instrumentId !== undefined && data.instrumentId !== preRead.instrumentId;
+      const isChangingSourceAccount =
+        data.sourceAccountId !== undefined && data.sourceAccountId !== preRead.sourceAccountId;
+      const isActivating = normalizedNextStatus === 'ACTIVE' && preRead.status !== 'ACTIVE';
+
+      // Lock (1): Investment Account (if newly assigned or reactivating to ACTIVE)
+      if ((isChangingInvAccount || isActivating) && targetInvAccountId) {
+        const accCheck = await txClient.query(
+          `SELECT id, is_active as "isActive"
+           FROM investment_accounts
+           WHERE id = $1 AND user_id = $2
+           FOR UPDATE`,
+          [targetInvAccountId, userId]
+        );
+        if (accCheck.rows.length === 0) {
+          throw new Error('Investment account not found or access denied');
+        }
+        if (!accCheck.rows[0].isActive) {
+          throw new Error('Cannot update SIP plan to an inactive or archived investment account');
+        }
+      }
+
+      // Lock (2): Investment Instrument (if newly assigned or reactivating to ACTIVE)
+      if ((isChangingInstrument || isActivating) && targetInstrumentId) {
+        const instCheck = await txClient.query(
+          `SELECT id, is_active as "isActive"
+           FROM investment_instruments
+           WHERE id = $1 AND user_id = $2
+           FOR UPDATE`,
+          [targetInstrumentId, userId]
+        );
+        if (instCheck.rows.length === 0) {
+          throw new Error('Investment instrument not found or access denied');
+        }
+        if (!instCheck.rows[0].isActive) {
+          throw new Error('Cannot update SIP plan to an inactive or archived instrument');
+        }
+      }
+
+      // Lock (3): Source Bank Account (if newly assigned or reactivating to ACTIVE)
+      if ((isChangingSourceAccount || isActivating) && targetSourceAccountId) {
+        const srcCheck = await txClient.query(
+          `SELECT id, is_active as "isActive"
+           FROM accounts
+           WHERE id = $1 AND user_id = $2
+           FOR UPDATE`,
+          [targetSourceAccountId, userId]
+        );
+        if (srcCheck.rows.length === 0) {
+          throw new Error('Source bank account not found or access denied');
+        }
+        if (!srcCheck.rows[0].isActive) {
+          throw new Error('Cannot update SIP plan to an inactive or archived source bank account');
+        }
+      }
+
+      // Lock (4): SIP Plan row
+      const lockedRes = await txClient.query(
+        `SELECT id, investment_account_id as "investmentAccountId", instrument_id as "instrumentId",
+                source_account_id as "sourceAccountId", status, start_date as "startDate", end_date as "endDate"
+         FROM sip_plans
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [id, userId]
+      );
+      if (lockedRes.rows.length === 0) {
+        throw new Error('SIP plan not found or access denied');
+      }
+      const lockedSip = lockedRes.rows[0];
+
+      // Enforce valid lifecycle status transition when status is explicitly provided
+      if (normalizedNextStatus !== undefined) {
+        SIPService.assertValidSIPStatusTransition(lockedSip.status, normalizedNextStatus);
+      }
+
+      // Validate effective start/end date order
+      const effectiveStart = data.startDate ? new Date(data.startDate) : new Date(lockedSip.startDate);
+      const effectiveEnd =
+        data.endDate !== undefined
+          ? data.endDate
+            ? new Date(data.endDate)
+            : null
+          : lockedSip.endDate
+            ? new Date(lockedSip.endDate)
+            : null;
+      if (effectiveEnd && effectiveEnd < effectiveStart) {
+        throw new Error('SIP End date must not be before start date');
+      }
+
+      const res = await txClient.query(
+        `UPDATE sip_plans
+         SET investment_account_id = CASE WHEN $1::uuid IS NOT NULL THEN $1::uuid ELSE investment_account_id END,
+             instrument_id = CASE WHEN $2::uuid IS NOT NULL THEN $2::uuid ELSE instrument_id END,
+             source_account_id = CASE WHEN $3::uuid IS NOT NULL THEN $3::uuid ELSE source_account_id END,
+             amount = COALESCE($4, amount),
+             frequency = COALESCE($5, frequency),
+             start_date = CASE WHEN $6::timestamptz IS NOT NULL THEN $6::timestamptz ELSE start_date END,
+             next_due_date = CASE WHEN $7::timestamptz IS NOT NULL THEN $7::timestamptz ELSE next_due_date END,
+             end_date = CASE WHEN $8::boolean THEN $9::timestamptz ELSE end_date END,
+             status = COALESCE($10, status),
+             day_of_month = CASE WHEN $11::integer IS NOT NULL THEN $11::integer ELSE day_of_month END,
+             notes = CASE WHEN $12::boolean THEN $13 ELSE notes END,
+             updated_at = NOW()
+         WHERE id = $14 AND user_id = $15
+         RETURNING id, user_id as "userId", investment_account_id as "investmentAccountId",
+                   instrument_id as "instrumentId", source_account_id as "sourceAccountId",
+                   amount::text as "amount", frequency,
+                   start_date as "startDate", next_due_date as "nextDueDate", end_date as "endDate",
+                   status, day_of_month as "dayOfMonth", notes, created_at as "createdAt", updated_at as "updatedAt"`,
+        [
+          isChangingInvAccount ? data.investmentAccountId : null,
+          isChangingInstrument ? data.instrumentId : null,
+          isChangingSourceAccount ? data.sourceAccountId : null,
+          amtStr,
+          freq ?? null,
+          data.startDate ? new Date(data.startDate).toISOString() : null,
+          data.nextDueDate !== undefined ? (data.nextDueDate ? new Date(data.nextDueDate).toISOString() : null) : null,
+          data.endDate !== undefined,
+          data.endDate ? new Date(data.endDate).toISOString() : null,
+          normalizedNextStatus ?? null,
+          data.dayOfMonth ?? null,
+          data.notes !== undefined,
+          data.notes !== undefined ? (data.notes?.trim() || null) : null,
+          id,
+          userId,
+        ]
+      );
+
+      return res.rows[0];
+    });
   }
 
   /**
-   * List all SIP plans currently due as of a specific date (defaults to now)
+   * Pause, Resume, Complete, or Cancel a SIP plan with strict lifecycle validation
+   * Canonical lock order when reactivating: (1) investment_accounts -> (2) investment_instruments -> (3) accounts -> (4) sip_plans
+   */
+  static async setStatus(userId: string, id: string, status: 'ACTIVE' | 'PAUSED' | 'CANCELLED' | 'COMPLETED') {
+    const normalizedNext = (status || '').trim().toUpperCase() as 'ACTIVE' | 'PAUSED' | 'CANCELLED' | 'COMPLETED';
+    if (!SIPService.VALID_SIP_STATUSES.includes(normalizedNext)) {
+      throw new Error(`Invalid SIP status '${status}'`);
+    }
+
+    const preRead = await this.getSIPPlanById(userId, id);
+    if (!preRead) {
+      throw new Error('SIP plan not found or access denied');
+    }
+
+    return await executeTransaction(async (txClient) => {
+      if (normalizedNext === 'ACTIVE' && preRead.status !== 'ACTIVE') {
+        // Lock (1): Investment Account
+        const accCheck = await txClient.query(
+          `SELECT id, is_active as "isActive" FROM investment_accounts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+          [preRead.investmentAccountId, userId]
+        );
+        if (accCheck.rows.length === 0 || !accCheck.rows[0].isActive) {
+          throw new Error('Cannot reactivate SIP plan because the linked investment account is inactive or archived');
+        }
+
+        // Lock (2): Investment Instrument
+        const instCheck = await txClient.query(
+          `SELECT id, is_active as "isActive" FROM investment_instruments WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+          [preRead.instrumentId, userId]
+        );
+        if (instCheck.rows.length === 0 || !instCheck.rows[0].isActive) {
+          throw new Error('Cannot reactivate SIP plan because the linked instrument is inactive or archived');
+        }
+
+        // Lock (3): Source Bank Account
+        if (!preRead.sourceAccountId) {
+          throw new Error('Cannot reactivate SIP plan without an active source bank account');
+        }
+        const srcCheck = await txClient.query(
+          `SELECT id, is_active as "isActive" FROM accounts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+          [preRead.sourceAccountId, userId]
+        );
+        if (srcCheck.rows.length === 0 || !srcCheck.rows[0].isActive) {
+          throw new Error('Cannot reactivate SIP plan because the linked source bank account is inactive or archived');
+        }
+      }
+
+      // Lock (4): SIP Plan row
+      const lockedRes = await txClient.query(
+        `SELECT id, status FROM sip_plans WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+        [id, userId]
+      );
+      if (lockedRes.rows.length === 0) {
+        throw new Error('SIP plan not found or access denied');
+      }
+
+      SIPService.assertValidSIPStatusTransition(lockedRes.rows[0].status, normalizedNext);
+
+      await txClient.query(
+        `UPDATE sip_plans
+         SET status = $1, updated_at = NOW()
+         WHERE id = $2 AND user_id = $3`,
+        [normalizedNext, id, userId]
+      );
+
+      return { success: true, id, status: normalizedNext };
+    });
+  }
+
+  /**
+   * List all SIP plans currently due as of a specific date (defaults to now).
+   * Enforces exact lifecycle parity with scheduler discovery:
+   * - SIP status must be ACTIVE (excludes PAUSED, CANCELLED, COMPLETED)
+   * - Linked investment account, instrument, and source bank account must all be active
+   * - Excludes SIPs already executed for the current due period
    */
   static async listDueSIPs(userId: string, asOfDate?: string | Date) {
     const client = await getRawPgClient();
@@ -396,19 +605,28 @@ export class SIPService {
       FROM sip_plans s
       JOIN investment_accounts a ON a.id = s.investment_account_id
       JOIN investment_instruments i ON i.id = s.instrument_id
-      LEFT JOIN accounts src ON src.id = s.source_account_id
+      JOIN accounts src ON src.id = s.source_account_id
       LEFT JOIN LATERAL (
         SELECT price, price_timestamp
         FROM market_prices
         WHERE instrument_id = s.instrument_id
-        ORDER BY price_timestamp DESC, created_at DESC
+        ORDER BY price_timestamp DESC, created_at DESC, id DESC
         LIMIT 1
       ) mp ON true
       WHERE s.user_id = $1 
         AND s.status = 'ACTIVE'
-        AND (s.next_due_date IS NULL OR s.next_due_date <= $2::timestamptz)
-        AND (s.end_date IS NULL OR s.next_due_date <= s.end_date)
-      ORDER BY s.next_due_date ASC
+        AND a.is_active = TRUE
+        AND i.is_active = TRUE
+        AND src.is_active = TRUE
+        AND COALESCE(s.next_due_date, s.start_date) <= $2::timestamptz
+        AND (s.end_date IS NULL OR COALESCE(s.next_due_date, s.start_date) <= s.end_date)
+        AND NOT EXISTS (
+          SELECT 1 FROM sip_executions e
+          WHERE e.sip_plan_id = s.id
+            AND e.due_date = COALESCE(s.next_due_date, s.start_date)
+            AND e.status = 'EXECUTED'
+        )
+      ORDER BY COALESCE(s.next_due_date, s.start_date) ASC, s.created_at ASC
     `;
 
     const res = await client.query(query, [userId, asOf]);
@@ -573,7 +791,52 @@ export class SIPService {
     }
   ): Promise<SIPExecutionResult> {
     return await executeTransaction(async (txClient) => {
-      // 1. Fetch SIP Plan with row lock
+      // 1. Pre-read SIP entity references for canonical deadlock-free lock ordering:
+      //    (1) investment_accounts -> (2) investment_instruments -> (3) accounts -> (4) sip_plans
+      const preRes = await txClient.query(
+        `SELECT id, investment_account_id as "investmentAccountId",
+                instrument_id as "instrumentId", source_account_id as "sourceAccountId"
+         FROM sip_plans
+         WHERE id = $1 AND user_id = $2`,
+        [sipPlanId, userId]
+      );
+      if (preRes.rows.length === 0) {
+        throw new Error('SIP plan not found or access denied');
+      }
+      const preSip = preRes.rows[0];
+
+      // Lock (1): Investment Account
+      let invAccRes = await txClient.query(
+        `SELECT id, currency, is_active as "isActive"
+         FROM investment_accounts
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [preSip.investmentAccountId, userId]
+      );
+
+      // Lock (2): Investment Instrument
+      let instRes = await txClient.query(
+        `SELECT id, name, instrument_type as "instrumentType", symbol, is_active as "isActive"
+         FROM investment_instruments
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [preSip.instrumentId, userId]
+      );
+
+      // Lock (3): Source Bank Account (if linked)
+      let lockedSrcAccount: any = null;
+      if (preSip.sourceAccountId) {
+        const srcPreLock = await txClient.query(
+          `SELECT id, name, current_balance::text as "currentBalance", is_active as "isActive"
+           FROM accounts
+           WHERE id = $1 AND user_id = $2
+           FOR UPDATE`,
+          [preSip.sourceAccountId, userId]
+        );
+        lockedSrcAccount = srcPreLock.rows[0] || null;
+      }
+
+      // Lock (4): SIP Plan row
       const sipRes = await txClient.query(
         `SELECT 
           s.id,
@@ -588,14 +851,8 @@ export class SIPService {
           s.end_date as "endDate",
           s.status,
           s.day_of_month as "dayOfMonth",
-          s.notes,
-          a.currency as "accountCurrency",
-          i.name as "instrumentName",
-          i.instrument_type as "instrumentType",
-          i.symbol
+          s.notes
         FROM sip_plans s
-        JOIN investment_accounts a ON a.id = s.investment_account_id
-        JOIN investment_instruments i ON i.id = s.instrument_id
         WHERE s.id = $1 AND s.user_id = $2
         FOR UPDATE`,
         [sipPlanId, userId]
@@ -605,14 +862,79 @@ export class SIPService {
         throw new Error('SIP plan not found or access denied');
       }
 
-      const sip = sipRes.rows[0];
+      const sipRow = sipRes.rows[0];
 
-      // 2. Validate SIP status
+      // Re-lock if any linked entity ID changed concurrently before sip_plans lock was acquired
+      if (sipRow.investmentAccountId !== preSip.investmentAccountId) {
+        invAccRes = await txClient.query(
+          `SELECT id, currency, is_active as "isActive"
+           FROM investment_accounts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+          [sipRow.investmentAccountId, userId]
+        );
+      }
+      if (sipRow.instrumentId !== preSip.instrumentId) {
+        instRes = await txClient.query(
+          `SELECT id, name, instrument_type as "instrumentType", symbol, is_active as "isActive"
+           FROM investment_instruments WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+          [sipRow.instrumentId, userId]
+        );
+      }
+      if (sipRow.sourceAccountId && sipRow.sourceAccountId !== preSip.sourceAccountId) {
+        const srcReLock = await txClient.query(
+          `SELECT id, name, current_balance::text as "currentBalance", is_active as "isActive"
+           FROM accounts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+          [sipRow.sourceAccountId, userId]
+        );
+        lockedSrcAccount = srcReLock.rows[0] || null;
+      } else if (!sipRow.sourceAccountId) {
+        lockedSrcAccount = null;
+      }
+
+      const invAccount = invAccRes.rows[0] || null;
+      const instrument = instRes.rows[0] || null;
+
+      const sip = {
+        ...sipRow,
+        accountCurrency: invAccount?.currency || 'INR',
+        instrumentName: instrument?.name || 'Instrument',
+        instrumentType: instrument?.instrumentType || 'OTHER',
+        symbol: instrument?.symbol || null,
+      };
+
+      // 2. Validate SIP lifecycle status first (manual & scheduler shared rule)
       if (sip.status !== 'ACTIVE') {
         return {
           success: false,
           status: 'INVALID_SIP',
           message: `Cannot execute SIP plan with status ${sip.status}`,
+          planStatus: sip.status,
+        };
+      }
+
+      // 2b. Validate linked investment account, instrument, and source bank account are active (M6-05)
+      if (!invAccount || !invAccount.isActive) {
+        return {
+          success: false,
+          status: 'ACCOUNT_UNAVAILABLE',
+          message: 'Cannot execute SIP plan because the linked investment account is inactive or archived.',
+          planStatus: sip.status,
+        };
+      }
+
+      if (!instrument || !instrument.isActive) {
+        return {
+          success: false,
+          status: 'ACCOUNT_UNAVAILABLE',
+          message: 'Cannot execute SIP plan because the linked instrument is inactive or archived.',
+          planStatus: sip.status,
+        };
+      }
+
+      if (sip.sourceAccountId && (!lockedSrcAccount || !lockedSrcAccount.isActive)) {
+        return {
+          success: false,
+          status: 'ACCOUNT_UNAVAILABLE',
+          message: 'Cannot execute SIP plan because the linked source bank account is inactive or archived.',
           planStatus: sip.status,
         };
       }
@@ -849,53 +1171,19 @@ export class SIPService {
         };
       }
 
-      // 8. Source Bank Account & Funds Availability Verification
+      // 8. Source Bank Account & Funds Availability Verification (already locked in canonical order above)
       const sipAmount = new Decimal(sip.amount);
-      const srcRes = await txClient.query(
-        `SELECT id, name, current_balance::text as "currentBalance"
-         FROM accounts
-         WHERE id = $1 AND user_id = $2
-         FOR UPDATE`,
-        [sourceAccId, userId]
-      );
+      const srcAccount = lockedSrcAccount;
 
-      if (srcRes.rows.length === 0) {
-        const { nextDue, newPlanStatus } = await advanceSchedule();
-        const failedExecRes = await txClient.query(
-          `INSERT INTO sip_executions (
-             sip_plan_id, user_id, due_date, execution_date, status,
-             amount, quantity, price, failure_reason
-           )
-           VALUES ($1, $2, $3, $4, 'ACCOUNT_UNAVAILABLE', $5, 0, $6, 'Source bank/cash account not found or access denied')
-           RETURNING id, status, failure_reason as "failureReason"`,
-          [sip.id, userId, targetDueDate.toISOString(), execDate.toISOString(), sip.amount, unitPrice.toFixed(4)]
-        );
-
-        await NotificationService.createSIPFailureNotification(
-          {
-            userId,
-            sipExecutionId: failedExecRes.rows[0].id,
-            instrumentName: sip.instrumentName,
-            symbol: sip.symbol,
-            amount: sip.amount,
-            failureReason: 'ACCOUNT_UNAVAILABLE',
-            failureMessage: 'Source bank account not found or access denied',
-            currency: sip.accountCurrency,
-          },
-          txClient
-        );
-
+      if (!srcAccount || !srcAccount.isActive) {
         return {
           success: false,
           status: 'ACCOUNT_UNAVAILABLE',
-          message: 'Source bank account not found or access denied',
-          execution: failedExecRes.rows[0],
-          nextDueDate: nextDue ? nextDue.toISOString() : undefined,
-          planStatus: newPlanStatus,
+          message: 'Cannot execute SIP plan because the linked source bank account is inactive or archived.',
+          planStatus: sip.status,
         };
       }
 
-      const srcAccount = srcRes.rows[0];
       const srcBalance = new Decimal(srcAccount.currentBalance || '0');
 
       if (srcBalance.lt(sipAmount)) {

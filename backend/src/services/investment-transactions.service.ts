@@ -479,13 +479,14 @@ export class InvestmentTransactionsService {
       let currentPrice = new Decimal('0');
 
       if (data.instrumentId) {
-        const existingHolding = await txClient.query(
+        let existingHolding = await txClient.query(
           `SELECT id, user_id as "userId", investment_account_id as "investmentAccountId",
                   instrument_id as "instrumentId", quantity::text as "quantity", average_cost::text as "averageCost",
                   invested_amount::text as "investedAmount", current_price::text as "currentPrice",
                   current_value::text as "currentValue", currency, is_active as "isActive"
            FROM investment_holdings
-           WHERE user_id = $1 AND investment_account_id = $2 AND instrument_id = $3`,
+           WHERE user_id = $1 AND investment_account_id = $2 AND instrument_id = $3
+           FOR UPDATE`,
           [userId, data.investmentAccountId, data.instrumentId]
         );
 
@@ -497,14 +498,29 @@ export class InvestmentTransactionsService {
                user_id, investment_account_id, instrument_id, quantity, average_cost,
                invested_amount, current_price, current_value, currency, is_active
              )
-             VALUES ($1, $2, $3, 0, 0.00, 0.00, 0.00, 0.00, $4, TRUE)
+             VALUES ($1, $2, $3, 0, 0.00, 0.00, 0.00, 0.00, $4, FALSE)
+             ON CONFLICT (user_id, investment_account_id, instrument_id) DO NOTHING
              RETURNING id, user_id as "userId", investment_account_id as "investmentAccountId",
                        instrument_id as "instrumentId", quantity::text as "quantity", average_cost::text as "averageCost",
                        invested_amount::text as "investedAmount", current_price::text as "currentPrice",
                        current_value::text as "currentValue", currency, is_active as "isActive"`,
             [userId, data.investmentAccountId, data.instrumentId, invCurrency]
           );
-          holding = insertedHolding.rows[0];
+          if (insertedHolding.rows.length > 0) {
+            holding = insertedHolding.rows[0];
+          } else {
+            existingHolding = await txClient.query(
+              `SELECT id, user_id as "userId", investment_account_id as "investmentAccountId",
+                      instrument_id as "instrumentId", quantity::text as "quantity", average_cost::text as "averageCost",
+                      invested_amount::text as "investedAmount", current_price::text as "currentPrice",
+                      current_value::text as "currentValue", currency, is_active as "isActive"
+               FROM investment_holdings
+               WHERE user_id = $1 AND investment_account_id = $2 AND instrument_id = $3
+               FOR UPDATE`,
+              [userId, data.investmentAccountId, data.instrumentId]
+            );
+            holding = existingHolding.rows[0];
+          }
         }
 
         currentQty = new Decimal(holding.quantity || '0');
@@ -577,18 +593,20 @@ export class InvestmentTransactionsService {
         const newPrice = unitPrice.gt(0) ? unitPrice : currentPrice;
         const valuationPrice = newPrice.gt(0) ? newPrice : newAvgCost;
         const newValue = newQty.times(valuationPrice);
+        const nextIsActive = newQty.gt(0);
 
         await txClient.query(
           `UPDATE investment_holdings
            SET quantity = $1, invested_amount = $2, average_cost = $3,
-               current_price = $4, current_value = $5, updated_at = NOW()
-           WHERE id = $6 AND user_id = $7`,
+               current_price = $4, current_value = $5, is_active = $6, updated_at = NOW()
+           WHERE id = $7 AND user_id = $8`,
           [
             newQty.toFixed(8),
             newInvested.toFixed(2),
             newAvgCost.toFixed(2),
             newPrice.toFixed(2),
             newValue.toFixed(2),
+            nextIsActive,
             holding.id,
             userId,
           ]
@@ -615,24 +633,27 @@ export class InvestmentTransactionsService {
           insertedTx.cashMovementId = cm ? cm.id : null;
         }
       } else if (txType === 'SELL') {
-        const newQty = currentQty.minus(qty);
-        const newInvested = newQty.gt(0) ? newQty.times(effectiveAvgCost) : new Decimal(0);
-        const newAvgCost = newQty.gt(0) ? effectiveAvgCost : new Decimal(0);
+        const rawNewQty = currentQty.minus(qty);
+        const newQty = rawNewQty.lte(0) ? new Decimal(0) : rawNewQty;
+        const nextIsActive = newQty.gt(0);
+        const newInvested = nextIsActive ? newQty.times(effectiveAvgCost) : new Decimal(0);
+        const newAvgCost = nextIsActive ? effectiveAvgCost : new Decimal(0);
         const newPrice = unitPrice.gt(0) ? unitPrice : currentPrice;
         const valuationPrice = newPrice.gt(0) ? newPrice : (newAvgCost.gt(0) ? newAvgCost : currentPrice);
-        const newValue = newQty.times(valuationPrice);
+        const newValue = nextIsActive ? newQty.times(valuationPrice) : new Decimal(0);
 
         await txClient.query(
           `UPDATE investment_holdings
            SET quantity = $1, invested_amount = $2, average_cost = $3,
-               current_price = $4, current_value = $5, updated_at = NOW()
-           WHERE id = $6 AND user_id = $7`,
+               current_price = $4, current_value = $5, is_active = $6, updated_at = NOW()
+           WHERE id = $7 AND user_id = $8`,
           [
             newQty.toFixed(8),
             newInvested.toFixed(2),
             newAvgCost.toFixed(2),
             newPrice.toFixed(2),
             newValue.toFixed(2),
+            nextIsActive,
             holding.id,
             userId,
           ]
@@ -705,16 +726,19 @@ export class InvestmentTransactionsService {
         const newPrice = unitPrice.gt(0) ? unitPrice : currentPrice;
         const valuationPrice = newPrice.gt(0) ? newPrice : newAvgCost;
         const newValue = newQty.times(valuationPrice);
+        const nextIsActive = newQty.gt(0);
 
         await txClient.query(
           `UPDATE investment_holdings
-           SET quantity = $1, average_cost = $2, current_price = $3, current_value = $4, updated_at = NOW()
-           WHERE id = $5 AND user_id = $6`,
+           SET quantity = $1, average_cost = $2, current_price = $3, current_value = $4,
+               is_active = $5, updated_at = NOW()
+           WHERE id = $6 AND user_id = $7`,
           [
             newQty.toFixed(8),
             newAvgCost.toFixed(2),
             newPrice.toFixed(2),
             newValue.toFixed(2),
+            nextIsActive,
             holding.id,
             userId,
           ]
@@ -726,16 +750,19 @@ export class InvestmentTransactionsService {
         const newPrice = unitPrice.gt(0) ? unitPrice : currentPrice;
         const valuationPrice = newPrice.gt(0) ? newPrice : newAvgCost;
         const newValue = newQty.times(valuationPrice);
+        const nextIsActive = newQty.gt(0);
 
         await txClient.query(
           `UPDATE investment_holdings
-           SET quantity = $1, average_cost = $2, current_price = $3, current_value = $4, updated_at = NOW()
-           WHERE id = $5 AND user_id = $6`,
+           SET quantity = $1, average_cost = $2, current_price = $3, current_value = $4,
+               is_active = $5, updated_at = NOW()
+           WHERE id = $6 AND user_id = $7`,
           [
             newQty.toFixed(8),
             newAvgCost.toFixed(2),
             newPrice.toFixed(2),
             newValue.toFixed(2),
+            nextIsActive,
             holding.id,
             userId,
           ]
@@ -828,23 +855,25 @@ export class InvestmentTransactionsService {
           const currentInvested = new Decimal(holding.investedAmount || '0');
           const currentPrice = new Decimal(holding.currentPrice || '0');
 
-          if (tx.transactionType === 'BUY') {
+          if (tx.transactionType === 'BUY' || tx.transactionType === 'RIGHTS_ISSUE' || tx.transactionType === 'RIGHTS_SUBSCRIPTION') {
             const revQty = Decimal.max(0, currentQty.minus(qty));
             const revInvested = Decimal.max(0, currentInvested.minus(net));
             const revAvgCost = revQty.gt(0) ? revInvested.dividedBy(revQty) : new Decimal(0);
             const valPrice = currentPrice.gt(0) ? currentPrice : revAvgCost;
             const revValue = revQty.times(valPrice);
+            const nextIsActive = revQty.gt(0);
 
             await txClient.query(
               `UPDATE investment_holdings
                SET quantity = $1, invested_amount = $2, average_cost = $3,
-                   current_value = $4, updated_at = NOW()
-               WHERE id = $5 AND user_id = $6`,
+                   current_value = $4, is_active = $5, updated_at = NOW()
+               WHERE id = $6 AND user_id = $7`,
               [
                 revQty.toFixed(8),
                 revInvested.toFixed(2),
                 revAvgCost.toFixed(2),
                 revValue.toFixed(2),
+                nextIsActive,
                 holding.id,
                 userId,
               ]
@@ -859,17 +888,19 @@ export class InvestmentTransactionsService {
             const revAvgCost = revQty.gt(0) ? revInvested.dividedBy(revQty) : currentAvg;
             const valPrice = currentPrice.gt(0) ? currentPrice : revAvgCost;
             const revValue = revQty.times(valPrice);
+            const nextIsActive = revQty.gt(0);
 
             await txClient.query(
               `UPDATE investment_holdings
                SET quantity = $1, invested_amount = $2, average_cost = $3,
-                   current_value = $4, updated_at = NOW()
-               WHERE id = $5 AND user_id = $6`,
+                   current_value = $4, is_active = $5, updated_at = NOW()
+               WHERE id = $6 AND user_id = $7`,
               [
                 revQty.toFixed(8),
                 revInvested.toFixed(2),
                 revAvgCost.toFixed(2),
                 revValue.toFixed(2),
+                nextIsActive,
                 holding.id,
                 userId,
               ]
@@ -879,16 +910,18 @@ export class InvestmentTransactionsService {
             const revAvgCost = revQty.gt(0) ? currentInvested.dividedBy(revQty) : new Decimal(0);
             const valPrice = currentPrice.gt(0) ? currentPrice : revAvgCost;
             const revValue = revQty.times(valPrice);
+            const nextIsActive = revQty.gt(0);
 
             await txClient.query(
               `UPDATE investment_holdings
                SET quantity = $1, average_cost = $2,
-                   current_value = $3, updated_at = NOW()
-               WHERE id = $4 AND user_id = $5`,
+                   current_value = $3, is_active = $4, updated_at = NOW()
+               WHERE id = $5 AND user_id = $6`,
               [
                 revQty.toFixed(8),
                 revAvgCost.toFixed(2),
                 revValue.toFixed(2),
+                nextIsActive,
                 holding.id,
                 userId,
               ]

@@ -457,7 +457,7 @@ describe('Phase 2C: Instrument & Market Data Foundation Tests', () => {
         });
       },
       (err: Error) => {
-        assert.match(err.message, /Market price must be a valid non-negative number|Market price cannot be negative/);
+        assert.match(err.message, /Market price must be a valid positive number greater than zero/);
         return true;
       }
     );
@@ -470,7 +470,7 @@ describe('Phase 2C: Instrument & Market Data Foundation Tests', () => {
         });
       },
       (err: Error) => {
-        assert.match(err.message, /Market price must be a valid non-negative number/);
+        assert.match(err.message, /Market price must be a valid positive number greater than zero/);
         return true;
       }
     );

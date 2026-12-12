@@ -48,7 +48,7 @@ export class PortfolioService {
 
     // 2. Aggregate contributed capital, realized PnL, cash income, and standalone fees from transactions
     const txParams: any[] = [userId];
-    let txWhere = `tx.user_id = $1 AND a.is_active = TRUE`;
+    let txWhere = `tx.user_id = $1 AND a.is_active = TRUE AND (tx.instrument_id IS NULL OR i.is_active = TRUE)`;
     if (accountId) {
       txParams.push(accountId);
       txWhere += ` AND tx.investment_account_id = $2`;
@@ -63,6 +63,7 @@ export class PortfolioService {
          COALESCE(SUM(tx.fees + tx.taxes + CASE WHEN tx.transaction_type = 'FEE' THEN tx.net_amount ELSE 0 END), 0)::text as "totalFees"
        FROM investment_transactions tx
        JOIN investment_accounts a ON a.id = tx.investment_account_id
+       LEFT JOIN investment_instruments i ON i.id = tx.instrument_id
        WHERE ${txWhere}`,
       txParams
     );
@@ -99,7 +100,7 @@ export class PortfolioService {
 
     // 5. Build dated cash flows for XIRR calculation across all active investment accounts (or scoped account)
     const xirrParams: any[] = [userId];
-    let xirrWhere = `tx.user_id = $1 AND a.is_active = TRUE`;
+    let xirrWhere = `tx.user_id = $1 AND a.is_active = TRUE AND (tx.instrument_id IS NULL OR i.is_active = TRUE)`;
     if (accountId) {
       xirrParams.push(accountId);
       xirrWhere += ` AND tx.investment_account_id = $2`;
@@ -115,6 +116,7 @@ export class PortfolioService {
          tx.gross_amount as "grossAmount"
        FROM investment_transactions tx
        JOIN investment_accounts a ON a.id = tx.investment_account_id
+       LEFT JOIN investment_instruments i ON i.id = tx.instrument_id
        WHERE ${xirrWhere}
        ORDER BY tx.transaction_date ASC`,
       xirrParams
@@ -221,7 +223,7 @@ export class PortfolioService {
     const currentValueDec = new Decimal(holdRes.rows[0]?.currentValue || '0');
     const holdingsCount = Number(holdRes.rows[0]?.holdingsCount || 0);
 
-    // 2. Aggregate transactions for this account
+    // 2. Aggregate transactions for this account (excluding archived instruments while preserving standalone fees)
     const txRes = await client.query(
       `SELECT 
          COALESCE(SUM(CASE WHEN tx.transaction_type IN ('BUY', 'RIGHTS_ISSUE', 'RIGHTS_SUBSCRIPTION') THEN tx.net_amount ELSE 0 END), 0)::text as "totalCapitalContributed",
@@ -230,7 +232,8 @@ export class PortfolioService {
          COALESCE(SUM(CASE WHEN tx.transaction_type = 'INTEREST' THEN tx.net_amount ELSE 0 END), 0)::text as "interestIncome",
          COALESCE(SUM(tx.fees + tx.taxes + CASE WHEN tx.transaction_type = 'FEE' THEN tx.net_amount ELSE 0 END), 0)::text as "totalFees"
        FROM investment_transactions tx
-       WHERE tx.user_id = $1 AND tx.investment_account_id = $2`,
+       LEFT JOIN investment_instruments i ON i.id = tx.instrument_id
+       WHERE tx.user_id = $1 AND tx.investment_account_id = $2 AND (tx.instrument_id IS NULL OR i.is_active = TRUE)`,
       [userId, accountId]
     );
 
@@ -254,7 +257,7 @@ export class PortfolioService {
       ? Number(totalGainDec.dividedBy(effectiveCapitalBase).times(100).toFixed(2))
       : 0;
 
-    // 4. Build dated cash flows for Account XIRR
+    // 4. Build dated cash flows for Account XIRR (excluding archived instruments)
     const txFlowsRes = await client.query(
       `SELECT 
          tx.transaction_type as "transactionType",
@@ -264,7 +267,8 @@ export class PortfolioService {
          tx.taxes as "taxes",
          tx.gross_amount as "grossAmount"
        FROM investment_transactions tx
-       WHERE tx.user_id = $1 AND tx.investment_account_id = $2
+       LEFT JOIN investment_instruments i ON i.id = tx.instrument_id
+       WHERE tx.user_id = $1 AND tx.investment_account_id = $2 AND (tx.instrument_id IS NULL OR i.is_active = TRUE)
        ORDER BY tx.transaction_date ASC`,
       [userId, accountId]
     );
@@ -304,7 +308,7 @@ export class PortfolioService {
     const client = await getRawPgClient();
 
     const params: any[] = [userId];
-    let whereClause = `h.user_id = $1 AND h.is_active = TRUE AND a.is_active = TRUE AND i.is_active = TRUE`;
+    let whereClause = `h.user_id = $1 AND h.is_active = TRUE AND h.quantity > 0 AND a.is_active = TRUE AND i.is_active = TRUE`;
     if (accountId) {
       params.push(accountId);
       whereClause += ` AND h.investment_account_id = $2`;
@@ -396,14 +400,15 @@ export class PortfolioService {
          a.name as "accountName",
          a.platform,
          a.account_type as "accountType",
-         COALESCE(SUM(h.invested_amount), 0)::text as "investedAmount",
-         COALESCE(SUM(h.current_value), 0)::text as "currentValue",
-         COUNT(h.id)::int as "holdingsCount"
+         COALESCE(SUM(h.invested_amount) FILTER (WHERE h.id IS NOT NULL AND i.is_active = TRUE), 0)::text as "investedAmount",
+         COALESCE(SUM(h.current_value) FILTER (WHERE h.id IS NOT NULL AND i.is_active = TRUE), 0)::text as "currentValue",
+         COUNT(h.id) FILTER (WHERE h.id IS NOT NULL AND i.is_active = TRUE AND h.quantity > 0)::int as "holdingsCount"
        FROM investment_accounts a
        LEFT JOIN investment_holdings h ON h.investment_account_id = a.id AND h.is_active = TRUE
+       LEFT JOIN investment_instruments i ON i.id = h.instrument_id
        WHERE ${whereClause}
        GROUP BY a.id, a.name, a.platform, a.account_type
-       ORDER BY SUM(h.current_value) DESC`,
+       ORDER BY COALESCE(SUM(h.current_value) FILTER (WHERE h.id IS NOT NULL AND i.is_active = TRUE), 0) DESC, a.name ASC`,
       params
     );
 

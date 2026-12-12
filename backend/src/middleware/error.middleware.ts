@@ -243,7 +243,7 @@ const RECOGNIZED_AUTHORIZATION_PATTERNS: RegExp[] = [
 const RECOGNIZED_DOMAIN_VALIDATION_PATTERNS: RegExp[] = [
   /\balready exists\.?$/i,
   /^This preview has already been committed\.?$/i,
-  /\b(?:cannot be modified|cannot be deleted|cannot be archived|cannot be added|cannot be empty|cannot be negative|cannot be in the past|cannot be after|cannot be later than|cannot be the same|cannot set goal status|cannot revoke|cannot be committed)\b/i,
+  /\b(?:cannot be modified|cannot be deleted|cannot be archived|cannot be added|cannot be empty|cannot be negative|cannot be in the past|cannot be after|cannot be later than|cannot be the same|cannot set goal status|cannot revoke|cannot be committed|cannot create sip|cannot update sip|cannot reactivate|cannot transition|cannot set sip status)\b/i,
   /\b(?:is required|are required|required for|requires quantity|requires a valid)\b/i,
   /\b(?:must be different|must be greater than|must be a valid|must be an integer|must be positive|must be non-negative|must be strictly after|must be one of|must be valid finite numbers|must be a 12-character)\b/i,
   /^(?:Invalid|Malformed|Unsupported|Insufficient)\b/i,
@@ -624,6 +624,12 @@ export function centralizedErrorHandler(
 
   if (err instanceof ApiError && err.code === 'CSRF_INVALID' && statusCode === 403) {
     payload.code = 'CSRF_INVALID';
+  }
+  if (err instanceof ApiError && err.code === 'ACTIVE_SIPS_EXIST' && statusCode === 409) {
+    payload.code = 'ACTIVE_SIPS_EXIST';
+    if (details && typeof details === 'object' && 'activeSipCount' in (details as Record<string, unknown>)) {
+      payload.activeSipCount = (details as Record<string, unknown>).activeSipCount;
+    }
   }
   if (retryAfterSeconds) {
     payload.retryAfterSeconds = retryAfterSeconds;

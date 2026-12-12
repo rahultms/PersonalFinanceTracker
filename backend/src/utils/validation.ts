@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import Decimal from 'decimal.js';
+import { VALID_PRICE_SOURCES } from './instrument-utils.ts';
 
 export const isDecimalString = (val: unknown): boolean => {
   if (typeof val !== 'string' && typeof val !== 'number') return false;
@@ -405,7 +406,14 @@ export const investmentAccountSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
-export const updateInvestmentAccountSchema = investmentAccountSchema.partial();
+export const updateInvestmentAccountSchema = z.object({
+  name: z.string().min(1, 'Investment account name is required').max(100).optional(),
+  platform: z.string().max(100).optional().nullable(),
+  accountType: z.enum(['BROKER', 'MUTUAL_FUND_PLATFORM', 'BANK', 'OTHER']).optional(),
+  accountIdentifier: z.string().max(100).optional().nullable(),
+  currency: z.string().min(3).max(5).optional(),
+  isActive: z.boolean().optional(),
+});
 
 // 2. Investment Instrument Schema
 export const investmentInstrumentSchema = z
@@ -626,13 +634,23 @@ export const changeIdentifierSchema = z
     }
   );
 
-// 2b. Market Price Schema (PHASE 2C)
+// 2b. Market Price Schema (PHASE 2C / Phase 13 2B.1)
 export const recordMarketPriceSchema = z.object({
-  price: decimalString('Price'),
-  currency: z.string().min(3).max(5).default('INR'),
-  priceTimestamp: z.string().optional().nullable(),
+  price: positiveDecimalString('Price'),
+  currency: z.string().trim().min(3).max(5).default('INR'),
+  priceTimestamp: z
+    .string()
+    .trim()
+    .refine((val) => !isNaN(Date.parse(val)), {
+      message: 'priceTimestamp must be a valid date/timestamp',
+    })
+    .optional()
+    .nullable(),
   source: z
-    .enum(['MANUAL', 'NSE', 'BSE', 'MUTUAL_FUND_PROVIDER', 'BROKER', 'OTHER'])
+    .string()
+    .trim()
+    .transform((v) => v.toUpperCase())
+    .pipe(z.enum(VALID_PRICE_SOURCES))
     .default('MANUAL'),
 });
 
@@ -649,7 +667,25 @@ export const investmentHoldingSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
-export const updateInvestmentHoldingSchema = investmentHoldingSchema.partial();
+export const updateInvestmentHoldingSchema = investmentHoldingSchema
+  .partial()
+  .extend({
+    currentPrice: positiveDecimalString('Current unit price').optional(),
+    priceTimestamp: z
+      .string()
+      .trim()
+      .refine((val) => !isNaN(Date.parse(val)), {
+        message: 'priceTimestamp must be a valid date/timestamp',
+      })
+      .optional()
+      .nullable(),
+    source: z
+      .string()
+      .trim()
+      .transform((v) => v.toUpperCase())
+      .pipe(z.enum(VALID_PRICE_SOURCES))
+      .optional(),
+  });
 
 // 4. Investment Transaction Schema
 export const investmentTransactionSchema = z
@@ -729,12 +765,29 @@ const sipPlanBaseSchema = z.object({
   startDate: z.string().min(1, 'Start date is required'),
   nextDueDate: z.string().optional().nullable(),
   endDate: z.string().optional().nullable(),
-  status: z.enum(['ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED']).default('ACTIVE'),
+  status: z.enum(['ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED']).optional(),
   dayOfMonth: z.number().int().min(1).max(31).optional().nullable(),
   notes: z.string().max(1000).optional().nullable(),
 });
 
-export const sipPlanSchema = sipPlanBaseSchema.refine(
+export const sipPlanSchema = sipPlanBaseSchema
+  .extend({
+    status: z.enum(['ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED']).default('ACTIVE'),
+  })
+  .refine(
+    (data) => {
+      if (data.startDate && data.endDate) {
+        return new Date(data.endDate) >= new Date(data.startDate);
+      }
+      return true;
+    },
+    {
+      message: 'SIP End date must not be before start date',
+      path: ['endDate'],
+    }
+  );
+
+export const updateSipPlanSchema = sipPlanBaseSchema.partial().refine(
   (data) => {
     if (data.startDate && data.endDate) {
       return new Date(data.endDate) >= new Date(data.startDate);
@@ -746,8 +799,6 @@ export const sipPlanSchema = sipPlanBaseSchema.refine(
     path: ['endDate'],
   }
 );
-
-export const updateSipPlanSchema = sipPlanBaseSchema.partial();
 
 // 5b. SIP Execution Schema (PHASE 2E.3)
 export const executeSipSchema = z.object({

@@ -27,10 +27,36 @@ export const VALID_PRICE_SOURCES = [
   'YAHOO_FINANCE',
   'FREE_STOCK_PROVIDER',
   'BROKER',
+  'IMPORT',
   'DEMO',
   'OTHER',
 ] as const;
 export type ValidPriceSource = (typeof VALID_PRICE_SOURCES)[number];
+
+/**
+ * Normalizes and strictly validates a market price source against the canonical allowlist.
+ * Rejects unsupported sources explicitly instead of coercing them to OTHER.
+ */
+export function normalizeAndValidatePriceSource(
+  source?: string | null,
+  defaultSource: ValidPriceSource = 'MANUAL'
+): ValidPriceSource {
+  if (source === undefined || source === null) {
+    return defaultSource;
+  }
+  const normalized = String(source).trim().toUpperCase();
+  if (!normalized) {
+    throw new Error(
+      `Unsupported market price source "". Allowed sources: ${VALID_PRICE_SOURCES.join(', ')}`
+    );
+  }
+  if (!VALID_PRICE_SOURCES.includes(normalized as ValidPriceSource)) {
+    throw new Error(
+      `Unsupported market price source "${source}". Allowed sources: ${VALID_PRICE_SOURCES.join(', ')}`
+    );
+  }
+  return normalized as ValidPriceSource;
+}
 
 /**
  * Normalizes an instrument symbol:
@@ -84,14 +110,16 @@ export function isValidIsin(isin: string): boolean {
 }
 
 /**
- * Validates a financial price string/number using Decimal.js:
- * Must be a finite, non-negative decimal
+ * Validates a financial market price string/number using Decimal.js:
+ * Must be a finite decimal strictly greater than zero.
  */
 export function isValidPrice(price: unknown): boolean {
   if (price === null || price === undefined) return false;
+  const trimmed = String(price).trim();
+  if (!trimmed) return false;
   try {
-    const d = new Decimal(String(price).trim());
-    return d.isFinite() && d.greaterThanOrEqualTo(0);
+    const d = new Decimal(trimmed);
+    return d.isFinite() && d.greaterThan(0);
   } catch {
     return false;
   }

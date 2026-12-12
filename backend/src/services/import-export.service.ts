@@ -26,6 +26,8 @@ import { TransactionsService } from './transactions.service.ts';
 import { InvestmentTransactionsService } from './investment-transactions.service.ts';
 import { inferTaxAssetType } from '../utils/tax-rules.ts';
 import { TaxEngineService } from './tax-engine.service.ts';
+import { isValidPrice, normalizeAndValidatePriceSource } from '../utils/instrument-utils.ts';
+import { MarketDataService } from './market-data.service.ts';
 
 // In-memory preview cache with 15-minute TTL
 interface CachedPreview {
@@ -507,6 +509,7 @@ export class ImportExportService {
       } else if (
         input.accounts ||
         input.investmentInstruments ||
+        input.marketPrices ||
         input.metadata ||
         input.transactions ||
         input.investmentTransactions ||
@@ -812,6 +815,13 @@ export class ImportExportService {
        WHERE user_id = $1`,
       [userId]
     );
+    const existingMarketPricesRes = await client.query(
+      `SELECT i.symbol, i.instrument_type as "instrumentType", mp.price_timestamp as "priceTimestamp"
+       FROM market_prices mp
+       JOIN investment_instruments i ON i.id = mp.instrument_id
+       WHERE i.user_id = $1`,
+      [userId]
+    );
 
     // Build lookup maps for duplicate checking and account resolution
     const userAccountNames = new Set<string>(
@@ -889,6 +899,13 @@ export class ImportExportService {
       )
     );
 
+    const existingMarketPriceKeys = new Set(
+      existingMarketPricesRes.rows.map(
+        (mp: any) =>
+          `${(mp.symbol || '').trim().toUpperCase()}::${mp.instrumentType}::${new Date(mp.priceTimestamp).toISOString()}`
+      )
+    );
+
     // Track newly planned entities to resolve forward references inside the same import bundle
     const plannedAccounts = new Set<string>(existingAccountNames);
     const plannedCategories = new Set<string>(existingCategoryMap);
@@ -908,6 +925,7 @@ export class ImportExportService {
       liabilities: { total: 0, toCreate: 0, toSkip: 0, errors: 0 },
       investmentAccounts: { total: 0, toCreate: 0, toSkip: 0, errors: 0 },
       investmentInstruments: { total: 0, toCreate: 0, toSkip: 0, errors: 0 },
+      marketPrices: { total: 0, toCreate: 0, toSkip: 0, errors: 0 },
       transactions: { total: 0, toCreate: 0, toSkip: 0, errors: 0 },
       investmentTransactions: { total: 0, toCreate: 0, toSkip: 0, errors: 0 },
       sipPlans: { total: 0, toCreate: 0, toSkip: 0, errors: 0 },
@@ -1113,6 +1131,109 @@ export class ImportExportService {
             details: inst,
           });
           entityCounts.investmentInstruments.toCreate++;
+        }
+      }
+    }
+
+    // 4b. Validate Market Prices
+    if (payload.marketPrices && Array.isArray(payload.marketPrices)) {
+      entityCounts.marketPrices.total = payload.marketPrices.length;
+      for (let idx = 0; idx < payload.marketPrices.length; idx++) {
+        const mp = payload.marketPrices[idx];
+        const sym = (mp.instrumentSymbol || '').trim().toUpperCase();
+        const type = (mp.instrumentType || 'STOCK').trim().toUpperCase();
+        const instKey = `${sym}::${type}`;
+
+        if (!sym) {
+          issues.push({
+            level: 'ERROR',
+            row: idx + 1,
+            entity: 'Market Price',
+            field: 'instrumentSymbol',
+            message: 'Instrument symbol is required for market price import',
+          });
+          entityCounts.marketPrices.errors++;
+          continue;
+        }
+
+        if (!plannedInstruments.has(instKey)) {
+          issues.push({
+            level: 'ERROR',
+            row: idx + 1,
+            entity: 'Market Price',
+            identifier: sym,
+            field: 'instrumentSymbol',
+            message: `Referenced instrument "${sym}" (${type}) does not exist and is not included in this import`,
+          });
+          entityCounts.marketPrices.errors++;
+          continue;
+        }
+
+        if (!isValidPrice(mp.price)) {
+          issues.push({
+            level: 'ERROR',
+            row: idx + 1,
+            entity: 'Market Price',
+            identifier: sym,
+            field: 'price',
+            message: 'Market price must be a valid positive number greater than zero',
+          });
+          entityCounts.marketPrices.errors++;
+          continue;
+        }
+
+        const parsedTs = new Date(mp.priceTimestamp);
+        if (!mp.priceTimestamp || isNaN(parsedTs.getTime())) {
+          issues.push({
+            level: 'ERROR',
+            row: idx + 1,
+            entity: 'Market Price',
+            identifier: sym,
+            field: 'priceTimestamp',
+            message: 'Invalid market price timestamp',
+          });
+          entityCounts.marketPrices.errors++;
+          continue;
+        }
+
+        let normalizedSource: string;
+        try {
+          normalizedSource = normalizeAndValidatePriceSource(mp.source, 'IMPORT');
+        } catch (srcErr: any) {
+          issues.push({
+            level: 'ERROR',
+            row: idx + 1,
+            entity: 'Market Price',
+            identifier: sym,
+            field: 'source',
+            message: srcErr.message || 'Unsupported market price source',
+          });
+          entityCounts.marketPrices.errors++;
+          continue;
+        }
+
+        const tsIso = parsedTs.toISOString();
+        const mpKey = `${sym}::${type}::${tsIso}`;
+        if (existingMarketPriceKeys.has(mpKey)) {
+          items.push({
+            entity: 'Market Price',
+            identifier: `${sym} @ ${tsIso}`,
+            action: 'SKIP',
+            summary: `Market price for ${sym} at ${tsIso} already exists.`,
+            duplicateReason: 'A market price observation with this instrument and timestamp already exists.',
+            details: mp,
+          });
+          entityCounts.marketPrices.toSkip++;
+        } else {
+          existingMarketPriceKeys.add(mpKey);
+          items.push({
+            entity: 'Market Price',
+            identifier: `${sym} @ ${tsIso}`,
+            action: 'CREATE',
+            summary: `Import market price ${mp.price} (${normalizedSource}) for ${sym} at ${tsIso}`,
+            details: { ...mp, source: normalizedSource },
+          });
+          entityCounts.marketPrices.toCreate++;
         }
       }
     }
@@ -2099,14 +2220,26 @@ export class ImportExportService {
       }
 
       // Step 7: Market Prices
+      const affectedMarketPriceInstrumentIds = new Set<string>();
       if (payload.marketPrices && Array.isArray(payload.marketPrices)) {
         for (const mp of payload.marketPrices) {
-          const sym = mp.instrumentSymbol.trim().toUpperCase();
-          const type = (mp.instrumentType || 'STOCK').toUpperCase();
+          const sym = (mp.instrumentSymbol || '').trim().toUpperCase();
+          const type = (mp.instrumentType || 'STOCK').trim().toUpperCase();
           const instId = instrumentIdBySymbol.get(`${sym}::${type}`);
           if (instId) {
+            if (!isValidPrice(mp.price)) {
+              throw new Error(
+                `Market price for ${sym} must be a valid positive number greater than zero`
+              );
+            }
+            const parsedTs = new Date(mp.priceTimestamp);
+            if (!mp.priceTimestamp || isNaN(parsedTs.getTime())) {
+              throw new Error(`Invalid market price timestamp for ${sym}`);
+            }
+            const normalizedSource = normalizeAndValidatePriceSource(mp.source, 'IMPORT');
+
             // Deduplicate by instrument_id and price_timestamp
-            const ts = new Date(mp.priceTimestamp).toISOString();
+            const ts = parsedTs.toISOString();
             const exPrice = await txClient.query(
               `SELECT id FROM market_prices WHERE instrument_id = $1 AND price_timestamp = $2`,
               [instId, ts]
@@ -2117,13 +2250,14 @@ export class ImportExportService {
                  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5)`,
                 [
                   instId,
-                  new Decimal(mp.price).toFixed(4),
-                  mp.currency || 'INR',
+                  new Decimal(String(mp.price).trim()).toFixed(4),
+                  (mp.currency || 'INR').trim().toUpperCase(),
                   ts,
-                  mp.source || 'IMPORT',
+                  normalizedSource,
                 ]
               );
               summary.marketPrices++;
+              affectedMarketPriceInstrumentIds.add(instId);
             }
           }
         }
@@ -2287,6 +2421,13 @@ export class ImportExportService {
             summary.investmentTransactions++;
           }
         }
+      }
+
+      // Step 9b: Synchronize holdings for all instruments whose market prices were imported
+      // Ensures both pre-existing and newly imported holdings reflect the latest stored market price
+      // without letting backdated imported prices overwrite newer market valuations.
+      for (const instId of affectedMarketPriceInstrumentIds) {
+        await MarketDataService.syncInstrumentHoldingsToLatestPrice(userId, instId, txClient);
       }
 
       // Step 10: SIP Plans

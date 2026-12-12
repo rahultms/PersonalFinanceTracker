@@ -1,5 +1,7 @@
 import Decimal from 'decimal.js';
-import { getRawPgClient } from '../db/index.ts';
+import { executeTransaction, getRawPgClient } from '../db/index.ts';
+import { isValidPrice } from '../utils/instrument-utils.ts';
+import { MarketDataService } from './market-data.service.ts';
 
 export class InvestmentHoldingsService {
   /**
@@ -93,7 +95,7 @@ export class InvestmentHoldingsService {
         SELECT source, price_timestamp
         FROM market_prices
         WHERE instrument_id = h.instrument_id
-        ORDER BY price_timestamp DESC, created_at DESC
+        ORDER BY price_timestamp DESC, created_at DESC, id DESC
         LIMIT 1
       ) mp ON TRUE
       LEFT JOIN LATERAL (
@@ -211,7 +213,7 @@ export class InvestmentHoldingsService {
         SELECT source, price_timestamp
         FROM market_prices
         WHERE instrument_id = h.instrument_id
-        ORDER BY price_timestamp DESC, created_at DESC
+        ORDER BY price_timestamp DESC, created_at DESC, id DESC
         LIMIT 1
       ) mp ON TRUE
       LEFT JOIN LATERAL (
@@ -390,7 +392,10 @@ export class InvestmentHoldingsService {
   }
 
   /**
-   * Update holding valuation (e.g. manual price update or unit valuation)
+   * Update holding valuation (e.g. manual price update or unit valuation).
+   * Manual price updates delegate atomically to MarketDataService.recordPrice so that
+   * market_prices is persisted, timestamp semantics are respected, inactive instruments
+   * are rejected, and all active holdings for the same user/instrument stay synchronized.
    */
   static async updateHoldingValuation(
     userId: string,
@@ -405,6 +410,8 @@ export class InvestmentHoldingsService {
           averageCost?: string | number;
           investedAmount?: string | number;
           isActive?: boolean;
+          priceTimestamp?: string | Date | null;
+          source?: string;
         }
   ) {
     const existing = await this.getHoldingById(userId, id);
@@ -417,10 +424,50 @@ export class InvestmentHoldingsService {
         ? { currentPrice: data }
         : data || {};
 
-    const client = await getRawPgClient();
+    if (payload.currentPrice !== undefined && !isValidPrice(payload.currentPrice)) {
+      throw new Error('Market price must be a valid positive number greater than zero');
+    }
+
+    const hasOtherHoldingFields =
+      payload.quantity !== undefined ||
+      payload.averageCost !== undefined ||
+      payload.investedAmount !== undefined ||
+      payload.currentValue !== undefined ||
+      payload.isActive !== undefined;
+
+    // Authoritative market-price path for manual price updates
+    if (payload.currentPrice !== undefined && !hasOtherHoldingFields) {
+      return executeTransaction(async (txClient) => {
+        await MarketDataService.recordPrice(
+          userId,
+          existing.instrumentId,
+          {
+            price: payload.currentPrice!,
+            currency: existing.currency,
+            priceTimestamp: payload.priceTimestamp,
+            source: payload.source !== undefined ? payload.source : 'MANUAL',
+          },
+          txClient
+        );
+
+        const refreshed = await txClient.query(
+          `SELECT id, user_id as "userId", investment_account_id as "investmentAccountId",
+                  instrument_id as "instrumentId", quantity::text as "quantity", average_cost::text as "averageCost",
+                  invested_amount::text as "investedAmount", current_price::text as "currentPrice",
+                  current_value::text as "currentValue", currency, is_active as "isActive",
+                  created_at as "createdAt", updated_at as "updatedAt"
+           FROM investment_holdings
+           WHERE id = $1 AND user_id = $2`,
+          [id, userId]
+        );
+
+        return refreshed.rows[0];
+      });
+    }
+
     const qty = payload.quantity !== undefined ? new Decimal(String(payload.quantity)) : new Decimal(existing.quantity || '0');
     const price = payload.currentPrice !== undefined ? new Decimal(String(payload.currentPrice)) : (existing.currentPrice ? new Decimal(existing.currentPrice) : null);
-    
+
     let valStr: string | null = null;
     if (payload.currentValue !== undefined) {
       valStr = new Decimal(String(payload.currentValue)).toFixed(2);
@@ -428,6 +475,56 @@ export class InvestmentHoldingsService {
       valStr = qty.times(price).toFixed(2);
     }
 
+    // If currentPrice is supplied alongside other holding edits (without an explicit currentValue override),
+    // update the holding fields and atomically record + sync the market price in the same transaction.
+    if (payload.currentPrice !== undefined && payload.currentValue === undefined) {
+      return executeTransaction(async (txClient) => {
+        await txClient.query(
+          `UPDATE investment_holdings
+           SET quantity = COALESCE($1, quantity),
+               average_cost = COALESCE($2, average_cost),
+               invested_amount = COALESCE($3, invested_amount),
+               is_active = COALESCE($4, is_active),
+               updated_at = NOW()
+           WHERE id = $5 AND user_id = $6`,
+          [
+            payload.quantity !== undefined ? qty.toFixed(8) : null,
+            payload.averageCost !== undefined ? new Decimal(String(payload.averageCost)).toFixed(2) : null,
+            payload.investedAmount !== undefined ? new Decimal(String(payload.investedAmount)).toFixed(2) : null,
+            payload.isActive ?? null,
+            id,
+            userId,
+          ]
+        );
+
+        await MarketDataService.recordPrice(
+          userId,
+          existing.instrumentId,
+          {
+            price: payload.currentPrice!,
+            currency: existing.currency,
+            priceTimestamp: payload.priceTimestamp,
+            source: payload.source !== undefined ? payload.source : 'MANUAL',
+          },
+          txClient
+        );
+
+        const refreshed = await txClient.query(
+          `SELECT id, user_id as "userId", investment_account_id as "investmentAccountId",
+                  instrument_id as "instrumentId", quantity::text as "quantity", average_cost::text as "averageCost",
+                  invested_amount::text as "investedAmount", current_price::text as "currentPrice",
+                  current_value::text as "currentValue", currency, is_active as "isActive",
+                  created_at as "createdAt", updated_at as "updatedAt"
+           FROM investment_holdings
+           WHERE id = $1 AND user_id = $2`,
+          [id, userId]
+        );
+
+        return refreshed.rows[0];
+      });
+    }
+
+    const client = await getRawPgClient();
     const res = await client.query(
       `UPDATE investment_holdings
        SET current_price = COALESCE($1, current_price),
@@ -629,7 +726,7 @@ export class InvestmentHoldingsService {
 
     // Check latest market price or fallback to lastPrice / currentAvgCost
     const mktRes = await client.query(
-      `SELECT price::text as price FROM market_prices WHERE instrument_id = $1 ORDER BY price_timestamp DESC, created_at DESC LIMIT 1`,
+      `SELECT price::text as price FROM market_prices WHERE instrument_id = $1 ORDER BY price_timestamp DESC, created_at DESC, id DESC LIMIT 1`,
       [instrumentId]
     );
     const mktPrice = mktRes.rows[0]?.price ? new Decimal(mktRes.rows[0].price) : null;

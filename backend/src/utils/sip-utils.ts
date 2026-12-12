@@ -1,3 +1,5 @@
+import { ApiError } from '../middleware/error.middleware.ts';
+
 /**
  * SIP Calendar-Month Date Arithmetic & Calculation Utilities
  * 
@@ -7,6 +9,52 @@
  * 3. Preserves `dayOfMonth` (e.g. Jan 31 -> Feb 28/29 -> Mar 31 -> Apr 30 -> May 31).
  * 4. Supports 'MONTHLY' and 'QUARTERLY' exclusively.
  */
+
+export type OptionASipEntityType = 'INVESTMENT_ACCOUNT' | 'INSTRUMENT' | 'BANK_ACCOUNT';
+
+const OPTION_A_ENTITY_CONFIG: Record<
+  OptionASipEntityType,
+  { column: 'investment_account_id' | 'instrument_id' | 'source_account_id'; label: string }
+> = {
+  INVESTMENT_ACCOUNT: { column: 'investment_account_id', label: 'investment account' },
+  INSTRUMENT: { column: 'instrument_id', label: 'instrument' },
+  BANK_ACCOUNT: { column: 'source_account_id', label: 'bank account' },
+};
+
+/**
+ * Option A Archive/Deactivate Guard (M6-06):
+ * Must be called inside a database transaction AFTER acquiring a FOR UPDATE lock
+ * on the target entity row. Blocks archival/deactivation with HTTP 409 Conflict
+ * if one or more ACTIVE SIP plans reference the entity.
+ */
+export async function assertNoActiveSIPsForEntity(
+  txClient: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
+  userId: string,
+  entityType: OptionASipEntityType,
+  entityId: string
+): Promise<void> {
+  const cfg = OPTION_A_ENTITY_CONFIG[entityType];
+  const res = await txClient.query(
+    `SELECT COUNT(id)::int as count
+     FROM sip_plans
+     WHERE user_id = $1 AND ${cfg.column} = $2 AND status = 'ACTIVE'`,
+    [userId, entityId]
+  );
+
+  const activeSipCount = Number(res.rows[0]?.count || 0);
+  if (activeSipCount > 0) {
+    const plural = activeSipCount === 1 ? 'plan is' : 'plans are';
+    const message = `Cannot archive or deactivate ${cfg.label}: ${activeSipCount} active SIP ${plural} linked to this ${cfg.label}. Please pause or cancel the linked SIP plan(s) first.`;
+    throw new ApiError(409, message, {
+      code: 'ACTIVE_SIPS_EXIST',
+      expose: true,
+      details: {
+        activeSipCount,
+        entityType,
+      },
+    });
+  }
+}
 
 export function calculateNextDueDate(
   currentDueDate: Date | string,

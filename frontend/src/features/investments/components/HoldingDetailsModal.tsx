@@ -91,16 +91,19 @@ export const HoldingDetailsModal: React.FC<HoldingDetailsModalProps> = ({
 
   const handleUpdatePrice = async () => {
     if (!holding) return;
-    const p = parseFloat(newPrice);
-    if (isNaN(p) || p < 0) {
-      error('Please enter a valid price');
+    const trimmed = newPrice.trim();
+    const p = Number(trimmed);
+    if (!trimmed || !Number.isFinite(p) || p <= 0) {
+      error('Please enter a valid price greater than zero');
       return;
     }
 
     setIsSavingPrice(true);
     try {
-      await api.investments.updateHoldingValuation(holding.id, {
-        currentPrice: p.toFixed(2),
+      await api.investments.recordPrice(holding.instrumentId, {
+        price: trimmed,
+        currency: holding.currency,
+        source: 'MANUAL',
       });
       success('Holding price & valuation updated');
       setIsEditingPrice(false);
@@ -245,8 +248,8 @@ export const HoldingDetailsModal: React.FC<HoldingDetailsModalProps> = ({
                   <Input
                     id="edit-current-price"
                     type="number"
-                    step="0.01"
-                    min="0"
+                    step="any"
+                    min="0.0001"
                     value={newPrice}
                     onChange={(e) => setNewPrice(e.target.value)}
                     className="w-24 py-1 text-xs"

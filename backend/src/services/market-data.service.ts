@@ -1,11 +1,11 @@
 import Decimal from 'decimal.js';
-import { getRawPgClient } from '../db/index.ts';
+import { executeTransaction, getRawPgClient } from '../db/index.ts';
 import {
   isValidPrice,
-  VALID_PRICE_SOURCES,
-  ValidPriceSource,
+  normalizeAndValidatePriceSource,
 } from '../utils/instrument-utils.ts';
 import {
+  ApiError,
   isInternalOrSensitiveError,
   isProductionMode,
   logSafeServerError,
@@ -22,11 +22,96 @@ export interface MarketPriceRecord {
   createdAt: string;
 }
 
+export interface HistoricalSyncPointFailure {
+  date?: string;
+  price?: string;
+  source?: string;
+  reason: string;
+}
+
 export class MarketDataService {
   /**
+   * Authoritative valuation synchronization helper.
+   * Reads the single latest stored market price for the exact user & instrument
+   * ordered deterministically by (price_timestamp DESC, created_at DESC, id DESC),
+   * and updates all active holdings for that user/instrument using Decimal.js precision.
+   * Never swallows errors so enclosing transactions roll back cleanly on failure.
+   */
+  static async syncInstrumentHoldingsToLatestPrice(
+    userId: string,
+    instrumentId: string,
+    txClient?: any
+  ): Promise<{
+    latestPrice: MarketPriceRecord | null;
+    updatedHoldingsCount: number;
+  }> {
+    const client = txClient || (await getRawPgClient());
+
+    const instCheck = await client.query(
+      `SELECT id, instrument_type as "instrumentType"
+       FROM investment_instruments
+       WHERE id = $1 AND user_id = $2`,
+      [instrumentId, userId]
+    );
+
+    if (instCheck.rows.length === 0) {
+      throw new Error('Investment instrument not found or access denied');
+    }
+
+    const instrumentType = instCheck.rows[0].instrumentType || 'STOCK';
+
+    const latestRes = await client.query(
+      `SELECT mp.id, mp.instrument_id as "instrumentId", mp.price::text as "price", mp.currency,
+              mp.price_timestamp as "priceTimestamp", mp.source, mp.created_at as "createdAt"
+       FROM market_prices mp
+       JOIN investment_instruments ii ON ii.id = mp.instrument_id
+       WHERE mp.instrument_id = $1 AND ii.user_id = $2
+       ORDER BY mp.price_timestamp DESC, mp.created_at DESC, mp.id DESC
+       LIMIT 1`,
+      [instrumentId, userId]
+    );
+
+    if (latestRes.rows.length === 0) {
+      return { latestPrice: null, updatedHoldingsCount: 0 };
+    }
+
+    const latestPrice: MarketPriceRecord = latestRes.rows[0];
+    if (!isValidPrice(latestPrice.price)) {
+      throw new Error('Stored latest market price is invalid; must be a positive number greater than zero');
+    }
+
+    const decPrice = new Decimal(String(latestPrice.price).trim());
+    const formattedPrice =
+      instrumentType === 'MUTUAL_FUND' ? decPrice.toFixed(4) : decPrice.toFixed(2);
+
+    const holdingsRes = await client.query(
+      `SELECT id, quantity::text as quantity
+       FROM investment_holdings
+       WHERE instrument_id = $1 AND user_id = $2 AND is_active = TRUE`,
+      [instrumentId, userId]
+    );
+
+    for (const h of holdingsRes.rows) {
+      const qty = new Decimal(h.quantity || '0');
+      const curVal = qty.times(decPrice).toFixed(2);
+      await client.query(
+        `UPDATE investment_holdings
+         SET current_price = $1, current_value = $2, updated_at = NOW()
+         WHERE id = $3 AND user_id = $4`,
+        [formattedPrice, curVal, h.id, userId]
+      );
+    }
+
+    return {
+      latestPrice,
+      updatedHoldingsCount: holdingsRes.rows.length,
+    };
+  }
+
+  /**
    * Record a new market price observation for an instrument.
-   * Enforces user ownership of the target instrument, strict Decimal.js non-negative validation,
-   * explicit source attribution, and timezone-aware timestamps.
+   * Enforces user ownership, active-instrument status, strictly positive Decimal.js price validation,
+   * strict canonical source attribution, and atomic market-price upsert + latest-price holding sync.
    * Deduplication on (instrument_id, price_timestamp) prevents duplicates on repeated syncs.
    */
   static async recordPrice(
@@ -35,47 +120,23 @@ export class MarketDataService {
     data: {
       price: string | number;
       currency?: string;
-      priceTimestamp?: string | Date;
+      priceTimestamp?: string | Date | null;
       source?: string;
-    }
+    },
+    existingClient?: any
   ): Promise<MarketPriceRecord> {
-    const client = await getRawPgClient();
-
-    // 1. Verify instrument exists and belongs to the authenticated user
-    const instCheck = await client.query(
-      `SELECT id, currency, instrument_type as "instrumentType" FROM investment_instruments WHERE id = $1 AND user_id = $2`,
-      [instrumentId, userId]
-    );
-
-    if (instCheck.rows.length === 0) {
-      throw new Error('Investment instrument not found or access denied');
-    }
-
-    const instrumentCurrency = instCheck.rows[0].currency || 'INR';
-    const instrumentType = instCheck.rows[0].instrumentType || 'STOCK';
-
-    // 2. Validate price with Decimal.js
+    // 1. Validate price strictly > 0 with Decimal.js before opening/mutating DB
     if (!isValidPrice(data.price)) {
-      throw new Error('Market price must be a valid non-negative number');
+      throw new Error('Market price must be a valid positive number greater than zero');
     }
-
     const decPrice = new Decimal(String(data.price).trim());
-    if (decPrice.isNegative() || !decPrice.isFinite()) {
-      throw new Error('Market price cannot be negative');
-    }
 
-    // Mutual funds often have 4 decimal places (e.g. 82.4510)
-    const formattedPrice = instrumentType === 'MUTUAL_FUND' ? decPrice.toFixed(4) : decPrice.toFixed(2);
+    // 2. Strictly validate source against canonical allowlist (no silent coercion to OTHER)
+    const source = normalizeAndValidatePriceSource(data.source, 'MANUAL');
 
-    // 3. Validate source
-    const rawSource = (data.source || 'MANUAL').trim().toUpperCase();
-    const source: ValidPriceSource = VALID_PRICE_SOURCES.includes(rawSource as any)
-      ? (rawSource as ValidPriceSource)
-      : 'OTHER';
-
-    // 4. Validate timestamp
+    // 3. Validate timestamp
     let tsDate: Date;
-    if (data.priceTimestamp) {
+    if (data.priceTimestamp !== undefined && data.priceTimestamp !== null) {
       tsDate = new Date(data.priceTimestamp);
       if (isNaN(tsDate.getTime())) {
         throw new Error('Invalid price timestamp');
@@ -84,45 +145,58 @@ export class MarketDataService {
       tsDate = new Date();
     }
 
-    const currency = (data.currency || instrumentCurrency || 'INR').trim().toUpperCase();
-
-    // 5. Insert into market_prices with ON CONFLICT deduplication
-    const res = await client.query(
-      `INSERT INTO market_prices (instrument_id, price, currency, price_timestamp, source)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (instrument_id, price_timestamp)
-       DO UPDATE SET price = EXCLUDED.price, currency = EXCLUDED.currency, source = EXCLUDED.source
-       RETURNING id, instrument_id as "instrumentId", price, currency,
-                 price_timestamp as "priceTimestamp", source, created_at as "createdAt"`,
-      [instrumentId, formattedPrice, currency, tsDate.toISOString(), source]
-    );
-
-    const priceRecord = res.rows[0];
-
-    // 6. Automatically recalculate current_value on active holdings using Decimal.js precision
-    try {
-      const holdingsRes = await client.query(
-        `SELECT id, quantity::text as quantity 
-         FROM investment_holdings 
-         WHERE instrument_id = $1 AND user_id = $2 AND is_active = TRUE`,
+    const executeLogic = async (txClient: any): Promise<MarketPriceRecord> => {
+      // 4. Verify instrument exists, belongs to the authenticated user, and is active
+      const instCheck = await txClient.query(
+        `SELECT id, currency, instrument_type as "instrumentType", is_active as "isActive"
+         FROM investment_instruments
+         WHERE id = $1 AND user_id = $2`,
         [instrumentId, userId]
       );
 
-      for (const h of holdingsRes.rows) {
-        const qty = new Decimal(h.quantity || '0');
-        const curVal = qty.times(decPrice).toFixed(2);
-        await client.query(
-          `UPDATE investment_holdings
-           SET current_price = $1, current_value = $2, updated_at = NOW()
-           WHERE id = $3 AND user_id = $4`,
-          [formattedPrice, curVal, h.id, userId]
-        );
+      if (instCheck.rows.length === 0) {
+        throw new Error('Investment instrument not found or access denied');
       }
-    } catch {
-      // Non-blocking holdings update
+
+      if (!instCheck.rows[0].isActive) {
+        throw new ApiError(400, 'Cannot record market price for an inactive or archived instrument', {
+          code: 'INACTIVE_INSTRUMENT',
+        });
+      }
+
+      const instrumentCurrency = instCheck.rows[0].currency || 'INR';
+      const instrumentType = instCheck.rows[0].instrumentType || 'STOCK';
+
+      // Mutual funds often have 4 decimal places (e.g. 82.4510)
+      const formattedPrice =
+        instrumentType === 'MUTUAL_FUND' ? decPrice.toFixed(4) : decPrice.toFixed(2);
+      const currency = (data.currency || instrumentCurrency || 'INR').trim().toUpperCase();
+
+      // 5. Upsert into market_prices with ON CONFLICT deduplication
+      const res = await txClient.query(
+        `INSERT INTO market_prices (instrument_id, price, currency, price_timestamp, source)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (instrument_id, price_timestamp)
+         DO UPDATE SET price = EXCLUDED.price, currency = EXCLUDED.currency, source = EXCLUDED.source
+         RETURNING id, instrument_id as "instrumentId", price::text as "price", currency,
+                   price_timestamp as "priceTimestamp", source, created_at as "createdAt"`,
+        [instrumentId, formattedPrice, currency, tsDate.toISOString(), source]
+      );
+
+      const priceRecord: MarketPriceRecord = res.rows[0];
+
+      // 6. Atomically synchronize active holdings to the authoritative latest stored market price
+      // (never overwrites newer valuations with a backdated price; rolls back upsert on failure)
+      await this.syncInstrumentHoldingsToLatestPrice(userId, instrumentId, txClient);
+
+      return priceRecord;
+    };
+
+    if (existingClient) {
+      return await executeLogic(existingClient);
     }
 
-    return priceRecord;
+    return await executeTransaction(executeLogic);
   }
 
   /**
@@ -155,6 +229,12 @@ export class MarketDataService {
     }
 
     const instrument = instRes.rows[0];
+    if (!instrument.isActive) {
+      throw new ApiError(400, 'Cannot refresh market price for an inactive or archived instrument', {
+        code: 'INACTIVE_INSTRUMENT',
+      });
+    }
+
     const existingPrice = await this.getLatestPrice(userId, instrumentId);
 
     // 2. Fetch from MarketDataManager
@@ -202,7 +282,10 @@ export class MarketDataService {
   }
 
   /**
-   * Sync historical daily prices / NAVs for an instrument across a date range
+   * Sync historical daily prices / NAVs for an instrument across a date range.
+   * Rejects inactive instruments, validates every point against canonical price (>0)
+   * and source policies, surfaces per-point failures structurally (never silently swallowed),
+   * and synchronizes holdings to the authoritative latest stored market price afterward.
    */
   static async syncHistoricalPrices(
     userId: string,
@@ -211,11 +294,15 @@ export class MarketDataService {
     endDate: Date | string
   ): Promise<{
     count: number;
+    failedCount: number;
     syncedRecords: MarketPriceRecord[];
+    failedPoints: HistoricalSyncPointFailure[];
+    latestPrice: MarketPriceRecord | null;
+    updatedHoldingsCount: number;
   }> {
     const client = await getRawPgClient();
 
-    // 1. Verify instrument ownership
+    // 1. Verify instrument ownership and active status
     const instRes = await client.query(
       `SELECT id, user_id as "userId", name, instrument_type as "instrumentType",
               symbol, isin, exchange, currency, metadata, is_active as "isActive"
@@ -229,20 +316,51 @@ export class MarketDataService {
     }
 
     const instrument = instRes.rows[0];
+    if (!instrument.isActive) {
+      throw new ApiError(400, 'Cannot sync historical prices for an inactive or archived instrument', {
+        code: 'INACTIVE_INSTRUMENT',
+      });
+    }
+
     const sDate = typeof startDate === 'string' ? new Date(startDate) : startDate;
     const eDate = typeof endDate === 'string' ? new Date(endDate) : endDate;
+    if (isNaN(sDate.getTime()) || isNaN(eDate.getTime())) {
+      throw new Error('Invalid startDate or endDate for historical price sync');
+    }
 
     const { MarketDataManager } = await import('./providers/market-data.manager.ts');
     const pricePoints = await MarketDataManager.fetchHistoricalPrices(instrument, sDate, eDate);
 
     const syncedRecords: MarketPriceRecord[] = [];
+    const failedPoints: HistoricalSyncPointFailure[] = [];
     const instrumentCurrency = instrument.currency || 'INR';
+    const defaultSource = instrument.instrumentType === 'MUTUAL_FUND' ? 'MFAPI' : 'YAHOO_FINANCE';
 
     for (const pt of pricePoints) {
       try {
-        const decPrice = new Decimal(pt.price);
-        if (!decPrice.isFinite() || decPrice.isNegative()) continue;
+        if (!isValidPrice(pt.price)) {
+          failedPoints.push({
+            date: pt.date,
+            price: String(pt.price),
+            source: pt.source,
+            reason: 'Market price must be a valid positive number greater than zero',
+          });
+          continue;
+        }
 
+        const source = normalizeAndValidatePriceSource(pt.source, defaultSource);
+        const tsDate = pt.timestamp instanceof Date ? pt.timestamp : new Date(pt.timestamp);
+        if (isNaN(tsDate.getTime())) {
+          failedPoints.push({
+            date: pt.date,
+            price: String(pt.price),
+            source,
+            reason: 'Invalid price timestamp',
+          });
+          continue;
+        }
+
+        const decPrice = new Decimal(String(pt.price).trim());
         const formattedPrice =
           instrument.instrumentType === 'MUTUAL_FUND' ? decPrice.toFixed(4) : decPrice.toFixed(2);
 
@@ -251,28 +369,45 @@ export class MarketDataService {
            VALUES ($1, $2, $3, $4, $5)
            ON CONFLICT (instrument_id, price_timestamp)
            DO UPDATE SET price = EXCLUDED.price, currency = EXCLUDED.currency, source = EXCLUDED.source
-           RETURNING id, instrument_id as "instrumentId", price, currency,
+           RETURNING id, instrument_id as "instrumentId", price::text as "price", currency,
                      price_timestamp as "priceTimestamp", source, created_at as "createdAt"`,
           [
             instrumentId,
             formattedPrice,
             instrumentCurrency,
-            pt.timestamp.toISOString(),
-            pt.source || (instrument.instrumentType === 'MUTUAL_FUND' ? 'MFAPI' : 'YAHOO_FINANCE'),
+            tsDate.toISOString(),
+            source,
           ]
         );
 
         if (res.rows.length > 0) {
           syncedRecords.push(res.rows[0]);
         }
-      } catch {
-        // Continue with other points
+      } catch (err: unknown) {
+        logSafeServerError('MarketDataService:SyncHistoricalPricePoint', err);
+        const reason =
+          isProductionMode() && isInternalOrSensitiveError(err)
+            ? 'Failed to persist historical price point.'
+            : sanitizeSensitiveText(err) || 'Failed to persist historical price point.';
+        failedPoints.push({
+          date: pt.date,
+          price: pt.price !== undefined ? String(pt.price) : undefined,
+          source: pt.source,
+          reason,
+        });
       }
     }
 
+    // Synchronize active holdings to the authoritative latest stored market price
+    const syncResult = await this.syncInstrumentHoldingsToLatestPrice(userId, instrumentId);
+
     return {
       count: syncedRecords.length,
+      failedCount: failedPoints.length,
       syncedRecords,
+      failedPoints,
+      latestPrice: syncResult.latestPrice,
+      updatedHoldingsCount: syncResult.updatedHoldingsCount,
     };
   }
 
@@ -421,11 +556,11 @@ export class MarketDataService {
     }
 
     const res = await client.query(
-      `SELECT id, instrument_id as "instrumentId", price, currency,
+      `SELECT id, instrument_id as "instrumentId", price::text as "price", currency,
               price_timestamp as "priceTimestamp", source, created_at as "createdAt"
        FROM market_prices
        WHERE instrument_id = $1
-       ORDER BY price_timestamp DESC, created_at DESC
+       ORDER BY price_timestamp DESC, created_at DESC, id DESC
        LIMIT 1`,
       [instrumentId]
     );
@@ -479,11 +614,11 @@ export class MarketDataService {
     params.push(limit);
 
     const query = `
-      SELECT id, instrument_id as "instrumentId", price, currency,
+      SELECT id, instrument_id as "instrumentId", price::text as "price", currency,
              price_timestamp as "priceTimestamp", source, created_at as "createdAt"
       FROM market_prices
       WHERE ${conditions.join(' AND ')}
-      ORDER BY price_timestamp DESC, created_at DESC
+      ORDER BY price_timestamp DESC, created_at DESC, id DESC
       LIMIT $${params.length}
     `;
 
@@ -507,12 +642,12 @@ export class MarketDataService {
     // Query DISTINCT ON (instrument_id)
     const query = `
       SELECT DISTINCT ON (mp.instrument_id)
-        mp.id, mp.instrument_id as "instrumentId", mp.price, mp.currency,
+        mp.id, mp.instrument_id as "instrumentId", mp.price::text as "price", mp.currency,
         mp.price_timestamp as "priceTimestamp", mp.source, mp.created_at as "createdAt"
       FROM market_prices mp
       JOIN investment_instruments ii ON ii.id = mp.instrument_id
       WHERE ii.user_id = $1 AND mp.instrument_id = ANY($2::uuid[])
-      ORDER BY mp.instrument_id, mp.price_timestamp DESC, mp.created_at DESC
+      ORDER BY mp.instrument_id, mp.price_timestamp DESC, mp.created_at DESC, mp.id DESC
     `;
 
     const res = await client.query(query, [userId, instrumentIds]);

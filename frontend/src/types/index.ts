@@ -263,8 +263,12 @@ export type MarketPriceSource =
   | 'BSE'
   | 'MUTUAL_FUND_PROVIDER'
   | 'AMFI'
+  | 'MFAPI'
+  | 'YAHOO_FINANCE'
   | 'FREE_STOCK_PROVIDER'
   | 'BROKER'
+  | 'IMPORT'
+  | 'DEMO'
   | 'OTHER';
 
 export interface MarketPrice {
