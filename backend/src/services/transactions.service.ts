@@ -119,20 +119,30 @@ export function parseTransactionDateFilter(rawInput: unknown, fieldName: 'startD
   };
 }
 
+const MONETARY_AMOUNT_REGEX = /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
+
 function parsePositiveAmount(rawAmount: string): Decimal {
   if (typeof rawAmount !== 'string' || !rawAmount.trim()) {
     throw new ApiError(400, 'Amount must be a valid number greater than zero.');
   }
+  const trimmed = rawAmount.trim();
   let amountDec: Decimal;
   try {
-    amountDec = new Decimal(rawAmount.trim());
+    amountDec = new Decimal(trimmed);
   } catch {
     throw new ApiError(400, 'Amount must be a valid number greater than zero.');
   }
   if (!amountDec.isFinite() || amountDec.lte(0)) {
     throw new ApiError(400, 'Amount must be greater than zero.');
   }
-  return amountDec;
+  if (!MONETARY_AMOUNT_REGEX.test(trimmed) || amountDec.decimalPlaces() > 2) {
+    throw new ApiError(400, 'Amount must have at most 2 decimal places (minimum 0.01).');
+  }
+  const quantized = new Decimal(amountDec.toFixed(2));
+  if (quantized.lte(0)) {
+    throw new ApiError(400, 'Amount must be at least 0.01.');
+  }
+  return quantized;
 }
 
 function parseValidTransactionDate(rawDate: string): string {
@@ -637,7 +647,8 @@ export class TransactionsService {
         deltas.set(accId, current.plus(delta));
       };
 
-      const existingAmountDec = new Decimal(existing.amount);
+      const existingAmountDec = new Decimal(new Decimal(existing.amount).toFixed(2));
+      const persistedNewAmountDec = new Decimal(newAmount);
 
       // 1. Revert previous balance impact
       if (existing.type === 'INCOME') {
@@ -649,14 +660,14 @@ export class TransactionsService {
         addDelta(existing.destination_account_id, existingAmountDec.negated());
       }
 
-      // 2. Apply new balance impact
+      // 2. Apply new balance impact using the exact quantized 2-decimal amount persisted in transactions
       if (newType === 'INCOME') {
-        addDelta(newAccountId, newAmountDec);
+        addDelta(newAccountId, persistedNewAmountDec);
       } else if (newType === 'EXPENSE') {
-        addDelta(newAccountId, newAmountDec.negated());
+        addDelta(newAccountId, persistedNewAmountDec.negated());
       } else if (newType === 'TRANSFER') {
-        addDelta(newAccountId, newAmountDec.negated());
-        addDelta(newDestinationAccountId, newAmountDec);
+        addDelta(newAccountId, persistedNewAmountDec.negated());
+        addDelta(newDestinationAccountId, persistedNewAmountDec);
       }
 
       // Update transaction record

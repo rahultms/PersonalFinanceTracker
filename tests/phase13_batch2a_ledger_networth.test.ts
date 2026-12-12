@@ -41,8 +41,15 @@ import {
 } from '../backend/src/services/transactions.service.ts';
 import { NetWorthService } from '../backend/src/services/networth.service.ts';
 import { AccountsService } from '../backend/src/services/accounts.service.ts';
+import { getIndiaBusinessDateString } from '../backend/src/utils/validation.ts';
 import { ToastProvider } from '../frontend/src/components/common/Toast.tsx';
-import { TransactionModal } from '../frontend/src/features/transactions/components/TransactionModal.tsx';
+import {
+  TransactionModal,
+  validateTransactionAmountInput,
+  validateTransactionDescriptionInput,
+  resolveDestinationAccountAfterSourceChange,
+  validateTransactionFormSubmission,
+} from '../frontend/src/features/transactions/components/TransactionModal.tsx';
 import { computeIstDatePresetRange } from '../frontend/src/features/transactions/pages/TransactionsView.tsx';
 
 function getSetCookies(headers: Headers): string[] {
@@ -110,6 +117,7 @@ describe('Phase 13 — Sub-Batch 2A: Core Ledger Integrity & Historical Net Wort
   }
 
   async function registerAndAuthenticate(email: string, name: string): Promise<AuthSession> {
+    resetAllRateLimiters();
     const csrfRes = await fetch(`${baseUrl}/api/auth/csrf`, {
       method: 'GET',
       headers: { Origin: baseUrl },
@@ -1249,6 +1257,313 @@ describe('Phase 13 — Sub-Batch 2A: Core Ledger Integrity & Historical Net Wort
         'TransactionsView must disable Edit/Delete controls for investment-linked rows'
       );
     });
+
+    it('rejects sub-cent, >2 decimal, malformed, and non-finite amounts on create & update (API and service) and accepts 0.01 and valid 2-decimal values', async () => {
+      const subCentAndInvalidAmounts = [
+        '0.001',
+        '0.004',
+        '0.009',
+        '10.123',
+        '1.500',
+        '0',
+        '0.00',
+        '-0.01',
+        '-50',
+        'NaN',
+        'Infinity',
+        '-Infinity',
+        '1e-3',
+        'abc',
+        '',
+      ];
+
+      // Create API + direct service rejection
+      for (const badAmount of subCentAndInvalidAmounts) {
+        const apiCreateRes = await apiRequest('POST', '/api/transactions', {
+          auth: valUser,
+          body: {
+            accountId: activeBankId,
+            categoryId: expenseCatId,
+            type: 'EXPENSE',
+            amount: badAmount,
+            transactionDate: '2026-04-16',
+            description: `Rejected Create ${badAmount}`,
+          },
+        });
+        assert.strictEqual(
+          apiCreateRes.status,
+          400,
+          `Expected 400 for POST amount="${badAmount}", got ${apiCreateRes.status}`
+        );
+
+        await assert.rejects(
+          () =>
+            TransactionsService.createTransaction(valUser.userId, {
+              accountId: activeBankId,
+              categoryId: expenseCatId,
+              type: 'EXPENSE',
+              amount: badAmount,
+              transactionDate: '2026-04-16',
+              description: `Direct Rejected Create ${badAmount}`,
+            }),
+          (err: any) => err && err.statusCode === 400
+        );
+      }
+
+      // Create accepts 0.01 and valid 1/2-decimal amounts
+      const validExamples: Array<{ input: string; expected: string }> = [
+        { input: '0.01', expected: '0.01' },
+        { input: '1', expected: '1.00' },
+        { input: '1.5', expected: '1.50' },
+        { input: '1.50', expected: '1.50' },
+        { input: '999.99', expected: '999.99' },
+      ];
+
+      let lastCreatedTxId = '';
+      for (const ex of validExamples) {
+        const res = await apiRequest('POST', '/api/transactions', {
+          auth: valUser,
+          body: {
+            accountId: activeBankId,
+            categoryId: expenseCatId,
+            type: 'EXPENSE',
+            amount: ex.input,
+            transactionDate: '2026-04-16',
+            description: `Valid Create ${ex.input}`,
+          },
+        });
+        assert.strictEqual(
+          res.status,
+          201,
+          `Expected 201 for POST amount="${ex.input}", got ${res.status}: ${JSON.stringify(res.json)}`
+        );
+        assert.strictEqual(res.json.data.amount, ex.expected);
+        lastCreatedTxId = res.json.data.id;
+      }
+
+      // Update API + direct service rejection for sub-cent, >2 decimals, zero, negative, malformed, non-finite
+      for (const badAmount of subCentAndInvalidAmounts) {
+        const apiUpdateRes = await apiRequest('PUT', `/api/transactions/${lastCreatedTxId}`, {
+          auth: valUser,
+          body: { amount: badAmount },
+        });
+        assert.strictEqual(
+          apiUpdateRes.status,
+          400,
+          `Expected 400 for PUT amount="${badAmount}", got ${apiUpdateRes.status}`
+        );
+
+        await assert.rejects(
+          () =>
+            TransactionsService.updateTransaction(valUser.userId, lastCreatedTxId, {
+              amount: badAmount,
+            }),
+          (err: any) => err && err.statusCode === 400
+        );
+      }
+
+      // Update accepts 0.01 and valid 2-decimal amounts
+      for (const ex of validExamples) {
+        const putRes = await apiRequest('PUT', `/api/transactions/${lastCreatedTxId}`, {
+          auth: valUser,
+          body: { amount: ex.input },
+        });
+        assert.strictEqual(
+          putRes.status,
+          200,
+          `Expected 200 for PUT amount="${ex.input}", got ${putRes.status}: ${JSON.stringify(putRes.json)}`
+        );
+        assert.strictEqual(putRes.json.data.amount, ex.expected);
+      }
+
+      // Verify zero-value transactions were never persisted
+      const client = await getRawPgClient();
+      const zeroCheck = await client.query(
+        `SELECT COUNT(*)::int AS cnt FROM transactions WHERE user_id = $1 AND amount <= 0`,
+        [valUser.userId]
+      );
+      assert.strictEqual(zeroCheck.rows[0].cnt, 0, 'No zero or negative transaction may ever be persisted');
+    });
+
+    it('keeps source and destination account balances strictly synchronized with quantized 2-decimal amounts across EXPENSE and TRANSFER updates', async () => {
+      const balUser = await registerAndAuthenticate('high05-balance@example.com', 'HIGH-05 Balance');
+
+      const srcAccId = (
+        await apiRequest('POST', '/api/accounts', {
+          auth: balUser,
+          body: { name: 'Precision Source Bank', type: 'BANK', openingBalance: '1000.00' },
+        })
+      ).json.data.id;
+
+      const dstAccId = (
+        await apiRequest('POST', '/api/accounts', {
+          auth: balUser,
+          body: { name: 'Precision Dest Bank', type: 'BANK', openingBalance: '500.00' },
+        })
+      ).json.data.id;
+
+      const expCat = (
+        await apiRequest('POST', '/api/categories', {
+          auth: balUser,
+          body: { name: 'Precision Expense Cat', type: 'EXPENSE' },
+        })
+      ).json.data.id;
+
+      // 1. EXPENSE create 10.5 -> update to 0.01 -> update to 123.45
+      const expCreate = await apiRequest('POST', '/api/transactions', {
+        auth: balUser,
+        body: {
+          accountId: srcAccId,
+          categoryId: expCat,
+          type: 'EXPENSE',
+          amount: '10.5',
+          transactionDate: '2026-04-16',
+          description: 'Precision Expense',
+        },
+      });
+      assert.strictEqual(expCreate.status, 201);
+      assert.strictEqual(expCreate.json.data.amount, '10.50');
+      const expTxId = expCreate.json.data.id;
+
+      const expUpdate1 = await apiRequest('PUT', `/api/transactions/${expTxId}`, {
+        auth: balUser,
+        body: { amount: '0.01' },
+      });
+      assert.strictEqual(expUpdate1.status, 200);
+      assert.strictEqual(expUpdate1.json.data.amount, '0.01');
+      assert.strictEqual((await AccountsService.getAccountById(balUser.userId, srcAccId)).currentBalance, '999.99');
+
+      const expUpdate2 = await apiRequest('PUT', `/api/transactions/${expTxId}`, {
+        auth: balUser,
+        body: { amount: '123.45' },
+      });
+      assert.strictEqual(expUpdate2.status, 200);
+      assert.strictEqual(expUpdate2.json.data.amount, '123.45');
+      assert.strictEqual((await AccountsService.getAccountById(balUser.userId, srcAccId)).currentBalance, '876.55');
+
+      // 2. TRANSFER create 200.25 -> update to 75.5 -> update to 0.01
+      const trCreate = await apiRequest('POST', '/api/transactions', {
+        auth: balUser,
+        body: {
+          accountId: srcAccId,
+          destinationAccountId: dstAccId,
+          type: 'TRANSFER',
+          amount: '200.25',
+          transactionDate: '2026-04-16',
+          description: 'Precision Transfer',
+        },
+      });
+      assert.strictEqual(trCreate.status, 201);
+      const trTxId = trCreate.json.data.id;
+      assert.strictEqual((await AccountsService.getAccountById(balUser.userId, srcAccId)).currentBalance, '676.30');
+      assert.strictEqual((await AccountsService.getAccountById(balUser.userId, dstAccId)).currentBalance, '700.25');
+
+      const trUpdate1 = await apiRequest('PUT', `/api/transactions/${trTxId}`, {
+        auth: balUser,
+        body: { amount: '75.5' },
+      });
+      assert.strictEqual(trUpdate1.status, 200);
+      assert.strictEqual(trUpdate1.json.data.amount, '75.50');
+      assert.strictEqual((await AccountsService.getAccountById(balUser.userId, srcAccId)).currentBalance, '801.05');
+      assert.strictEqual((await AccountsService.getAccountById(balUser.userId, dstAccId)).currentBalance, '575.50');
+
+      const trUpdate2 = await apiRequest('PUT', `/api/transactions/${trTxId}`, {
+        auth: balUser,
+        body: { amount: '0.01' },
+      });
+      assert.strictEqual(trUpdate2.status, 200);
+      assert.strictEqual(trUpdate2.json.data.amount, '0.01');
+      assert.strictEqual((await AccountsService.getAccountById(balUser.userId, srcAccId)).currentBalance, '876.54');
+      assert.strictEqual((await AccountsService.getAccountById(balUser.userId, dstAccId)).currentBalance, '500.01');
+
+      // Recalculate both accounts from ledger and confirm exact parity
+      const recalcSrc = await AccountsService.recalculateBalance(balUser.userId, srcAccId);
+      const recalcDst = await AccountsService.recalculateBalance(balUser.userId, dstAccId);
+      assert.strictEqual(recalcSrc.currentBalance, '876.54');
+      assert.strictEqual(recalcDst.currentBalance, '500.01');
+    });
+
+    it('enforces TransactionModal precision, description trimming, TRANSFER collision clearing, and submit-time safeguards', () => {
+      // 15. Sub-cent, >2 decimal, zero, negative, malformed, and non-finite amounts rejected
+      for (const bad of ['0.001', '0.004', '0.009', '10.123', '1.500', '0', '0.00', '-0.01', '-10', 'NaN', 'Infinity', '1e-3', 'abc', '']) {
+        const err = validateTransactionAmountInput(bad);
+        assert.ok(err !== null, `TransactionModal validator should reject "${bad}"`);
+      }
+
+      // 16. Valid two-decimal and minimum ₹0.01 values accepted
+      for (const good of ['0.01', '1', '1.5', '1.50', '999.99', ' 42.75 ']) {
+        const err = validateTransactionAmountInput(good);
+        assert.strictEqual(err, null, `TransactionModal validator should accept "${good}", got: ${err}`);
+      }
+
+      // 17. Whitespace-only description rejected
+      for (const badDesc of ['', '   ', '\t\n ']) {
+        const descRes = validateTransactionDescriptionInput(badDesc);
+        assert.ok(descRes.error !== null, `Expected whitespace description "${JSON.stringify(badDesc)}" to be rejected`);
+
+        const submitRes = validateTransactionFormSubmission({
+          type: 'EXPENSE',
+          accountId: 'acc-1',
+          destinationAccountId: '',
+          amount: '50.00',
+          description: badDesc,
+        });
+        assert.ok(submitRes.error !== null, 'Form submission must reject whitespace-only description');
+      }
+
+      // 18. Valid descriptions trimmed before submission
+      const validSubmit = validateTransactionFormSubmission({
+        type: 'EXPENSE',
+        accountId: 'acc-1',
+        destinationAccountId: '',
+        amount: ' 25.50 ',
+        description: '  Weekly Groceries  ',
+      });
+      assert.strictEqual(validSubmit.error, null);
+      assert.strictEqual(validSubmit.normalizedAmount, '25.50');
+      assert.strictEqual(validSubmit.normalizedDescription, 'Weekly Groceries');
+
+      // 19. Changing TRANSFER source account clears identical destination account and preserves distinct destination
+      assert.strictEqual(
+        resolveDestinationAccountAfterSourceChange('acc-2', 'acc-2'),
+        '',
+        'Selecting a source account equal to destination must clear destination'
+      );
+      assert.strictEqual(
+        resolveDestinationAccountAfterSourceChange('acc-3', 'acc-2'),
+        'acc-2',
+        'Selecting a distinct source account must keep existing destination'
+      );
+
+      // 20. Submit-time same-account and missing-destination safeguards remain intact for TRANSFER
+      const sameAccSubmit = validateTransactionFormSubmission({
+        type: 'TRANSFER',
+        accountId: 'acc-1',
+        destinationAccountId: 'acc-1',
+        amount: '100.00',
+        description: 'Self Transfer Attempt',
+      });
+      assert.ok(sameAccSubmit.error !== null);
+      assert.match(sameAccSubmit.error!, /distinct destination account/i);
+
+      const emptyDestSubmit = validateTransactionFormSubmission({
+        type: 'TRANSFER',
+        accountId: 'acc-1',
+        destinationAccountId: '',
+        amount: '100.00',
+        description: 'Missing Dest Transfer',
+      });
+      assert.ok(emptyDestSubmit.error !== null);
+      assert.match(emptyDestSubmit.error!, /distinct destination account/i);
+
+      // Confirm TransactionModal component wires handleSourceAccountChange & validateTransactionFormSubmission
+      const modalSource = fs.readFileSync(
+        path.resolve(process.cwd(), 'frontend/src/features/transactions/components/TransactionModal.tsx'),
+        'utf-8'
+      );
+      assert.ok(modalSource.includes('handleSourceAccountChange'));
+      assert.ok(modalSource.includes('validateTransactionFormSubmission'));
+    });
   });
 
   // =========================================================================
@@ -1411,6 +1726,224 @@ describe('Phase 13 — Sub-Batch 2A: Core Ledger Integrity & Historical Net Wort
       assert.strictEqual(trend.history[0].assets, 10000);
       assert.strictEqual(trend.history[1].assets, 12000);
       assert.strictEqual(trend.percentageChange, 25);
+    });
+
+    it('derives calendar-month cutoffs from Asia/Kolkata (IST) business dates across 18:30Z/23:59Z, midnight, month-end, and leap-year boundaries', async () => {
+      // 1. 18:30Z boundary -> next IST business date (2026-12-12 IST -> minus 6M = 2026-06-12)
+      assert.strictEqual(
+        NetWorthService.subtractCalendarMonthsDateOnly(new Date('2026-12-11T18:30:00.000Z'), 6),
+        '2026-06-12'
+      );
+      // 2. 23:59Z boundary -> next IST business date (2026-12-12 IST -> minus 6M = 2026-06-12)
+      assert.strictEqual(
+        NetWorthService.subtractCalendarMonthsDateOnly(new Date('2026-12-11T23:59:00.000Z'), 6),
+        '2026-06-12'
+      );
+      // 3. IST midnight boundary: 18:29:59Z is still 2026-12-11 23:59:59 IST -> minus 6M = 2026-06-11
+      assert.strictEqual(
+        NetWorthService.subtractCalendarMonthsDateOnly(new Date('2026-12-11T18:29:59.000Z'), 6),
+        '2026-06-11'
+      );
+      // 4. Month-end clamping across IST boundary: 2026-03-30T18:30:00Z is 2026-03-31 00:00:00 IST
+      assert.strictEqual(
+        NetWorthService.subtractCalendarMonthsDateOnly(new Date('2026-03-30T18:30:00.000Z'), 1),
+        '2026-02-28'
+      );
+      assert.strictEqual(
+        NetWorthService.subtractCalendarMonthsDateOnly(new Date('2026-03-30T18:30:00.000Z'), 6),
+        '2025-09-30'
+      );
+      // 5. Leap-year February clamping across IST boundaries
+      assert.strictEqual(
+        NetWorthService.subtractCalendarMonthsDateOnly(new Date('2024-03-30T18:30:00.000Z'), 1),
+        '2024-02-29'
+      );
+      assert.strictEqual(
+        NetWorthService.subtractCalendarMonthsDateOnly(new Date('2024-02-28T18:30:00.000Z'), 12),
+        '2023-02-28'
+      );
+
+      // Verify live getNetWorthTrend applies IST cutoff at 18:30Z boundary
+      const istUser = await registerAndAuthenticate('high08-ist-cutoff@example.com', 'HIGH-08 IST Cutoff');
+      const client = await getRawPgClient();
+      await client.query(
+        `INSERT INTO net_worth_snapshots (
+           user_id, snapshot_date, account_value, asset_value, investment_value, liability_value, net_worth
+         )
+         VALUES
+           ($1, '2026-06-11', '10000.00', '0.00', '0.00', '0.00', '10000.00'),
+           ($1, '2026-06-12', '20000.00', '0.00', '0.00', '0.00', '20000.00'),
+           ($1, '2026-12-12', '30000.00', '0.00', '0.00', '0.00', '30000.00')`,
+        [istUser.userId]
+      );
+
+      // At 2026-12-11T18:29:59Z (2026-12-11 IST), cutoff is 2026-06-11 -> includes all 3 snapshots
+      const beforeIstMidnight = await NetWorthService.getNetWorthTrend(
+        istUser.userId,
+        '6M',
+        new Date('2026-12-11T18:29:59.000Z')
+      );
+      assert.strictEqual(beforeIstMidnight.history.length, 3);
+      assert.strictEqual(beforeIstMidnight.history[0].fullDate, 'Jun 11, 2026');
+
+      // At 2026-12-11T18:30:00Z (2026-12-12 IST), cutoff is 2026-06-12 -> excludes 2026-06-11
+      const atIstMidnight = await NetWorthService.getNetWorthTrend(
+        istUser.userId,
+        '6M',
+        new Date('2026-12-11T18:30:00.000Z')
+      );
+      assert.strictEqual(atIstMidnight.history.length, 2);
+      assert.strictEqual(atIstMidnight.history[0].fullDate, 'Jun 12, 2026');
+    });
+
+    it('uses IST business date for default snapshots, preserves valid explicit dates, and rejects malformed/impossible/non-string snapshot dates with HTTP 400', async () => {
+      const snapUser = await registerAndAuthenticate('high08-snapshot@example.com', 'HIGH-08 Snapshot');
+
+      // 6. Omitted date uses IST business date (deterministic boundary timestamps + live route)
+      const snapBeforeIst = await NetWorthService.recordSnapshot(
+        snapUser.userId,
+        undefined,
+        new Date('2026-12-11T18:29:59.000Z')
+      );
+      assert.strictEqual(snapBeforeIst.snapshotDate, '2026-12-11');
+
+      const snapAtIst = await NetWorthService.recordSnapshot(
+        snapUser.userId,
+        undefined,
+        new Date('2026-12-11T18:30:00.000Z')
+      );
+      assert.strictEqual(snapAtIst.snapshotDate, '2026-12-12');
+
+      const snapLateUtc = await NetWorthService.recordSnapshot(
+        snapUser.userId,
+        undefined,
+        new Date('2026-12-11T23:59:00.000Z')
+      );
+      assert.strictEqual(snapLateUtc.snapshotDate, '2026-12-12');
+
+      const expectedTodayIst = getIndiaBusinessDateString(new Date());
+      const defaultApiRes = await apiRequest('POST', '/api/net-worth/snapshot', {
+        auth: snapUser,
+        body: {},
+      });
+      assert.strictEqual(defaultApiRes.status, 201);
+      assert.strictEqual(defaultApiRes.json.data.snapshotDate, expectedTodayIst);
+
+      // 7. Valid explicit YYYY-MM-DD date is preserved verbatim
+      const explicitApiRes = await apiRequest('POST', '/api/net-worth/snapshot', {
+        auth: snapUser,
+        body: { date: '2026-05-15' },
+      });
+      assert.strictEqual(explicitApiRes.status, 201);
+      assert.strictEqual(explicitApiRes.json.data.snapshotDate, '2026-05-15');
+
+      const leapExplicitRes = await apiRequest('POST', '/api/net-worth/snapshot', {
+        auth: snapUser,
+        body: { date: '2024-02-29' },
+      });
+      assert.strictEqual(leapExplicitRes.status, 201);
+      assert.strictEqual(leapExplicitRes.json.data.snapshotDate, '2024-02-29');
+
+      // 8. Malformed date formats -> HTTP 400
+      for (const badFormat of [
+        '2026-2-01',
+        '01-12-2026',
+        '2026/12/01',
+        '2026-12-01T00:00:00Z',
+        '',
+        ' 2026-12-01 ',
+      ]) {
+        const res = await apiRequest('POST', '/api/net-worth/snapshot', {
+          auth: snapUser,
+          body: { date: badFormat },
+        });
+        assert.strictEqual(
+          res.status,
+          400,
+          `Expected 400 for malformed snapshot date=${JSON.stringify(badFormat)}, got ${res.status}`
+        );
+      }
+
+      // 9. Impossible calendar dates -> HTTP 400
+      for (const impossibleDate of ['2026-02-30', '2026-13-01', '2026-02-29', '2026-04-31']) {
+        const res = await apiRequest('POST', '/api/net-worth/snapshot', {
+          auth: snapUser,
+          body: { date: impossibleDate },
+        });
+        assert.strictEqual(
+          res.status,
+          400,
+          `Expected 400 for impossible snapshot date=${impossibleDate}, got ${res.status}`
+        );
+      }
+
+      // 10. Invalid date types and arrays -> HTTP 400
+      for (const invalidType of [
+        12345,
+        true,
+        null,
+        { year: 2026 },
+        ['2026-12-01'],
+        ['2026-12-01', '2026-12-02'],
+      ]) {
+        const res = await apiRequest('POST', '/api/net-worth/snapshot', {
+          auth: snapUser,
+          body: { date: invalidType },
+        });
+        assert.strictEqual(
+          res.status,
+          400,
+          `Expected 400 for invalid snapshot date type=${JSON.stringify(invalidType)}, got ${res.status}`
+        );
+      }
+    });
+
+    it('strictly validates period query parameter on both /api/net-worth/trend and /api/dashboard/net-worth-trend', async () => {
+      const periodUser = await registerAndAuthenticate('high08-period@example.com', 'HIGH-08 Period');
+      const endpoints = ['/api/net-worth/trend', '/api/dashboard/net-worth-trend'];
+
+      for (const endpoint of endpoints) {
+        // 11. 6M accepted
+        const res6m = await apiRequest('GET', `${endpoint}?period=6M`, { auth: periodUser });
+        assert.strictEqual(res6m.status, 200, `${endpoint}?period=6M should return 200`);
+        assert.strictEqual(res6m.json.data.period, '6M');
+
+        // 12. 1Y accepted
+        const res1y = await apiRequest('GET', `${endpoint}?period=1Y`, { auth: periodUser });
+        assert.strictEqual(res1y.status, 200, `${endpoint}?period=1Y should return 200`);
+        assert.strictEqual(res1y.json.data.period, '1Y');
+
+        // 13. Omitted period uses existing default ('6M')
+        const resDefault = await apiRequest('GET', endpoint, { auth: periodUser });
+        assert.strictEqual(resDefault.status, 200, `${endpoint} without period should return 200`);
+        assert.strictEqual(resDefault.json.data.period, '6M');
+
+        // 14. Invalid period values return HTTP 400
+        for (const badPeriod of ['3M', '5Y', 'ALL', '6m', '1y', 'invalid', '']) {
+          const badRes = await apiRequest(
+            'GET',
+            `${endpoint}?period=${encodeURIComponent(badPeriod)}`,
+            { auth: periodUser }
+          );
+          assert.strictEqual(
+            badRes.status,
+            400,
+            `Expected 400 for ${endpoint}?period=${badPeriod}, got ${badRes.status}`
+          );
+        }
+
+        // 15. Repeated period query parameters return HTTP 400
+        for (const repeatedQuery of ['period=6M&period=1Y', 'period=6M&period=6M']) {
+          const repRes = await apiRequest('GET', `${endpoint}?${repeatedQuery}`, {
+            auth: periodUser,
+          });
+          assert.strictEqual(
+            repRes.status,
+            400,
+            `Expected 400 for ${endpoint}?${repeatedQuery}, got ${repRes.status}`
+          );
+        }
+      }
     });
   });
 });

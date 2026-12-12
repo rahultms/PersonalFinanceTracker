@@ -251,7 +251,7 @@ export class InvestmentHoldingsService {
   }
 
   /**
-   * Get or initialize holding for an account & instrument pair
+   * Get or initialize holding for an account & instrument pair atomically (race-safe)
    */
   static async getOrCreateHolding(
     userId: string,
@@ -260,55 +260,78 @@ export class InvestmentHoldingsService {
     currency = 'INR',
     customClient?: any
   ) {
-    const client = customClient || (await getRawPgClient());
+    const executeLogic = async (client: any) => {
+      // Verify account and instrument ownership
+      const accCheck = await client.query(
+        `SELECT id FROM investment_accounts WHERE id = $1 AND user_id = $2`,
+        [investmentAccountId, userId]
+      );
+      if (accCheck.rows.length === 0) {
+        throw new Error('Investment account not found or access denied');
+      }
 
-    // Verify account and instrument ownership
-    const accCheck = await client.query(
-      `SELECT id FROM investment_accounts WHERE id = $1 AND user_id = $2`,
-      [investmentAccountId, userId]
-    );
-    if (accCheck.rows.length === 0) {
-      throw new Error('Investment account not found or access denied');
-    }
+      const instCheck = await client.query(
+        `SELECT id FROM investment_instruments WHERE id = $1 AND user_id = $2`,
+        [instrumentId, userId]
+      );
+      if (instCheck.rows.length === 0) {
+        throw new Error('Investment instrument not found or access denied');
+      }
 
-    const instCheck = await client.query(
-      `SELECT id FROM investment_instruments WHERE id = $1 AND user_id = $2`,
-      [instrumentId, userId]
-    );
-    if (instCheck.rows.length === 0) {
-      throw new Error('Investment instrument not found or access denied');
-    }
+      // Try to find & lock existing holding row FOR UPDATE
+      let existing = await client.query(
+        `SELECT id, user_id as "userId", investment_account_id as "investmentAccountId",
+                instrument_id as "instrumentId", quantity::text as "quantity", average_cost::text as "averageCost",
+                invested_amount::text as "investedAmount", current_price::text as "currentPrice",
+                current_value::text as "currentValue", currency, is_active as "isActive"
+         FROM investment_holdings
+         WHERE user_id = $1 AND investment_account_id = $2 AND instrument_id = $3
+         FOR UPDATE`,
+        [userId, investmentAccountId, instrumentId]
+      );
 
-    // Try to find existing
-    const existing = await client.query(
-      `SELECT id, user_id as "userId", investment_account_id as "investmentAccountId",
-              instrument_id as "instrumentId", quantity::text as "quantity", average_cost::text as "averageCost",
-              invested_amount::text as "investedAmount", current_price::text as "currentPrice",
-              current_value::text as "currentValue", currency, is_active as "isActive"
-       FROM investment_holdings
-       WHERE user_id = $1 AND investment_account_id = $2 AND instrument_id = $3`,
-      [userId, investmentAccountId, instrumentId]
-    );
+      if (existing.rows.length > 0) {
+        return existing.rows[0];
+      }
 
-    if (existing.rows.length > 0) {
+      // Race-safe insert reusing the Sub-Batch 2B.2 ON CONFLICT DO NOTHING + fallback FOR UPDATE pattern
+      const inserted = await client.query(
+        `INSERT INTO investment_holdings (
+           user_id, investment_account_id, instrument_id, quantity, average_cost,
+           invested_amount, current_price, current_value, currency, is_active
+         )
+         VALUES ($1, $2, $3, 0, 0.00, 0.00, 0.00, 0.00, $4, TRUE)
+         ON CONFLICT (user_id, investment_account_id, instrument_id) DO NOTHING
+         RETURNING id, user_id as "userId", investment_account_id as "investmentAccountId",
+                   instrument_id as "instrumentId", quantity::text as "quantity", average_cost::text as "averageCost",
+                   invested_amount::text as "investedAmount", current_price::text as "currentPrice",
+                   current_value::text as "currentValue", currency, is_active as "isActive"`,
+        [userId, investmentAccountId, instrumentId, currency]
+      );
+
+      if (inserted.rows.length > 0) {
+        return inserted.rows[0];
+      }
+
+      // Concurrent transaction inserted the holding first — re-select and lock FOR UPDATE
+      existing = await client.query(
+        `SELECT id, user_id as "userId", investment_account_id as "investmentAccountId",
+                instrument_id as "instrumentId", quantity::text as "quantity", average_cost::text as "averageCost",
+                invested_amount::text as "investedAmount", current_price::text as "currentPrice",
+                current_value::text as "currentValue", currency, is_active as "isActive"
+         FROM investment_holdings
+         WHERE user_id = $1 AND investment_account_id = $2 AND instrument_id = $3
+         FOR UPDATE`,
+        [userId, investmentAccountId, instrumentId]
+      );
+
       return existing.rows[0];
+    };
+
+    if (customClient) {
+      return await executeLogic(customClient);
     }
-
-    // Insert new holding record
-    const inserted = await client.query(
-      `INSERT INTO investment_holdings (
-         user_id, investment_account_id, instrument_id, quantity, average_cost,
-         invested_amount, current_price, current_value, currency, is_active
-       )
-       VALUES ($1, $2, $3, 0, 0.00, 0.00, 0.00, 0.00, $4, TRUE)
-       RETURNING id, user_id as "userId", investment_account_id as "investmentAccountId",
-                 instrument_id as "instrumentId", quantity::text as "quantity", average_cost::text as "averageCost",
-                 invested_amount::text as "investedAmount", current_price::text as "currentPrice",
-                 current_value::text as "currentValue", currency, is_active as "isActive"`,
-      [userId, investmentAccountId, instrumentId, currency]
-    );
-
-    return inserted.rows[0];
+    return await executeTransaction(executeLogic);
   }
 
   /**
@@ -479,6 +502,17 @@ export class InvestmentHoldingsService {
     // update the holding fields and atomically record + sync the market price in the same transaction.
     if (payload.currentPrice !== undefined && payload.currentValue === undefined) {
       return executeTransaction(async (txClient) => {
+        // Lock all affected holdings for this instrument in canonical deterministic order
+        // before mutating the target holding or syncing sibling holdings in MarketDataService.recordPrice.
+        await txClient.query(
+          `SELECT id
+           FROM investment_holdings
+           WHERE user_id = $1 AND instrument_id = $2 AND (is_active = TRUE OR id = $3)
+           ORDER BY investment_account_id ASC, instrument_id ASC, id ASC
+           FOR UPDATE`,
+          [userId, existing.instrumentId, id]
+        );
+
         await txClient.query(
           `UPDATE investment_holdings
            SET quantity = COALESCE($1, quantity),
@@ -555,6 +589,119 @@ export class InvestmentHoldingsService {
     return res.rows[0];
   }
 
+  static readonly QUANTITY_EPSILON = new Decimal('0.00000001');
+
+  /**
+   * Resolve a deterministic stock-split multiplier from transaction metadata,
+   * with a safe fallback for legacy manual SPLIT rows that stored post-split quantity
+   * without explicit metadata.
+   */
+  static resolveSplitMultiplier(
+    metadata: unknown,
+    txQuantity: Decimal | string | number,
+    preSplitQuantity: Decimal | string | number
+  ): Decimal {
+    if (metadata) {
+      try {
+        const meta = typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
+        if (meta && typeof meta === 'object') {
+          if (
+            meta.ratioNumerator !== undefined &&
+            meta.ratioNumerator !== null &&
+            meta.ratioDenominator !== undefined &&
+            meta.ratioDenominator !== null
+          ) {
+            const num = new Decimal(String(meta.ratioNumerator));
+            const den = new Decimal(String(meta.ratioDenominator));
+            if (num.isFinite() && den.isFinite() && num.gt(0) && den.gt(0)) {
+              return num.dividedBy(den);
+            }
+          }
+          if (meta.multiplier !== undefined && meta.multiplier !== null && String(meta.multiplier).trim() !== '') {
+            const mult = new Decimal(String(meta.multiplier));
+            if (mult.isFinite() && mult.gt(0)) {
+              return mult;
+            }
+          }
+        }
+      } catch {
+        // Fall through to legacy quantity fallback if metadata cannot be parsed
+      }
+    }
+
+    const postQty = new Decimal(txQuantity || '0');
+    const preQty = new Decimal(preSplitQuantity || '0');
+    if (postQty.isFinite() && preQty.isFinite() && postQty.gt(0) && preQty.gt(0)) {
+      return postQty.dividedBy(preQty);
+    }
+
+    return new Decimal(1);
+  }
+
+  /**
+   * Compute parent remaining invested cost basis after a DEMERGER / SPIN_OFF.
+   * Dynamically derives carved-out basis from allocationPercent when present so
+   * stale hardcoded remainingBasis cannot drift if earlier history changes.
+   */
+  static computeDemergerParentBasis(
+    metadata: unknown,
+    currentInvested: Decimal,
+    txNetAmount: Decimal
+  ): Decimal {
+    let meta: any = {};
+    if (metadata) {
+      try {
+        meta = typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
+      } catch {
+        meta = {};
+      }
+    }
+
+    if (
+      meta &&
+      meta.allocationPercent !== undefined &&
+      meta.allocationPercent !== null &&
+      String(meta.allocationPercent).trim() !== ''
+    ) {
+      const allocPct = new Decimal(String(meta.allocationPercent));
+      if (!allocPct.isFinite() || allocPct.lt(0) || allocPct.gt(100)) {
+        throw new Error(`Invalid corporate action allocationPercent: ${meta.allocationPercent}`);
+      }
+      const carvedBasis = currentInvested
+        .times(allocPct)
+        .dividedBy(100)
+        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      const remaining = currentInvested.minus(carvedBasis);
+      if (remaining.lt(0)) {
+        throw new Error(
+          `Invalid corporate action basis carve-out: remaining parent basis (${remaining.toFixed(2)}) would be negative.`
+        );
+      }
+      return remaining;
+    }
+
+    if (
+      meta &&
+      meta.remainingBasis !== undefined &&
+      meta.remainingBasis !== null &&
+      String(meta.remainingBasis).trim() !== ''
+    ) {
+      const remaining = new Decimal(String(meta.remainingBasis));
+      if (!remaining.isFinite() || remaining.lt(0)) {
+        throw new Error(`Invalid corporate action remainingBasis: ${meta.remainingBasis}`);
+      }
+      return remaining;
+    }
+
+    const remaining = currentInvested.minus(txNetAmount);
+    if (remaining.lt(new Decimal('-0.01'))) {
+      throw new Error(
+        `Invalid corporate action basis carve-out: carved basis (${txNetAmount.toFixed(2)}) exceeds invested amount (${currentInvested.toFixed(2)}).`
+      );
+    }
+    return remaining.lt(0) ? new Decimal(0) : remaining;
+  }
+
   /**
    * Rebuild a holding authoritatively from the user's chronological investment_transactions ledger.
    * Ensures holding quantity, invested amount, average cost, and realized PnL on SELLs are 100% consistent with ledger.
@@ -563,18 +710,21 @@ export class InvestmentHoldingsService {
     userId: string,
     investmentAccountId: string,
     instrumentId: string,
-    customClient?: any
+    customClient?: any,
+    preLockedHolding?: { id: string; currentPrice?: string | null } | null
   ) {
     const client = customClient || (await getRawPgClient());
 
-    // 1. Ensure holding record exists
-    const holding = await this.getOrCreateHolding(
-      userId,
-      investmentAccountId,
-      instrumentId,
-      'INR',
-      client
-    );
+    // 1. Ensure holding record exists (reuse already-locked holding when provided to preserve caller lock ordering)
+    const holding =
+      preLockedHolding ||
+      (await this.getOrCreateHolding(
+        userId,
+        investmentAccountId,
+        instrumentId,
+        'INR',
+        client
+      ));
 
     // 2. Fetch all transactions for this account & instrument in deterministic chronological order
     const txRes = await client.query(
@@ -612,6 +762,9 @@ export class InvestmentHoldingsService {
       const qty = new Decimal(tx.quantity || '0');
       const unitPrice = new Decimal(tx.price || '0');
       const net = new Decimal(tx.netAmount || '0');
+      const txDateLabel = tx.transactionDate
+        ? new Date(tx.transactionDate).toISOString().slice(0, 10)
+        : 'unknown date';
 
       if (tx.transactionType === 'BUY' || tx.transactionType === 'RIGHTS_ISSUE' || tx.transactionType === 'RIGHTS_SUBSCRIPTION') {
         currentQty = currentQty.plus(qty);
@@ -625,19 +778,7 @@ export class InvestmentHoldingsService {
         currentQty = currentQty.plus(qty);
         currentAvgCost = currentQty.gt(0) ? currentInvested.dividedBy(currentQty) : new Decimal(0);
       } else if (tx.transactionType === 'SPLIT') {
-        let multiplier = new Decimal(1);
-        if (tx.metadata) {
-          try {
-            const meta = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : tx.metadata;
-            if (meta.ratioNumerator && meta.ratioDenominator) {
-              multiplier = new Decimal(meta.ratioNumerator).dividedBy(new Decimal(meta.ratioDenominator));
-            } else if (meta.multiplier) {
-              multiplier = new Decimal(meta.multiplier);
-            }
-          } catch {
-            multiplier = new Decimal(1);
-          }
-        }
+        const multiplier = this.resolveSplitMultiplier(tx.metadata, qty, currentQty);
         if (multiplier.gt(0) && !multiplier.eq(1)) {
           currentQty = currentQty.times(multiplier);
           currentAvgCost = currentQty.gt(0) ? currentInvested.dividedBy(currentQty) : new Decimal(0);
@@ -655,8 +796,14 @@ export class InvestmentHoldingsService {
           }
         }
         if (meta.direction === 'OUT') {
-          // Old shares surrendered / merged out
-          currentQty = Decimal.max(0, currentQty.minus(qty));
+          // Old shares surrendered / merged out — reject invalid negative history instead of clamping
+          if (qty.minus(currentQty).gt(this.QUANTITY_EPSILON)) {
+            throw new Error(
+              `Invalid holding history on ${txDateLabel}: MERGER surrender of ${qty.toString()} units exceeds available ${currentQty.toString()} units.`
+            );
+          }
+          const rawNextQty = currentQty.minus(qty);
+          currentQty = rawNextQty.lte(this.QUANTITY_EPSILON) ? new Decimal(0) : rawNextQty;
           currentInvested = currentQty.gt(0) ? currentQty.times(currentAvgCost) : new Decimal(0);
           if (currentQty.eq(0)) {
             currentAvgCost = new Decimal(0);
@@ -680,12 +827,8 @@ export class InvestmentHoldingsService {
           }
         }
         if (meta.role === 'PARENT') {
-          // Parent security retains holding shares, but cost basis is carved out
-          if (meta.remainingBasis !== undefined && meta.remainingBasis !== null) {
-            currentInvested = new Decimal(meta.remainingBasis);
-          } else {
-            currentInvested = Decimal.max(0, currentInvested.minus(net));
-          }
+          // Parent security retains holding shares, while cost basis is carved out dynamically via allocationPercent
+          currentInvested = this.computeDemergerParentBasis(meta, currentInvested, net);
           currentAvgCost = currentQty.gt(0) ? currentInvested.dividedBy(currentQty) : new Decimal(0);
         } else {
           // Resulting / spin-off security receives allocated shares and basis
@@ -697,23 +840,33 @@ export class InvestmentHoldingsService {
           }
         }
       } else if (tx.transactionType === 'SELL') {
+        // Strict chronological quantity validation — never silently clamp negative quantities to 0
+        if (qty.minus(currentQty).gt(this.QUANTITY_EPSILON)) {
+          throw new Error(
+            `Insufficient holding quantity on ${txDateLabel}. Cannot sell ${qty.toString()} units when only ${currentQty.toString()} units are held.`
+          );
+        }
+
         // Portfolio Accounting Convention:
         // Realized P&L is calculated using weighted-average book cost (costBasisSold = qty * currentAvgCost).
         // Note: Capital gains for tax purposes are calculated independently by TaxEngineService using statutory FIFO lot matching.
-        const costBasisSold = qty.times(currentAvgCost);
+        const effectiveSellQty = qty.gt(currentQty) ? currentQty : qty;
+        const costBasisSold = effectiveSellQty.times(currentAvgCost);
         const realizedPnl = net.minus(costBasisSold);
+        const realizedPnlStr = realizedPnl.toFixed(2);
 
         // Synchronize transaction realized_pnl if it differed
-        if (tx.realizedPnl === null || !new Decimal(tx.realizedPnl).eq(realizedPnl)) {
+        if (tx.realizedPnl === null || new Decimal(tx.realizedPnl).toFixed(2) !== realizedPnlStr) {
           await client.query(
             `UPDATE investment_transactions
              SET realized_pnl = $1, updated_at = NOW()
              WHERE id = $2 AND user_id = $3`,
-            [realizedPnl.toFixed(2), tx.id, userId]
+            [realizedPnlStr, tx.id, userId]
           );
         }
 
-        currentQty = Decimal.max(0, currentQty.minus(qty));
+        const rawNextQty = currentQty.minus(effectiveSellQty);
+        currentQty = rawNextQty.lte(this.QUANTITY_EPSILON) ? new Decimal(0) : rawNextQty;
         currentInvested = currentQty.gt(0) ? currentQty.times(currentAvgCost) : new Decimal(0);
         if (currentQty.eq(0)) {
           currentAvgCost = new Decimal(0);
@@ -724,7 +877,7 @@ export class InvestmentHoldingsService {
       }
     }
 
-    // Check latest market price or fallback to lastPrice / currentAvgCost
+    // Check latest authoritative market price or fallback to lastPrice / currentAvgCost
     const mktRes = await client.query(
       `SELECT price::text as price FROM market_prices WHERE instrument_id = $1 ORDER BY price_timestamp DESC, created_at DESC, id DESC LIMIT 1`,
       [instrumentId]

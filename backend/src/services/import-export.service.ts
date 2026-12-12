@@ -2263,6 +2263,135 @@ export class ImportExportService {
         }
       }
 
+      // Canonical Pre-Lock Phase before ledger/investment mutations:
+      // Acquire locks in strict global order:
+      // (1) investment_accounts ASC -> (2) investment_instruments ASC -> (3) accounts ASC -> (5) investment_holdings (investment_account_id ASC, instrument_id ASC, id ASC)
+      // so repeated TransactionsService / InvestmentTransactionsService / MarketDataService calls
+      // never acquire lower-ranked locks after holdings or tax_realizations locks.
+      const preLockInvAccountIds = new Set<string>();
+      const preLockInstrumentIds = new Set<string>(affectedMarketPriceInstrumentIds);
+      const preLockAccountIds = new Set<string>();
+      const preLockTxInvAccountIds = new Set<string>();
+      const preLockTxInstrumentIds = new Set<string>();
+
+      if (payload.transactions && Array.isArray(payload.transactions)) {
+        for (const tx of payload.transactions) {
+          const accId = tx?.accountName ? accountIdByName.get(tx.accountName.trim().toLowerCase()) : null;
+          if (accId) preLockAccountIds.add(accId);
+          const destAccId = tx?.destinationAccountName
+            ? accountIdByName.get(tx.destinationAccountName.trim().toLowerCase())
+            : null;
+          if (destAccId) preLockAccountIds.add(destAccId);
+        }
+      }
+
+      if (payload.investmentTransactions && Array.isArray(payload.investmentTransactions)) {
+        for (const it of payload.investmentTransactions) {
+          const invAccId = it?.investmentAccountName
+            ? invAccountIdByName.get(it.investmentAccountName.trim().toLowerCase())
+            : null;
+          const instKey = it?.instrumentSymbol
+            ? `${it.instrumentSymbol.trim().toUpperCase()}::${(it.instrumentType || 'STOCK').toUpperCase()}`
+            : null;
+          const instId = instKey ? instrumentIdBySymbol.get(instKey) : null;
+          const srcBankId = it?.sourceBankName
+            ? accountIdByName.get(it.sourceBankName.trim().toLowerCase())
+            : null;
+          if (invAccId && instId) {
+            preLockInvAccountIds.add(invAccId);
+            preLockInstrumentIds.add(instId);
+            preLockTxInvAccountIds.add(invAccId);
+            preLockTxInstrumentIds.add(instId);
+            if (srcBankId) preLockAccountIds.add(srcBankId);
+          }
+        }
+      }
+
+      if (payload.sipPlans && Array.isArray(payload.sipPlans)) {
+        for (const sip of payload.sipPlans) {
+          const invAccId = sip?.investmentAccountName
+            ? invAccountIdByName.get(sip.investmentAccountName.trim().toLowerCase())
+            : null;
+          const instKey = sip?.instrumentSymbol
+            ? `${sip.instrumentSymbol.trim().toUpperCase()}::${(sip.instrumentType || 'STOCK').toUpperCase()}`
+            : null;
+          const instId = instKey ? instrumentIdBySymbol.get(instKey) : null;
+          const srcBankId = sip?.sourceBankName
+            ? accountIdByName.get(sip.sourceBankName.trim().toLowerCase())
+            : null;
+          if (invAccId) preLockInvAccountIds.add(invAccId);
+          if (instId) preLockInstrumentIds.add(instId);
+          if (srcBankId) preLockAccountIds.add(srcBankId);
+        }
+      }
+
+      const sortedPreLockInvAccountIds = Array.from(preLockInvAccountIds).sort();
+      const sortedPreLockInstrumentIds = Array.from(preLockInstrumentIds).sort();
+      const sortedPreLockAccountIds = Array.from(preLockAccountIds).sort();
+      const sortedPreLockTxInvAccountIds = Array.from(preLockTxInvAccountIds).sort();
+      const sortedPreLockTxInstrumentIds = Array.from(preLockTxInstrumentIds).sort();
+      const sortedAffectedMpInstrumentIds = Array.from(affectedMarketPriceInstrumentIds).sort();
+
+      // Lock (1): Investment Accounts ASC
+      if (sortedPreLockInvAccountIds.length > 0) {
+        await txClient.query(
+          `SELECT id
+           FROM investment_accounts
+           WHERE user_id = $1 AND id = ANY($2::uuid[])
+           ORDER BY id ASC
+           FOR UPDATE`,
+          [userId, sortedPreLockInvAccountIds]
+        );
+      }
+
+      // Lock (2): Investment Instruments ASC
+      if (sortedPreLockInstrumentIds.length > 0) {
+        await txClient.query(
+          `SELECT id
+           FROM investment_instruments
+           WHERE user_id = $1 AND id = ANY($2::uuid[])
+           ORDER BY id ASC
+           FOR UPDATE`,
+          [userId, sortedPreLockInstrumentIds]
+        );
+      }
+
+      // Lock (3): Bank / Cash Accounts ASC
+      if (sortedPreLockAccountIds.length > 0) {
+        await txClient.query(
+          `SELECT id
+           FROM accounts
+           WHERE user_id = $1 AND id = ANY($2::uuid[])
+           ORDER BY id ASC
+           FOR UPDATE`,
+          [userId, sortedPreLockAccountIds]
+        );
+      }
+
+      // Lock (5): Existing Holdings in deterministic (investment_account_id ASC, instrument_id ASC, id ASC) order
+      if (
+        (sortedPreLockTxInvAccountIds.length > 0 && sortedPreLockTxInstrumentIds.length > 0) ||
+        sortedAffectedMpInstrumentIds.length > 0
+      ) {
+        await txClient.query(
+          `SELECT id
+           FROM investment_holdings
+           WHERE user_id = $1
+             AND (
+               (investment_account_id = ANY($2::uuid[]) AND instrument_id = ANY($3::uuid[]))
+               OR (instrument_id = ANY($4::uuid[]) AND is_active = TRUE)
+             )
+           ORDER BY investment_account_id ASC, instrument_id ASC, id ASC
+           FOR UPDATE`,
+          [
+            userId,
+            sortedPreLockTxInvAccountIds,
+            sortedPreLockTxInstrumentIds,
+            sortedAffectedMpInstrumentIds,
+          ]
+        );
+      }
+
       // Step 8: Standard Transactions (executed via TransactionsService to update account balances)
       if (payload.transactions && Array.isArray(payload.transactions)) {
         // Collect fingerprints and external IDs to avoid re-inserting skipped items
@@ -2426,7 +2555,7 @@ export class ImportExportService {
       // Step 9b: Synchronize holdings for all instruments whose market prices were imported
       // Ensures both pre-existing and newly imported holdings reflect the latest stored market price
       // without letting backdated imported prices overwrite newer market valuations.
-      for (const instId of affectedMarketPriceInstrumentIds) {
+      for (const instId of sortedAffectedMpInstrumentIds) {
         await MarketDataService.syncInstrumentHoldingsToLatestPrice(userId, instId, txClient);
       }
 

@@ -8,6 +8,93 @@ import { useToast } from '../../../components/common/Toast.tsx';
 import { api } from '../../../services/api.ts';
 import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight } from 'lucide-react';
 
+const STRICT_MONETARY_AMOUNT_REGEX = /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
+const DECIMAL_NUMBER_REGEX = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
+
+export function validateTransactionAmountInput(rawAmount: string): string | null {
+  const trimmed = rawAmount.trim();
+  if (!trimmed) {
+    return 'Amount must be greater than zero.';
+  }
+  if (trimmed.startsWith('-')) {
+    return 'Amount must be greater than zero.';
+  }
+  if (!DECIMAL_NUMBER_REGEX.test(trimmed)) {
+    return 'Amount must be a valid number greater than zero.';
+  }
+  if (!STRICT_MONETARY_AMOUNT_REGEX.test(trimmed)) {
+    return 'Amount must have at most 2 decimal places (minimum ₹0.01).';
+  }
+  const [intPart = '0', fracPart = ''] = trimmed.split('.');
+  const normalizedInt = intPart.replace(/^0+/, '') || '0';
+  const paddedFrac = fracPart.padEnd(2, '0');
+  const paise = BigInt(normalizedInt) * BigInt(100) + BigInt(paddedFrac);
+  if (paise < BigInt(1)) {
+    return 'Amount must be at least ₹0.01.';
+  }
+  return null;
+}
+
+export function validateTransactionDescriptionInput(rawDescription: string): {
+  trimmed: string;
+  error: string | null;
+} {
+  const trimmed = rawDescription.trim();
+  if (!trimmed) {
+    return { trimmed: '', error: 'Description is required.' };
+  }
+  return { trimmed, error: null };
+}
+
+export function resolveDestinationAccountAfterSourceChange(
+  nextSourceAccountId: string,
+  currentDestinationAccountId: string
+): string {
+  if (nextSourceAccountId && currentDestinationAccountId === nextSourceAccountId) {
+    return '';
+  }
+  return currentDestinationAccountId;
+}
+
+export function validateTransactionFormSubmission(input: {
+  type: TransactionType;
+  accountId: string;
+  destinationAccountId: string;
+  amount: string;
+  description: string;
+}): {
+  error: string | null;
+  normalizedAmount: string;
+  normalizedDescription: string;
+} {
+  const amountError = validateTransactionAmountInput(input.amount);
+  if (amountError) {
+    return { error: amountError, normalizedAmount: '', normalizedDescription: '' };
+  }
+  const descriptionResult = validateTransactionDescriptionInput(input.description);
+  if (descriptionResult.error) {
+    return { error: descriptionResult.error, normalizedAmount: '', normalizedDescription: '' };
+  }
+  if (!input.accountId) {
+    return { error: 'Please select an account.', normalizedAmount: '', normalizedDescription: '' };
+  }
+  if (
+    input.type === 'TRANSFER' &&
+    (!input.destinationAccountId || input.destinationAccountId === input.accountId)
+  ) {
+    return {
+      error: 'Please select a distinct destination account for the transfer.',
+      normalizedAmount: '',
+      normalizedDescription: '',
+    };
+  }
+  return {
+    error: null,
+    normalizedAmount: input.amount.trim(),
+    normalizedDescription: descriptionResult.trimmed,
+  };
+}
+
 interface TransactionModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -88,19 +175,24 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }
   };
 
+  const handleSourceAccountChange = (nextSourceAccountId: string) => {
+    setAccountId(nextSourceAccountId);
+    setDestinationAccountId((prevDest) =>
+      resolveDestinationAccountAfterSourceChange(nextSourceAccountId, prevDest)
+    );
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const numericAmount = Number(amount);
-    if (!amount.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) {
-      error('Amount must be greater than zero.');
-      return;
-    }
-    if (!accountId) {
-      error('Please select an account.');
-      return;
-    }
-    if (type === 'TRANSFER' && (!destinationAccountId || destinationAccountId === accountId)) {
-      error('Please select a distinct destination account for the transfer.');
+    const validation = validateTransactionFormSubmission({
+      type,
+      accountId,
+      destinationAccountId,
+      amount,
+      description,
+    });
+    if (validation.error) {
+      error(validation.error);
       return;
     }
 
@@ -109,9 +201,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       const payload: any = {
         accountId,
         type,
-        amount,
+        amount: validation.normalizedAmount,
         transactionDate: new Date(transactionDate).toISOString(),
-        description,
+        description: validation.normalizedDescription,
         notes: notes || null,
         categoryId: type !== 'TRANSFER' ? categoryId || null : null,
         destinationAccountId: type === 'TRANSFER' ? destinationAccountId : null,
@@ -223,7 +315,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           <Select
             label={type === 'TRANSFER' ? 'From Account' : 'Account'}
             value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}
+            onChange={(e) => handleSourceAccountChange(e.target.value)}
             required
           >
             <option value="">Select Account</option>

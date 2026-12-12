@@ -46,12 +46,39 @@ const decimalString = (name: string) =>
       message: `${name} must be a valid non-negative number`,
     });
 
+const STRICT_MONETARY_AMOUNT_REGEX = /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
+
+export const isPositiveMonetaryAmountString = (val: unknown): boolean => {
+  if (typeof val !== 'string' && typeof val !== 'number') return false;
+  const str = String(val).trim();
+  if (!str || !STRICT_MONETARY_AMOUNT_REGEX.test(str)) return false;
+  try {
+    const d = new Decimal(str);
+    return (
+      d.isFinite() &&
+      d.greaterThan(0) &&
+      d.decimalPlaces() <= 2 &&
+      new Decimal(d.toFixed(2)).greaterThan(0)
+    );
+  } catch {
+    return false;
+  }
+};
+
 const positiveDecimalString = (name: string) =>
   z
     .string()
     .trim()
     .refine(isPositiveDecimalString, {
       message: `${name} must be a valid number greater than zero`,
+    });
+
+const positiveMonetaryAmountString = (name: string) =>
+  z
+    .string()
+    .trim()
+    .refine(isPositiveMonetaryAmountString, {
+      message: `${name} must be a valid number greater than zero with at most 2 decimal places`,
     });
 
 const signedDecimalString = (name: string) =>
@@ -233,7 +260,7 @@ const transactionBaseSchema = z.object({
   accountId: z.string().uuid('Invalid account ID'),
   destinationAccountId: z.string().uuid('Invalid destination account ID').optional().nullable(),
   categoryId: z.string().uuid('Invalid category ID').optional().nullable(),
-  amount: positiveDecimalString('Amount'),
+  amount: positiveMonetaryAmountString('Amount'),
   type: z.enum(['INCOME', 'EXPENSE', 'TRANSFER']),
   transactionDate: validDateString('Transaction date'),
   description: z.string().trim().min(1, 'Description is required').max(255),

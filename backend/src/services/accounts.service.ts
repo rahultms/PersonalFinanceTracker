@@ -204,48 +204,61 @@ export class AccountsService {
   }
 
   static async recalculateBalance(userId: string, accountId: string) {
-    const client = await getRawPgClient();
-    const account = await this.getAccountById(userId, accountId);
+    return await executeTransaction(async (txClient) => {
+      // Lock the account row FOR UPDATE before aggregating ledger flows to prevent lost updates
+      const accRes = await txClient.query(
+        `SELECT id, opening_balance::text as "openingBalance"
+         FROM accounts
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [accountId, userId]
+      );
 
-    // 1. Compute net flow from normal transactions table
-    const normalTxRes = await client.query(
-      `SELECT
-         COALESCE(SUM(CASE WHEN type = 'INCOME' AND account_id = $1 THEN amount ELSE 0 END), 0) +
-         COALESCE(SUM(CASE WHEN type = 'TRANSFER' AND destination_account_id = $1 THEN amount ELSE 0 END), 0) -
-         COALESCE(SUM(CASE WHEN type = 'EXPENSE' AND account_id = $1 THEN amount ELSE 0 END), 0) -
-         COALESCE(SUM(CASE WHEN type = 'TRANSFER' AND account_id = $1 THEN amount ELSE 0 END), 0) as "normalNetFlow"
-       FROM transactions
-       WHERE user_id = $2 AND (account_id = $1 OR destination_account_id = $1)`,
-      [accountId, userId]
-    );
+      if (accRes.rows.length === 0) {
+        throw new Error('Account not found or access denied.');
+      }
+      const account = accRes.rows[0];
 
-    // 2. Compute net flow from investment_cash_movements table
-    const invCashRes = await client.query(
-      `SELECT
-         COALESCE(SUM(CASE WHEN direction = 'IN' AND account_id = $1 THEN amount ELSE 0 END), 0) -
-         COALESCE(SUM(CASE WHEN direction = 'OUT' AND account_id = $1 THEN amount ELSE 0 END), 0) as "invNetFlow"
-       FROM investment_cash_movements
-       WHERE user_id = $2 AND account_id = $1`,
-      [accountId, userId]
-    );
+      // 1. Compute net flow from normal transactions table
+      const normalTxRes = await txClient.query(
+        `SELECT
+           COALESCE(SUM(CASE WHEN type = 'INCOME' AND account_id = $1 THEN amount ELSE 0 END), 0) +
+           COALESCE(SUM(CASE WHEN type = 'TRANSFER' AND destination_account_id = $1 THEN amount ELSE 0 END), 0) -
+           COALESCE(SUM(CASE WHEN type = 'EXPENSE' AND account_id = $1 THEN amount ELSE 0 END), 0) -
+           COALESCE(SUM(CASE WHEN type = 'TRANSFER' AND account_id = $1 THEN amount ELSE 0 END), 0) as "normalNetFlow"
+         FROM transactions
+         WHERE user_id = $2 AND (account_id = $1 OR destination_account_id = $1)`,
+        [accountId, userId]
+      );
 
-    const normalNetFlow = new Decimal(normalTxRes.rows[0]?.normalNetFlow || '0');
-    const invNetFlow = new Decimal(invCashRes.rows[0]?.invNetFlow || '0');
-    const openingBal = new Decimal(account.openingBalance || '0');
-    const computedCurrentBal = openingBal.plus(normalNetFlow).plus(invNetFlow).toFixed(2);
+      // 2. Compute net flow from investment_cash_movements table
+      const invCashRes = await txClient.query(
+        `SELECT
+           COALESCE(SUM(CASE WHEN direction = 'IN' AND account_id = $1 THEN amount ELSE 0 END), 0) -
+           COALESCE(SUM(CASE WHEN direction = 'OUT' AND account_id = $1 THEN amount ELSE 0 END), 0) as "invNetFlow"
+         FROM investment_cash_movements
+         WHERE user_id = $2 AND account_id = $1`,
+        [accountId, userId]
+      );
 
-    const updateRes = await client.query(
-      `UPDATE accounts SET current_balance = $1, updated_at = NOW()
-       WHERE id = $2 AND user_id = $3
-       RETURNING id, user_id as "userId", name, type, institution,
-                 opening_balance::text as "openingBalance",
-                 current_balance::text as "currentBalance",
-                 currency, is_active as "isActive",
-                 created_at as "createdAt", updated_at as "updatedAt"`,
-      [computedCurrentBal, accountId, userId]
-    );
+      const normalNetFlow = new Decimal(normalTxRes.rows[0]?.normalNetFlow || '0');
+      const invNetFlow = new Decimal(invCashRes.rows[0]?.invNetFlow || '0');
+      const openingBal = new Decimal(account.openingBalance || '0');
+      const computedCurrentBal = openingBal.plus(normalNetFlow).plus(invNetFlow).toFixed(2);
 
-    return updateRes.rows[0];
+      const updateRes = await txClient.query(
+        `UPDATE accounts SET current_balance = $1, updated_at = NOW()
+         WHERE id = $2 AND user_id = $3
+         RETURNING id, user_id as "userId", name, type, institution,
+                   opening_balance::text as "openingBalance",
+                   current_balance::text as "currentBalance",
+                   currency, is_active as "isActive",
+                   created_at as "createdAt", updated_at as "updatedAt"`,
+        [computedCurrentBal, accountId, userId]
+      );
+
+      return updateRes.rows[0];
+    });
   }
 }
 

@@ -1,5 +1,6 @@
 import { Router, Response, NextFunction } from 'express';
 import { DashboardService } from '../services/dashboard.service.ts';
+import { NetWorthService } from '../services/networth.service.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
 import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
 import { forwardRouteError } from '../middleware/error.middleware.ts';
@@ -27,7 +28,7 @@ router.get('/summary', async (req: AuthRequest, res: Response, next: NextFunctio
 // GET /api/dashboard/net-worth-trend
 router.get('/net-worth-trend', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const period = (req.query.period as '6M' | '1Y') || '6M';
+    const period = NetWorthService.parseTrendPeriod(req.query.period);
     const trend = await DashboardService.getNetWorthTrend(req.user!.id, period);
     return res.json({
       success: true,

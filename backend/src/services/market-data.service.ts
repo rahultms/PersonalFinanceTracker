@@ -87,7 +87,9 @@ export class MarketDataService {
     const holdingsRes = await client.query(
       `SELECT id, quantity::text as quantity
        FROM investment_holdings
-       WHERE instrument_id = $1 AND user_id = $2 AND is_active = TRUE`,
+       WHERE instrument_id = $1 AND user_id = $2 AND is_active = TRUE
+       ORDER BY investment_account_id ASC, instrument_id ASC, id ASC
+       FOR UPDATE`,
       [instrumentId, userId]
     );
 

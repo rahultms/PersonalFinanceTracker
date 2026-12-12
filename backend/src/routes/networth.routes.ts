@@ -2,7 +2,7 @@ import { Router, Response, NextFunction } from 'express';
 import { NetWorthService } from '../services/networth.service.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
 import { requireAuthenticatedCsrf } from '../middleware/csrf.middleware.ts';
-import { forwardRouteError } from '../middleware/error.middleware.ts';
+import { ApiError, forwardRouteError } from '../middleware/error.middleware.ts';
 
 const router = Router();
 router.use(requireAuth);
@@ -59,7 +59,7 @@ router.get('/liability-breakdown', async (req: AuthRequest, res: Response, next:
 // GET /api/net-worth/trend
 router.get('/trend', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const period = (req.query.period as '6M' | '1Y') || '6M';
+    const period = NetWorthService.parseTrendPeriod(req.query.period);
     const trend = await NetWorthService.getNetWorthTrend(req.user!.id, period);
     return res.json({
       success: true,
@@ -76,6 +76,12 @@ router.get('/trend', async (req: AuthRequest, res: Response, next: NextFunction)
 // POST /api/net-worth/snapshot
 router.post('/snapshot', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
+    if (
+      req.body !== undefined &&
+      (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body))
+    ) {
+      throw new ApiError(400, 'Invalid request body: expected a JSON object.');
+    }
     const snapshot = await NetWorthService.recordSnapshot(req.user!.id, req.body?.date);
     return res.status(201).json({
       success: true,

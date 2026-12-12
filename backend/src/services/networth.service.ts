@@ -1,7 +1,39 @@
 import Decimal from 'decimal.js';
 import { getRawPgClient } from '../db/index.ts';
+import { ApiError } from '../middleware/error.middleware.ts';
+import { getIndiaBusinessDateString, validateCalendarDate } from '../utils/validation.ts';
 
 export class NetWorthService {
+  static parseTrendPeriod(rawPeriod: unknown): '6M' | '1Y' {
+    if (rawPeriod === undefined) {
+      return '6M';
+    }
+    if (typeof rawPeriod !== 'string') {
+      throw new ApiError(400, "Invalid period: expected a single value of '6M' or '1Y'.");
+    }
+    if (rawPeriod !== '6M' && rawPeriod !== '1Y') {
+      throw new ApiError(400, "Invalid period: expected '6M' or '1Y'.");
+    }
+    return rawPeriod;
+  }
+
+  static resolveSnapshotDate(rawDate?: unknown, referenceDate: Date = new Date()): string {
+    if (rawDate === undefined) {
+      return getIndiaBusinessDateString(referenceDate);
+    }
+    if (typeof rawDate !== 'string') {
+      throw new ApiError(400, 'Invalid snapshot date: expected a valid YYYY-MM-DD date string.');
+    }
+    try {
+      validateCalendarDate(rawDate);
+    } catch {
+      throw new ApiError(
+        400,
+        `Invalid snapshot date '${rawDate}': expected a valid calendar date in YYYY-MM-DD format.`
+      );
+    }
+    return rawDate;
+  }
   /**
    * Authoritative Net Worth calculation using Decimal-safe arithmetic:
    * 
@@ -127,9 +159,13 @@ export class NetWorthService {
   /**
    * Records or updates a daily net worth snapshot for auditability and history
    */
-  static async recordSnapshot(userId: string, dateStr?: string) {
+  static async recordSnapshot(
+    userId: string,
+    dateStr?: unknown,
+    referenceDate: Date = new Date()
+  ) {
     const client = await getRawPgClient();
-    const today = dateStr || new Date().toISOString().split('T')[0];
+    const today = this.resolveSnapshotDate(dateStr, referenceDate);
 
     const current = await this.calculateNetWorth(userId);
 
@@ -317,13 +353,15 @@ export class NetWorthService {
   }
 
   /**
-   * Calendar-safe UTC month subtraction returning strict YYYY-MM-DD without JS month-overflow drift
+   * Calendar-safe Asia/Kolkata (IST) month subtraction returning strict YYYY-MM-DD without JS month-overflow drift
    * (e.g. 2026-03-31 minus 1 month -> 2026-02-28, 2026-03-31 minus 6 months -> 2025-09-30).
    */
   static subtractCalendarMonthsDateOnly(referenceDate: Date, months: number): string {
-    const year = referenceDate.getUTCFullYear();
-    const monthIndex = referenceDate.getUTCMonth();
-    const day = referenceDate.getUTCDate();
+    const istDateStr = getIndiaBusinessDateString(referenceDate);
+    const [yearStr, monthStr, dayStr] = istDateStr.split('-');
+    const year = parseInt(yearStr, 10);
+    const monthIndex = parseInt(monthStr, 10) - 1;
+    const day = parseInt(dayStr, 10);
 
     const totalMonths = year * 12 + monthIndex - months;
     const targetYear = Math.floor(totalMonths / 12);
@@ -402,8 +440,9 @@ export class NetWorthService {
     period: '6M' | '1Y' = '6M',
     referenceDate: Date = new Date()
   ) {
+    const validatedPeriod = this.parseTrendPeriod(period);
     const client = await getRawPgClient();
-    const monthCount = period === '1Y' ? 12 : 6;
+    const monthCount = validatedPeriod === '1Y' ? 12 : 6;
 
     // Current State (Decimal-safe)
     const current = await this.calculateNetWorth(userId);
@@ -463,7 +502,7 @@ export class NetWorthService {
     // Rule 5: If fewer than 2 snapshots exist, report insufficient history (no fake lines)
     if (mappedSnapshots.length < 2) {
       return {
-        period,
+        period: validatedPeriod,
         hasSufficientHistory: false,
         percentageChange: 0,
         isPositive: true,
@@ -488,7 +527,7 @@ export class NetWorthService {
       : 0;
 
     return {
-      period,
+      period: validatedPeriod,
       hasSufficientHistory: true,
       percentageChange,
       isPositive: percentageChange >= 0,

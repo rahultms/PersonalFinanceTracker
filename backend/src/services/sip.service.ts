@@ -3,6 +3,7 @@ import { executeTransaction, getRawPgClient } from '../db/index.ts';
 import { calculateNextDueDate } from '../utils/sip-utils.ts';
 import { InvestmentTransactionsService } from './investment-transactions.service.ts';
 import { NotificationService } from './notification.service.ts';
+import { ApiError } from '../middleware/error.middleware.ts';
 
 export interface SIPExecutionResult {
   success: boolean;
@@ -787,119 +788,118 @@ export class SIPService {
     sipPlanId: string,
     options?: {
       executionDate?: string;
+      _testHookBeforeSipLock?: (txClient: any, attempt: number) => Promise<void>;
       _testHookAfterRecordTransaction?: (txClient: any) => Promise<void>;
     }
   ): Promise<SIPExecutionResult> {
-    return await executeTransaction(async (txClient) => {
-      // 1. Pre-read SIP entity references for canonical deadlock-free lock ordering:
-      //    (1) investment_accounts -> (2) investment_instruments -> (3) accounts -> (4) sip_plans
-      const preRes = await txClient.query(
-        `SELECT id, investment_account_id as "investmentAccountId",
-                instrument_id as "instrumentId", source_account_id as "sourceAccountId"
-         FROM sip_plans
-         WHERE id = $1 AND user_id = $2`,
-        [sipPlanId, userId]
-      );
-      if (preRes.rows.length === 0) {
-        throw new Error('SIP plan not found or access denied');
+    const MAX_LOCK_ORDER_RETRIES = 3;
+    class SIPLockOrderRetryError extends Error {
+      constructor() {
+        super('SIP linked entities changed before sip_plans lock acquisition');
+        this.name = 'SIPLockOrderRetryError';
       }
-      const preSip = preRes.rows[0];
+    }
 
-      // Lock (1): Investment Account
-      let invAccRes = await txClient.query(
-        `SELECT id, currency, is_active as "isActive"
-         FROM investment_accounts
-         WHERE id = $1 AND user_id = $2
-         FOR UPDATE`,
-        [preSip.investmentAccountId, userId]
-      );
+    for (let attempt = 1; attempt <= MAX_LOCK_ORDER_RETRIES; attempt++) {
+      try {
+        return await executeTransaction(async (txClient) => {
+          // 1. Pre-read SIP entity references for canonical deadlock-free lock ordering:
+          //    (1) investment_accounts -> (2) investment_instruments -> (3) accounts -> (4) sip_plans
+          const preRes = await txClient.query(
+            `SELECT id, investment_account_id as "investmentAccountId",
+                    instrument_id as "instrumentId", source_account_id as "sourceAccountId"
+             FROM sip_plans
+             WHERE id = $1 AND user_id = $2`,
+            [sipPlanId, userId]
+          );
+          if (preRes.rows.length === 0) {
+            throw new Error('SIP plan not found or access denied');
+          }
+          const preSip = preRes.rows[0];
 
-      // Lock (2): Investment Instrument
-      let instRes = await txClient.query(
-        `SELECT id, name, instrument_type as "instrumentType", symbol, is_active as "isActive"
-         FROM investment_instruments
-         WHERE id = $1 AND user_id = $2
-         FOR UPDATE`,
-        [preSip.instrumentId, userId]
-      );
+          // Lock (1): Investment Account
+          const invAccRes = await txClient.query(
+            `SELECT id, currency, is_active as "isActive"
+             FROM investment_accounts
+             WHERE id = $1 AND user_id = $2
+             FOR UPDATE`,
+            [preSip.investmentAccountId, userId]
+          );
 
-      // Lock (3): Source Bank Account (if linked)
-      let lockedSrcAccount: any = null;
-      if (preSip.sourceAccountId) {
-        const srcPreLock = await txClient.query(
-          `SELECT id, name, current_balance::text as "currentBalance", is_active as "isActive"
-           FROM accounts
-           WHERE id = $1 AND user_id = $2
-           FOR UPDATE`,
-          [preSip.sourceAccountId, userId]
-        );
-        lockedSrcAccount = srcPreLock.rows[0] || null;
-      }
+          // Lock (2): Investment Instrument
+          const instRes = await txClient.query(
+            `SELECT id, name, instrument_type as "instrumentType", symbol, is_active as "isActive"
+             FROM investment_instruments
+             WHERE id = $1 AND user_id = $2
+             FOR UPDATE`,
+            [preSip.instrumentId, userId]
+          );
 
-      // Lock (4): SIP Plan row
-      const sipRes = await txClient.query(
-        `SELECT 
-          s.id,
-          s.user_id as "userId",
-          s.investment_account_id as "investmentAccountId",
-          s.instrument_id as "instrumentId",
-          s.source_account_id as "sourceAccountId",
-          s.amount::text as "amount",
-          s.frequency,
-          s.start_date as "startDate",
-          s.next_due_date as "nextDueDate",
-          s.end_date as "endDate",
-          s.status,
-          s.day_of_month as "dayOfMonth",
-          s.notes
-        FROM sip_plans s
-        WHERE s.id = $1 AND s.user_id = $2
-        FOR UPDATE`,
-        [sipPlanId, userId]
-      );
+          // Lock (3): Source Bank Account (if linked)
+          let lockedSrcAccount: any = null;
+          if (preSip.sourceAccountId) {
+            const srcPreLock = await txClient.query(
+              `SELECT id, name, current_balance::text as "currentBalance", is_active as "isActive"
+               FROM accounts
+               WHERE id = $1 AND user_id = $2
+               FOR UPDATE`,
+              [preSip.sourceAccountId, userId]
+            );
+            lockedSrcAccount = srcPreLock.rows[0] || null;
+          }
 
-      if (sipRes.rows.length === 0) {
-        throw new Error('SIP plan not found or access denied');
-      }
+          if (options?._testHookBeforeSipLock) {
+            await options._testHookBeforeSipLock(txClient, attempt);
+          }
 
-      const sipRow = sipRes.rows[0];
+          // Lock (4): SIP Plan row
+          const sipRes = await txClient.query(
+            `SELECT 
+              s.id,
+              s.user_id as "userId",
+              s.investment_account_id as "investmentAccountId",
+              s.instrument_id as "instrumentId",
+              s.source_account_id as "sourceAccountId",
+              s.amount::text as "amount",
+              s.frequency,
+              s.start_date as "startDate",
+              s.next_due_date as "nextDueDate",
+              s.end_date as "endDate",
+              s.status,
+              s.day_of_month as "dayOfMonth",
+              s.notes
+            FROM sip_plans s
+            WHERE s.id = $1 AND s.user_id = $2
+            FOR UPDATE`,
+            [sipPlanId, userId]
+          );
 
-      // Re-lock if any linked entity ID changed concurrently before sip_plans lock was acquired
-      if (sipRow.investmentAccountId !== preSip.investmentAccountId) {
-        invAccRes = await txClient.query(
-          `SELECT id, currency, is_active as "isActive"
-           FROM investment_accounts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
-          [sipRow.investmentAccountId, userId]
-        );
-      }
-      if (sipRow.instrumentId !== preSip.instrumentId) {
-        instRes = await txClient.query(
-          `SELECT id, name, instrument_type as "instrumentType", symbol, is_active as "isActive"
-           FROM investment_instruments WHERE id = $1 AND user_id = $2 FOR UPDATE`,
-          [sipRow.instrumentId, userId]
-        );
-      }
-      if (sipRow.sourceAccountId && sipRow.sourceAccountId !== preSip.sourceAccountId) {
-        const srcReLock = await txClient.query(
-          `SELECT id, name, current_balance::text as "currentBalance", is_active as "isActive"
-           FROM accounts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
-          [sipRow.sourceAccountId, userId]
-        );
-        lockedSrcAccount = srcReLock.rows[0] || null;
-      } else if (!sipRow.sourceAccountId) {
-        lockedSrcAccount = null;
-      }
+          if (sipRes.rows.length === 0) {
+            throw new Error('SIP plan not found or access denied');
+          }
 
-      const invAccount = invAccRes.rows[0] || null;
-      const instrument = instRes.rows[0] || null;
+          const sipRow = sipRes.rows[0];
 
-      const sip = {
-        ...sipRow,
-        accountCurrency: invAccount?.currency || 'INR',
-        instrumentName: instrument?.name || 'Instrument',
-        instrumentType: instrument?.instrumentType || 'OTHER',
-        symbol: instrument?.symbol || null,
-      };
+          // Do not acquire new lower-ranked locks while holding sip_plans (Rank 4).
+          // Roll back and restart the transaction to re-acquire fresh locks in canonical order.
+          if (
+            sipRow.investmentAccountId !== preSip.investmentAccountId ||
+            sipRow.instrumentId !== preSip.instrumentId ||
+            (sipRow.sourceAccountId || null) !== (preSip.sourceAccountId || null)
+          ) {
+            throw new SIPLockOrderRetryError();
+          }
+
+          const invAccount = invAccRes.rows[0] || null;
+          const instrument = instRes.rows[0] || null;
+
+          const sip = {
+            ...sipRow,
+            accountCurrency: invAccount?.currency || 'INR',
+            instrumentName: instrument?.name || 'Instrument',
+            instrumentType: instrument?.instrumentType || 'OTHER',
+            symbol: instrument?.symbol || null,
+          };
 
       // 2. Validate SIP lifecycle status first (manual & scheduler shared rule)
       if (sip.status !== 'ACTIVE') {
@@ -1320,7 +1320,27 @@ export class SIPService {
         nextDueDate: nextDue ? nextDue.toISOString() : undefined,
         planStatus: newPlanStatus,
       };
-    });
+        });
+      } catch (err) {
+        if (err instanceof SIPLockOrderRetryError) {
+          if (attempt < MAX_LOCK_ORDER_RETRIES) {
+            continue;
+          }
+          throw new ApiError(
+            409,
+            'SIP plan configuration changed concurrently during execution. Please retry.',
+            { code: 'CONCURRENT_LOCK_ORDER_CONFLICT', expose: true }
+          );
+        }
+        throw err;
+      }
+    }
+
+    throw new ApiError(
+      409,
+      'SIP plan configuration changed concurrently during execution. Please retry.',
+      { code: 'CONCURRENT_LOCK_ORDER_CONFLICT', expose: true }
+    );
   }
 }
 

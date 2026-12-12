@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { getRawPgClient, executeTransaction } from '../db/index.ts';
+import { InvestmentHoldingsService } from './investment-holdings.service.ts';
 import {
   TaxAssetType,
   TaxAssetClass,
@@ -301,24 +302,8 @@ export class TaxEngineService {
           // preserving original acquisition dates, buy transaction IDs, and total cost basis.
           let lots = lotsByInstrument.get(tx.instrumentId);
           if (lots && lots.length > 0) {
-            let multiplier = new Decimal(1);
-            if (tx.metadata) {
-              try {
-                const meta = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : tx.metadata;
-                if (meta.ratioNumerator && meta.ratioDenominator) {
-                  multiplier = new Decimal(meta.ratioNumerator).dividedBy(new Decimal(meta.ratioDenominator));
-                } else if (meta.multiplier) {
-                  multiplier = new Decimal(meta.multiplier);
-                }
-              } catch {
-                multiplier = new Decimal(1);
-              }
-            } else if (qty.gt(0)) {
-              const totalOpenQty = lots.reduce((sum, lot) => sum.plus(lot.remainingQuantity), new Decimal(0));
-              if (totalOpenQty.gt(0)) {
-                multiplier = qty.dividedBy(totalOpenQty);
-              }
-            }
+            const totalOpenQty = lots.reduce((sum, lot) => sum.plus(lot.remainingQuantity), new Decimal(0));
+            const multiplier = InvestmentHoldingsService.resolveSplitMultiplier(tx.metadata, qty, totalOpenQty);
 
             if (multiplier.gt(0) && !multiplier.eq(1)) {
               for (const lot of lots) {

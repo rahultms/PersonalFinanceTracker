@@ -1,5 +1,6 @@
 import { Decimal } from 'decimal.js';
 import { executeTransaction, getRawPgClient } from '../db/index.ts';
+import { ApiError } from '../middleware/error.middleware.ts';
 import { TaxEngineService } from './tax-engine.service.ts';
 import { InvestmentHoldingsService } from './investment-holdings.service.ts';
 import { InvestmentTransactionsService } from './investment-transactions.service.ts';
@@ -177,7 +178,7 @@ export class CorporateActionsService {
       };
     }
 
-    // 5b. Validate target instrument exists and belongs to user
+    // 5b. Validate target instrument exists, belongs to user, and is active
     let targetInst: any = null;
     if (isMultiInstrument && targetInstrumentId) {
       const targetRes = await client.query(
@@ -190,14 +191,17 @@ export class CorporateActionsService {
         errors.push('Target instrument not found or access denied.');
       } else {
         targetInst = targetRes.rows[0];
+        if (!targetInst.is_active) {
+          errors.push('Target instrument is archived/inactive and cannot be used for corporate actions.');
+        }
       }
     }
 
-    // 6. Validate source bank/cash account if provided
+    // 6. Validate source bank/cash account if provided (ownership and active status)
     let srcAccount: any = null;
     if (data.sourceAccountId) {
       const srcCheck = await client.query(
-        `SELECT id, name, current_balance::text as "currentBalance"
+        `SELECT id, name, current_balance::text as "currentBalance", is_active as "isActive"
          FROM accounts
          WHERE id = $1 AND user_id = $2`,
         [data.sourceAccountId, userId]
@@ -206,6 +210,9 @@ export class CorporateActionsService {
         errors.push('Source bank/cash account not found or access denied.');
       } else {
         srcAccount = srcCheck.rows[0];
+        if (!srcAccount.isActive) {
+          errors.push('Source bank/cash account is archived/inactive and cannot be used for corporate actions.');
+        }
       }
     }
 
@@ -298,19 +305,7 @@ export class CorporateActionsService {
               preQty = preQty.plus(qty);
               preAvgCost = preQty.gt(0) ? preInvested.dividedBy(preQty) : new Decimal(0);
             } else if (tx.transactionType === 'SPLIT') {
-              let m = new Decimal(1);
-              if (tx.metadata) {
-                try {
-                  const meta = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : tx.metadata;
-                  if (meta.ratioNumerator && meta.ratioDenominator) {
-                    m = new Decimal(meta.ratioNumerator).dividedBy(new Decimal(meta.ratioDenominator));
-                  } else if (meta.multiplier) {
-                    m = new Decimal(meta.multiplier);
-                  }
-                } catch {
-                  m = new Decimal(1);
-                }
-              }
+              const m = InvestmentHoldingsService.resolveSplitMultiplier(tx.metadata, qty, preQty);
               if (m.gt(0) && !m.eq(1)) {
                 preQty = preQty.times(m);
                 preAvgCost = preQty.gt(0) ? preInvested.dividedBy(preQty) : new Decimal(0);
@@ -319,7 +314,15 @@ export class CorporateActionsService {
               let m: any = {};
               try { m = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : (tx.metadata || {}); } catch { m = {}; }
               if (m.direction === 'OUT') {
-                preQty = Decimal.max(0, preQty.minus(qty));
+                if (qty.minus(preQty).gt(InvestmentHoldingsService.QUANTITY_EPSILON)) {
+                  errors.push(
+                    `Invalid historical ledger for account ${row.accountName || row.investmentAccountId}: MERGER surrender of ${qty.toString()} units exceeds available ${preQty.toString()} units.`
+                  );
+                  preQty = new Decimal(0);
+                  break;
+                }
+                const rawNext = preQty.minus(qty);
+                preQty = rawNext.lte(InvestmentHoldingsService.QUANTITY_EPSILON) ? new Decimal(0) : rawNext;
                 preInvested = preQty.gt(0) ? preQty.times(preAvgCost) : new Decimal(0);
                 if (preQty.eq(0)) preAvgCost = new Decimal(0);
               } else {
@@ -331,11 +334,7 @@ export class CorporateActionsService {
               let m: any = {};
               try { m = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : (tx.metadata || {}); } catch { m = {}; }
               if (m.role === 'PARENT') {
-                if (m.remainingBasis !== undefined && m.remainingBasis !== null) {
-                  preInvested = new Decimal(m.remainingBasis);
-                } else {
-                  preInvested = Decimal.max(0, preInvested.minus(net));
-                }
+                preInvested = InvestmentHoldingsService.computeDemergerParentBasis(m, preInvested, net);
                 preAvgCost = preQty.gt(0) ? preInvested.dividedBy(preQty) : new Decimal(0);
               } else {
                 preQty = preQty.plus(qty);
@@ -343,7 +342,15 @@ export class CorporateActionsService {
                 preAvgCost = preQty.gt(0) ? preInvested.dividedBy(preQty) : unitPrice;
               }
             } else if (tx.transactionType === 'SELL') {
-              preQty = Decimal.max(0, preQty.minus(qty));
+              if (qty.minus(preQty).gt(InvestmentHoldingsService.QUANTITY_EPSILON)) {
+                errors.push(
+                  `Invalid historical ledger for account ${row.accountName || row.investmentAccountId}: SELL of ${qty.toString()} units exceeds available ${preQty.toString()} units.`
+                );
+                preQty = new Decimal(0);
+                break;
+              }
+              const rawNext = preQty.minus(qty);
+              preQty = rawNext.lte(InvestmentHoldingsService.QUANTITY_EPSILON) ? new Decimal(0) : rawNext;
               preInvested = preQty.gt(0) ? preQty.times(preAvgCost) : new Decimal(0);
               if (preQty.eq(0)) {
                 preAvgCost = new Decimal(0);
@@ -601,6 +608,10 @@ export class CorporateActionsService {
   ): Promise<CorporateActionModel> {
     const preview = await this.previewCorporateAction(userId, data);
     if (!preview.isValid) {
+      const archivedError = preview.errors.find((e) => e.includes('archived/inactive'));
+      if (archivedError) {
+        throw new ApiError(409, archivedError, { code: 'ARCHIVED_ENTITY_CONFLICT', expose: true });
+      }
       throw new Error(`Corporate action validation failed: ${preview.errors.join(', ')}`);
     }
 
@@ -811,6 +822,7 @@ export class CorporateActionsService {
       let targetInstRow: any = null;
       let sourceInstRow: any = null;
 
+      // Canonical lock order: (0) corporate_actions -> (2) investment_instruments ASC -> (3) accounts ASC -> (5) investment_holdings
       if (isMulti) {
         if (!targetInstrumentId) {
           throw new Error(`Target instrument is required for ${action.actionType}.`);
@@ -819,17 +831,43 @@ export class CorporateActionsService {
           throw new Error('Target instrument cannot be the same as source instrument.');
         }
 
-        const targetInstRes = await txClient.query(
-          `SELECT id, symbol, name FROM investment_instruments WHERE id = $1 AND user_id = $2`,
-          [targetInstrumentId, userId]
+        // Lock both involved instruments in deterministic ascending UUID order
+        const instrumentIdsToLock = [sourceInstrumentId, targetInstrumentId].sort();
+        const lockedInstsRes = await txClient.query(
+          `SELECT id, symbol, name, is_active as "isActive"
+           FROM investment_instruments
+           WHERE user_id = $1 AND id = ANY($2::uuid[])
+           ORDER BY id ASC
+           FOR UPDATE`,
+          [userId, instrumentIdsToLock]
         );
-        if (targetInstRes.rows.length === 0) {
+        const instById = new Map<string, any>();
+        for (const row of lockedInstsRes.rows) {
+          instById.set(row.id, row);
+        }
+
+        targetInstRow = instById.get(targetInstrumentId);
+        if (!targetInstRow) {
           throw new Error('Target instrument not found or access denied.');
         }
-        targetInstRow = targetInstRes.rows[0];
+        if (!targetInstRow.isActive) {
+          throw new ApiError(
+            409,
+            'Target instrument is archived/inactive and cannot be used for corporate actions.',
+            { code: 'ARCHIVED_ENTITY_CONFLICT', expose: true }
+          );
+        }
 
+        sourceInstRow = instById.get(sourceInstrumentId);
+        if (!sourceInstRow) {
+          throw new Error('Source instrument not found or access denied.');
+        }
+      } else {
         const srcInstRes = await txClient.query(
-          `SELECT id, symbol, name FROM investment_instruments WHERE id = $1 AND user_id = $2`,
+          `SELECT id, symbol, name, is_active as "isActive"
+           FROM investment_instruments
+           WHERE id = $1 AND user_id = $2
+           FOR UPDATE`,
           [sourceInstrumentId, userId]
         );
         if (srcInstRes.rows.length === 0) {
@@ -838,7 +876,7 @@ export class CorporateActionsService {
         sourceInstRow = srcInstRes.rows[0];
       }
 
-      // 3. Find all candidate accounts for this user and instrument
+      // 3. Find all candidate accounts for this user and instrument in deterministic order
       const accsRes = await txClient.query(
         `SELECT DISTINCT a.id as "investmentAccountId"
          FROM investment_accounts a
@@ -848,7 +886,8 @@ export class CorporateActionsService {
              SELECT 1 FROM investment_transactions tx 
              WHERE tx.investment_account_id = a.id AND tx.instrument_id = $2 AND tx.user_id = $1
            )
-         )`,
+         )
+         ORDER BY a.id ASC`,
         [userId, sourceInstrumentId]
       );
 
@@ -862,11 +901,11 @@ export class CorporateActionsService {
         : new Date(action.effectiveDate);
 
       // Pre-validate total planned subscription quantity and cost for Rights Issue
-      let srcAccountRow: any = null;
       if (action.actionType === 'RIGHTS_ISSUE') {
         let totalRequiredSubQty = new Decimal(0);
-        let totalRequiredSubCost = new Decimal(0);
         const subPrice = action.subscriptionPrice ? new Decimal(action.subscriptionPrice) : new Decimal(0);
+        const requiredCostByCashAccountId = new Map<string, Decimal>();
+        let missingFundingAccountForEligibleSub = false;
 
         for (const acc of accsRes.rows) {
           const histTxsRes = await txClient.query(
@@ -897,37 +936,59 @@ export class CorporateActionsService {
           );
 
           let preQty = new Decimal(0);
-          for (const tx of histTxsRes.rows) {
-            const q = new Decimal(tx.quantity || '0');
-            if (tx.transactionType === 'BUY' || tx.transactionType === 'RIGHTS_ISSUE' || tx.transactionType === 'RIGHTS_SUBSCRIPTION' || tx.transactionType === 'BONUS') {
-              preQty = preQty.plus(q);
-            } else if (tx.transactionType === 'SPLIT') {
-              let m = new Decimal(1);
-              if (tx.metadata) {
-                try {
-                  const meta = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : tx.metadata;
-                  if (meta.ratioNumerator && meta.ratioDenominator) {
-                    m = new Decimal(meta.ratioNumerator).dividedBy(new Decimal(meta.ratioDenominator));
-                  } else if (meta.multiplier) {
-                    m = new Decimal(meta.multiplier);
-                  }
-                } catch {
-                  m = new Decimal(1);
-                }
-              }
-              if (m.gt(0) && !m.eq(1)) {
-                preQty = preQty.times(m);
-              }
-            } else if (tx.transactionType === 'MERGER') {
-              let m: any = {};
-              try { m = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : (tx.metadata || {}); } catch { m = {}; }
-              if (m.direction === 'OUT') {
-                preQty = Decimal.max(0, preQty.minus(q));
-              } else {
+          if (histTxsRes.rows.length > 0) {
+            for (const tx of histTxsRes.rows) {
+              const q = new Decimal(tx.quantity || '0');
+              if (tx.transactionType === 'BUY' || tx.transactionType === 'RIGHTS_ISSUE' || tx.transactionType === 'RIGHTS_SUBSCRIPTION' || tx.transactionType === 'BONUS') {
                 preQty = preQty.plus(q);
+              } else if (tx.transactionType === 'SPLIT') {
+                const m = InvestmentHoldingsService.resolveSplitMultiplier(tx.metadata, q, preQty);
+                if (m.gt(0) && !m.eq(1)) {
+                  preQty = preQty.times(m);
+                }
+              } else if (tx.transactionType === 'MERGER') {
+                let m: any = {};
+                try { m = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : (tx.metadata || {}); } catch { m = {}; }
+                if (m.direction === 'OUT') {
+                  if (q.minus(preQty).gt(InvestmentHoldingsService.QUANTITY_EPSILON)) {
+                    throw new Error(
+                      `Invalid holding history for account ${acc.investmentAccountId}: MERGER surrender of ${q.toString()} units exceeds available ${preQty.toString()} units.`
+                    );
+                  }
+                  const rawNext = preQty.minus(q);
+                  preQty = rawNext.lte(InvestmentHoldingsService.QUANTITY_EPSILON) ? new Decimal(0) : rawNext;
+                } else {
+                  preQty = preQty.plus(q);
+                }
+              } else if (tx.transactionType === 'DEMERGER' || tx.transactionType === 'SPIN_OFF') {
+                let m: any = {};
+                try { m = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : (tx.metadata || {}); } catch { m = {}; }
+                if (m.role !== 'PARENT') {
+                  preQty = preQty.plus(q);
+                }
+              } else if (tx.transactionType === 'SELL') {
+                if (q.minus(preQty).gt(InvestmentHoldingsService.QUANTITY_EPSILON)) {
+                  throw new Error(
+                    `Invalid holding history for account ${acc.investmentAccountId}: SELL of ${q.toString()} units exceeds available ${preQty.toString()} units.`
+                  );
+                }
+                const rawNext = preQty.minus(q);
+                preQty = rawNext.lte(InvestmentHoldingsService.QUANTITY_EPSILON) ? new Decimal(0) : rawNext;
               }
-            } else if (tx.transactionType === 'SELL') {
-              preQty = Decimal.max(0, preQty.minus(q));
+            }
+          } else {
+            // Unlocked fallback check matching main execution replay for manual holdings without transaction history
+            const manualHoldRes = await txClient.query(
+              `SELECT quantity::text as "quantity"
+               FROM investment_holdings
+               WHERE user_id = $1 AND investment_account_id = $2 AND instrument_id = $3`,
+              [userId, acc.investmentAccountId, sourceInstrumentId]
+            );
+            if (manualHoldRes.rows.length > 0) {
+              const manualQty = new Decimal(manualHoldRes.rows[0].quantity || '0');
+              if (manualQty.gt(0)) {
+                preQty = manualQty;
+              }
             }
           }
 
@@ -947,6 +1008,18 @@ export class CorporateActionsService {
             }
             if (subQty.gt(0)) {
               totalRequiredSubQty = totalRequiredSubQty.plus(subQty);
+              const rawFundingId =
+                parsedActionMeta.accountSourceAccounts?.[acc.investmentAccountId] ||
+                resolvedSourceAccountId ||
+                null;
+              const accFundingId = typeof rawFundingId === 'string' ? rawFundingId.trim() : '';
+              if (!accFundingId) {
+                missingFundingAccountForEligibleSub = true;
+              } else {
+                const subCost = subQty.times(subPrice);
+                const prevCost = requiredCostByCashAccountId.get(accFundingId) || new Decimal(0);
+                requiredCostByCashAccountId.set(accFundingId, prevCost.plus(subCost));
+              }
             }
           }
         }
@@ -957,31 +1030,45 @@ export class CorporateActionsService {
             throw new Error('Subscription price must be greater than 0 for paid Rights subscription.');
           }
 
-          // 2. Mandatory source account for paid Rights Issue
-          if (!resolvedSourceAccountId) {
+          // 2. Every eligible paid subscription must have a configured funding cash account
+          if (missingFundingAccountForEligibleSub || requiredCostByCashAccountId.size === 0) {
             throw new Error('Source account is required for paid Rights Issue subscription.');
           }
 
-          // 3. Validate source account ownership & lock FOR UPDATE
-          const srcAccRes = await txClient.query(
-            `SELECT id, name, current_balance::text as "currentBalance"
+          // 3. Lock only the funding cash accounts that will be debited in ascending UUID order (Level 3) & verify active
+          const sortedCashIds = Array.from(requiredCostByCashAccountId.keys()).sort();
+          const lockedCashRes = await txClient.query(
+            `SELECT id, name, current_balance::text as "currentBalance", is_active as "isActive"
              FROM accounts
-             WHERE id = $1 AND user_id = $2
+             WHERE user_id = $1 AND id = ANY($2::uuid[])
+             ORDER BY id ASC
              FOR UPDATE`,
-            [resolvedSourceAccountId, userId]
+            [userId, sortedCashIds]
           );
-          if (srcAccRes.rows.length === 0) {
-            throw new Error('Source bank/cash account not found or access denied');
+          const cashById = new Map<string, any>();
+          for (const row of lockedCashRes.rows) {
+            cashById.set(row.id, row);
           }
-          srcAccountRow = srcAccRes.rows[0];
 
-          // 4. Check sufficient balance
-          totalRequiredSubCost = totalRequiredSubQty.times(subPrice);
-          const availBal = new Decimal(srcAccountRow.currentBalance || '0');
-          if (availBal.lt(totalRequiredSubCost)) {
-            throw new Error(
-              `Insufficient balance in source account. Available: ${availBal.toFixed(2)}, Required: ${totalRequiredSubCost.toFixed(2)}`
-            );
+          for (const cid of sortedCashIds) {
+            const accRow = cashById.get(cid);
+            if (!accRow) {
+              throw new Error('Source bank/cash account not found or access denied');
+            }
+            if (!accRow.isActive) {
+              throw new ApiError(
+                409,
+                'Source bank/cash account is archived/inactive and cannot be used for cash movements.',
+                { code: 'ARCHIVED_ENTITY_CONFLICT', expose: true }
+              );
+            }
+            const availBal = new Decimal(accRow.currentBalance || '0');
+            const reqCost = requiredCostByCashAccountId.get(cid) || new Decimal(0);
+            if (availBal.lt(reqCost)) {
+              throw new Error(
+                `Insufficient balance in source account. Available: ${availBal.toFixed(2)}, Required: ${reqCost.toFixed(2)}`
+              );
+            }
           }
         }
       }
@@ -994,24 +1081,54 @@ export class CorporateActionsService {
           throw new Error('Source cash account is required for CASH_IN_LIEU fractional payout.');
         }
         const cilCheck = await txClient.query(
-          `SELECT id, name FROM accounts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+          `SELECT id, name, is_active as "isActive"
+           FROM accounts
+           WHERE id = $1 AND user_id = $2
+           FOR UPDATE`,
           [cilAccountId, userId]
         );
         if (cilCheck.rows.length === 0) {
           throw new Error('Source bank/cash account not found or access denied');
         }
+        if (!cilCheck.rows[0].isActive) {
+          throw new ApiError(
+            409,
+            'Source bank/cash account is archived/inactive and cannot be used for cash movements.',
+            { code: 'ARCHIVED_ENTITY_CONFLICT', expose: true }
+          );
+        }
       }
 
       // 4. Process each account: determine position at evaluationDate, record transaction and adjustment, then rebuild holding
       for (const acc of accsRes.rows) {
-        // Ensure source holding row exists
-        const holding = await InvestmentHoldingsService.getOrCreateHolding(
-          userId,
-          acc.investmentAccountId,
-          sourceInstrumentId,
-          'INR',
-          txClient
-        );
+        // For multi-instrument actions, pre-lock involved holdings in deterministic ascending instrument_id order (Level 5)
+        let preLockedTargetHolding: any = null;
+        let holding: any = null;
+        if (isMulti && targetInstrumentId) {
+          const orderedInstIds = [sourceInstrumentId, targetInstrumentId].sort();
+          for (const instId of orderedInstIds) {
+            const h = await InvestmentHoldingsService.getOrCreateHolding(
+              userId,
+              acc.investmentAccountId,
+              instId,
+              'INR',
+              txClient
+            );
+            if (instId === sourceInstrumentId) {
+              holding = h;
+            } else {
+              preLockedTargetHolding = h;
+            }
+          }
+        } else {
+          holding = await InvestmentHoldingsService.getOrCreateHolding(
+            userId,
+            acc.investmentAccountId,
+            sourceInstrumentId,
+            'INR',
+            txClient
+          );
+        }
 
         // Compute holding position as of evaluationDate from transaction ledger
         const histTxsRes = await txClient.query(
@@ -1061,19 +1178,7 @@ export class CorporateActionsService {
               preQty = preQty.plus(qty);
               preAvgCost = preQty.gt(0) ? preInvested.dividedBy(preQty) : new Decimal(0);
             } else if (tx.transactionType === 'SPLIT') {
-              let m = new Decimal(1);
-              if (tx.metadata) {
-                try {
-                  const meta = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : tx.metadata;
-                  if (meta.ratioNumerator && meta.ratioDenominator) {
-                    m = new Decimal(meta.ratioNumerator).dividedBy(new Decimal(meta.ratioDenominator));
-                  } else if (meta.multiplier) {
-                    m = new Decimal(meta.multiplier);
-                  }
-                } catch {
-                  m = new Decimal(1);
-                }
-              }
+              const m = InvestmentHoldingsService.resolveSplitMultiplier(tx.metadata, qty, preQty);
               if (m.gt(0) && !m.eq(1)) {
                 preQty = preQty.times(m);
                 preAvgCost = preQty.gt(0) ? preInvested.dividedBy(preQty) : new Decimal(0);
@@ -1082,7 +1187,13 @@ export class CorporateActionsService {
               let m: any = {};
               try { m = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : (tx.metadata || {}); } catch { m = {}; }
               if (m.direction === 'OUT') {
-                preQty = Decimal.max(0, preQty.minus(qty));
+                if (qty.minus(preQty).gt(InvestmentHoldingsService.QUANTITY_EPSILON)) {
+                  throw new Error(
+                    `Invalid holding history for account ${acc.investmentAccountId}: MERGER surrender of ${qty.toString()} units exceeds available ${preQty.toString()} units.`
+                  );
+                }
+                const rawNext = preQty.minus(qty);
+                preQty = rawNext.lte(InvestmentHoldingsService.QUANTITY_EPSILON) ? new Decimal(0) : rawNext;
                 preInvested = preQty.gt(0) ? preQty.times(preAvgCost) : new Decimal(0);
                 if (preQty.eq(0)) preAvgCost = new Decimal(0);
               } else {
@@ -1094,11 +1205,7 @@ export class CorporateActionsService {
               let m: any = {};
               try { m = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata) : (tx.metadata || {}); } catch { m = {}; }
               if (m.role === 'PARENT') {
-                if (m.remainingBasis !== undefined && m.remainingBasis !== null) {
-                  preInvested = new Decimal(m.remainingBasis);
-                } else {
-                  preInvested = Decimal.max(0, preInvested.minus(net));
-                }
+                preInvested = InvestmentHoldingsService.computeDemergerParentBasis(m, preInvested, net);
                 preAvgCost = preQty.gt(0) ? preInvested.dividedBy(preQty) : new Decimal(0);
               } else {
                 preQty = preQty.plus(qty);
@@ -1106,7 +1213,13 @@ export class CorporateActionsService {
                 preAvgCost = preQty.gt(0) ? preInvested.dividedBy(preQty) : unitPrice;
               }
             } else if (tx.transactionType === 'SELL') {
-              preQty = Decimal.max(0, preQty.minus(qty));
+              if (qty.minus(preQty).gt(InvestmentHoldingsService.QUANTITY_EPSILON)) {
+                throw new Error(
+                  `Invalid holding history for account ${acc.investmentAccountId}: SELL of ${qty.toString()} units exceeds available ${preQty.toString()} units.`
+                );
+              }
+              const rawNext = preQty.minus(qty);
+              preQty = rawNext.lte(InvestmentHoldingsService.QUANTITY_EPSILON) ? new Decimal(0) : rawNext;
               preInvested = preQty.gt(0) ? preQty.times(preAvgCost) : new Decimal(0);
               if (preQty.eq(0)) {
                 preAvgCost = new Decimal(0);
@@ -1281,14 +1394,16 @@ export class CorporateActionsService {
             targetBasis: targetBasis.toFixed(2),
           };
 
-          // Target Instrument Processing
-          const targetHolding = await InvestmentHoldingsService.getOrCreateHolding(
-            userId,
-            acc.investmentAccountId,
-            targetInstrumentId!,
-            'INR',
-            txClient
-          );
+          // Target Instrument Processing (already locked in deterministic order above)
+          const targetHolding =
+            preLockedTargetHolding ||
+            (await InvestmentHoldingsService.getOrCreateHolding(
+              userId,
+              acc.investmentAccountId,
+              targetInstrumentId!,
+              'INR',
+              txClient
+            ));
 
           const targetPrice = targetQty.gt(0) ? targetBasis.dividedBy(targetQty) : new Decimal(0);
           const targetTxMeta = {
@@ -1455,14 +1570,16 @@ export class CorporateActionsService {
             postInvestedAmount: parentBasis.toFixed(2),
           };
 
-          // Target Instrument Processing
-          const targetHolding = await InvestmentHoldingsService.getOrCreateHolding(
-            userId,
-            acc.investmentAccountId,
-            targetInstrumentId!,
-            'INR',
-            txClient
-          );
+          // Target Instrument Processing (already locked in deterministic order above)
+          const targetHolding =
+            preLockedTargetHolding ||
+            (await InvestmentHoldingsService.getOrCreateHolding(
+              userId,
+              acc.investmentAccountId,
+              targetInstrumentId!,
+              'INR',
+              txClient
+            ));
 
           const targetPrice = targetQty.gt(0) ? targetBasis.dividedBy(targetQty) : new Decimal(0);
           const targetTxMeta = {

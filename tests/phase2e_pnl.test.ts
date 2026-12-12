@@ -121,9 +121,11 @@ describe('Phase 2E.1: Realized & Unrealized P&L Backend Calculation & Reversals'
     assert.equal(new Decimal(holding.quantity).toFixed(4), '20.0000');
     assert.equal(new Decimal(holding.averageCost).toFixed(2), '3500.00');
     assert.equal(new Decimal(holding.investedAmount).toFixed(2), '70000.00');
-    // Price remains 4000 from tx -> currentValue = 20 * 4000 = 80,000
-    assert.equal(new Decimal(holding.currentValue).toFixed(2), '80000.00');
-    assert.equal(new Decimal(holding.unrealizedPnl).toFixed(2), '10000.00');
+    // Authoritative market price (3200 recorded in Step 1) is preserved over historical BUY trade price (H10-04)
+    // -> currentValue = 20 * 3200 = 64,000, unrealizedPnl = 64,000 - 70,000 = -6,000
+    assert.equal(new Decimal(holding.currentPrice).toFixed(2), '3200.00');
+    assert.equal(new Decimal(holding.currentValue).toFixed(2), '64000.00');
+    assert.equal(new Decimal(holding.unrealizedPnl).toFixed(2), '-6000.00');
   });
 
   it('Step 3: Partial SELL accurately computes Realized P&L using Average Cost basis and preserves Avg Cost', async () => {
@@ -205,23 +207,23 @@ describe('Phase 2E.1: Realized & Unrealized P&L Backend Calculation & Reversals'
   });
 
   it('Step 6: Portfolio Summary aggregates Unrealized, Realized, Dividend Income, and Total P&L', async () => {
-    // Currently 10 TCS @ current price 3,000 -> Current Value = 30,000, Invested = 35,000
-    // Unrealized P&L = 30,000 - 35,000 = -5,000
+    // Currently 10 TCS @ authoritative market price 3,200 (H10-04) -> Current Value = 32,000, Invested = 35,000
+    // Unrealized P&L = 32,000 - 35,000 = -3,000
     // Realized P&L = +2,450
     // Total Dividend Income = 1,200
-    // Total P&L = Unrealized (-5,000) + Realized (+2,450) = -2,550
+    // Total P&L = Unrealized (-3,000) + Realized (+2,450) = -550
     const summary = await PortfolioService.getPortfolioSummary(userId);
 
     assert.equal(new Decimal(summary.totalInvested).toFixed(2), '35000.00');
-    assert.equal(new Decimal(summary.currentValue).toFixed(2), '30000.00');
-    assert.equal(new Decimal(summary.unrealizedPnl!).toFixed(2), '-5000.00');
+    assert.equal(new Decimal(summary.currentValue).toFixed(2), '32000.00');
+    assert.equal(new Decimal(summary.unrealizedPnl!).toFixed(2), '-3000.00');
     assert.equal(new Decimal(summary.realizedPnl!).toFixed(2), '2450.00');
     assert.equal(new Decimal(summary.totalDividendIncome!).toFixed(2), '1200.00');
-    assert.equal(new Decimal(summary.totalPnl!).toFixed(2), '-2550.00');
-    assert.equal(new Decimal(summary.capitalPnl).toFixed(2), '-2550.00');
-    assert.equal(new Decimal(summary.totalGain).toFixed(2), '-1350.00');
-    assert.equal(new Decimal(summary.totalProfitLoss).toFixed(2), '-1350.00');
-    assert.equal(new Decimal(summary.totalReturnsWithIncome!).toFixed(2), '-1350.00'); // -2550 + 1200
+    assert.equal(new Decimal(summary.totalPnl!).toFixed(2), '-550.00');
+    assert.equal(new Decimal(summary.capitalPnl).toFixed(2), '-550.00');
+    assert.equal(new Decimal(summary.totalGain).toFixed(2), '650.00');
+    assert.equal(new Decimal(summary.totalProfitLoss).toFixed(2), '650.00');
+    assert.equal(new Decimal(summary.totalReturnsWithIncome!).toFixed(2), '650.00'); // -550 + 1200
   });
 
   it('Step 7: Delete & Reverse of a SELL transaction accurately restores holding quantity, cost basis, and reverses Realized P&L', async () => {
