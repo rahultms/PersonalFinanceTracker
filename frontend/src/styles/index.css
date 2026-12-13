@@ -518,35 +518,101 @@ html, body {
 }
 
 /* ============================================================================
-   Dynamic Net Worth Hero Royal-Violet Surface & Finance Background Animations
+   Dynamic Net Worth Hero Royal-Violet Surface & Premium Finance Animations
    ============================================================================ */
 .hero-networth-surface {
-  background: linear-gradient(122deg, #4b2ae8 0%, #5b3bff 46%, #6f4cff 100%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 14px 32px -14px rgba(75, 42, 232, 0.45);
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(167, 139, 250, 0.28) 0%, transparent 52%),
+    linear-gradient(122deg, #4321e0 0%, #5b3bff 48%, #6d4aff 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 18px 38px -16px rgba(67, 33, 224, 0.48);
 }
 
 [data-theme="dark"] .hero-networth-surface,
 .dark .hero-networth-surface {
-  background: linear-gradient(122deg, #3e1fd6 0%, #5232eb 48%, #6744f7 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 18px 36px -14px rgba(45, 20, 165, 0.65);
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(139, 92, 246, 0.26) 0%, transparent 54%),
+    linear-gradient(122deg, #3718c9 0%, #4e2de6 48%, #6440f5 100%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 20px 42px -14px rgba(40, 16, 155, 0.72);
+}
+
+.hero-dot-matrix {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.17) 1px, transparent 1px);
+  background-size: 24px 24px;
+  -webkit-mask-image: linear-gradient(100deg, transparent 18%, rgba(0, 0, 0, 0.45) 52%, rgba(0, 0, 0, 0.9) 100%);
+  mask-image: linear-gradient(100deg, transparent 18%, rgba(0, 0, 0, 0.45) 52%, rgba(0, 0, 0, 0.9) 100%);
+}
+
+@keyframes heroOrbDriftPrimary {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: translate3d(-24px, 14px, 0) scale(1.08);
+    opacity: 0.95;
+  }
+}
+
+@keyframes heroOrbDriftEmerald {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.6;
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.1);
+    opacity: 0.85;
+  }
 }
 
 @keyframes heroSheenSweep {
   0% {
-    transform: translate3d(-110%, -35%, 0) rotate(22deg);
+    transform: translate3d(-90%, -20%, 0) rotate(24deg);
     opacity: 0;
   }
-  18% {
-    opacity: 0.22;
+  16% {
+    opacity: 1;
   }
   42% {
+    transform: translate3d(185%, 20%, 0) rotate(24deg);
     opacity: 0;
   }
   100% {
-    transform: translate3d(180%, 35%, 0) rotate(22deg);
+    transform: translate3d(185%, 20%, 0) rotate(24deg);
     opacity: 0;
+  }
+}
+
+@keyframes heroCurveComet {
+  0% {
+    stroke-dashoffset: 1000;
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.95;
+  }
+  84% {
+    opacity: 0.95;
+  }
+  100% {
+    stroke-dashoffset: -115;
+    opacity: 0;
+  }
+}
+
+@keyframes heroSecondaryWaveDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+    opacity: 1;
   }
 }
 
@@ -561,43 +627,65 @@ html, body {
 
 @keyframes heroBarPulse {
   0%, 100% {
-    transform: scaleY(0.84);
-    opacity: 0.14;
+    transform: scaleY(0.86);
+    opacity: 0.45;
   }
   50% {
-    transform: scaleY(1.06);
-    opacity: 0.26;
+    transform: scaleY(1.05);
+    opacity: 0.9;
   }
 }
 
 @keyframes heroBeaconRing {
   0% {
-    transform: scale(0.75);
+    transform: scale(0.45);
     opacity: 0.85;
   }
-  70% {
-    transform: scale(2.35);
+  75% {
+    transform: scale(1.75);
     opacity: 0;
   }
   100% {
-    transform: scale(2.35);
+    transform: scale(1.75);
     opacity: 0;
   }
 }
 
-@keyframes heroFloatAccent {
-  0%, 100% {
-    transform: translate3d(0, 0, 0);
-    opacity: 0.24;
-  }
-  50% {
-    transform: translate3d(0, -6px, 0);
-    opacity: 0.38;
-  }
+.hero-orb-primary {
+  animation: heroOrbDriftPrimary 13s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.hero-orb-emerald {
+  animation: heroOrbDriftEmerald 15s ease-in-out 2s infinite;
+  will-change: transform, opacity;
+}
+
+.hero-orb-secondary {
+  animation: heroOrbDriftPrimary 18s ease-in-out 4s infinite reverse;
+  will-change: transform, opacity;
 }
 
 .hero-sheen-sweep {
-  animation: heroSheenSweep 12s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.03) 28%,
+    rgba(255, 255, 255, 0.11) 50%,
+    rgba(255, 255, 255, 0.03) 72%,
+    transparent 100%
+  );
+  animation: heroSheenSweep 9.5s cubic-bezier(0.37, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.hero-curve-comet {
+  animation: heroCurveComet 5.4s cubic-bezier(0.35, 0.05, 0.25, 1) infinite;
+  will-change: stroke-dashoffset, opacity;
+}
+
+.hero-secondary-wave {
+  animation: heroSecondaryWaveDrift 8s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
@@ -608,24 +696,17 @@ html, body {
 .hero-bar {
   transform-box: fill-box;
   transform-origin: bottom center;
-  animation: heroBarPulse 5.4s ease-in-out infinite;
+  animation: heroBarPulse 5.8s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
 .hero-beacon-ring {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: heroBeaconRing 2.6s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+  animation: heroBeaconRing 2.8s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
   will-change: transform, opacity;
 }
 
-.hero-float-1 {
-  animation: heroFloatAccent 7s ease-in-out infinite;
-  will-change: transform, opacity;
-}
-
-.hero-float-2 {
-  animation: heroFloatAccent 8.5s ease-in-out 1.6s infinite;
+.hero-beacon-ring-delayed {
+  animation: heroBeaconRing 2.8s cubic-bezier(0.2, 0.8, 0.2, 1) 1.4s infinite;
   will-change: transform, opacity;
 }
 
@@ -643,12 +724,16 @@ html, body {
   .networth-bg-wave,
   .networth-bg-pulse,
   .sidebar-shimmer-wave,
+  .hero-orb-primary,
+  .hero-orb-emerald,
+  .hero-orb-secondary,
   .hero-sheen-sweep,
+  .hero-curve-comet,
+  .hero-secondary-wave,
   .hero-dash-flow,
   .hero-bar,
   .hero-beacon-ring,
-  .hero-float-1,
-  .hero-float-2 {
+  .hero-beacon-ring-delayed {
     animation: none !important;
     transform: none !important;
   }
