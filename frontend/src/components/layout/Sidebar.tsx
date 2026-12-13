@@ -125,7 +125,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         id="desktop-sidebar"
         style={{ height: '100dvh', maxHeight: '100dvh' }}
         className={cn(
-          'fixed lg:static top-0 bottom-0 left-0 z-50 w-[244px] min-h-screen h-[100dvh] max-h-[100dvh] shrink-0 bg-white border-r border-slate-200 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col relative overflow-hidden transition-transform duration-300 ease-in-out',
+          'fixed lg:static top-0 bottom-0 left-0 z-50 w-[244px] min-h-screen h-[100dvh] max-h-[100dvh] shrink-0 bg-[#F9F9FE] border-r border-slate-200/80 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col relative overflow-hidden transition-transform duration-300 ease-in-out',
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
@@ -142,7 +142,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Brand Header (Fixed) */}
           <div
             id="sidebar-header"
-            className="h-16 shrink-0 flex items-center justify-between px-4 border-b border-slate-200/80 dark:border-white/[0.07] bg-white/55 dark:bg-[#0A0C13]/60 backdrop-blur-[1px]"
+            className="h-16 shrink-0 flex items-center justify-between px-4 border-b border-slate-200/75 dark:border-white/[0.07] bg-[#F2F0FF]/85 dark:bg-[#0F1118]/80 backdrop-blur-[1px]"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-[4px] bg-gradient-to-br from-[#5B3BFF] to-[#7452FF] flex items-center justify-center shadow-sm shadow-violet-600/30 border border-violet-400/30 shrink-0">
@@ -156,8 +156,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </svg>
               </div>
               <div className="min-w-0">
-                <span className="font-bold tracking-tight text-slate-900 dark:text-white text-base leading-tight block truncate">FinTracker</span>
-                <span className="block text-[10px] uppercase font-mono tracking-widest text-[#5B3BFF] dark:text-violet-400 font-semibold">
+                <span className="font-extrabold tracking-tight text-slate-950 dark:text-white text-[15px] leading-tight block truncate">FinTracker</span>
+                <span className="block text-[10px] uppercase tracking-[0.09em] text-[#5B3BFF] dark:text-violet-400 font-bold mt-0.5">
                   Wealth OS
                 </span>
               </div>
@@ -181,7 +181,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             {/* Overview */}
             <div>
-              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              <p className="px-3 text-[10px] font-bold uppercase tracking-[0.07em] text-slate-500 dark:text-slate-400 mb-2">
                 Overview
               </p>
               <button
@@ -198,18 +198,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClose();
                 }}
                 className={cn(
-                  'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[38px]',
+                  'w-full flex items-center gap-3 px-3 py-2 rounded-[4px] text-[13px] transition-all duration-150 text-left cursor-pointer group min-h-[42px] sm:min-h-[38px]',
                   isNavViewActive(currentView, 'dashboard')
-                    ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
+                    ? 'sidebar-nav-active font-semibold bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                    : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-violet-500/[0.06] hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                 )}
               >
                 <LayoutDashboard
                   className={cn(
-                    'w-4 h-4 transition-colors shrink-0',
+                    'w-[17px] h-[17px] transition-colors shrink-0',
                     isNavViewActive(currentView, 'dashboard')
                       ? 'text-violet-600 dark:text-violet-400'
-                      : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                      : 'text-slate-500 group-hover:text-[#5B3BFF] dark:text-slate-400 dark:group-hover:text-violet-300'
                   )}
                 />
                 <span className="flex-1 truncate">Dashboard</span>
@@ -221,10 +221,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Money */}
             <div>
-              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              <p className="px-3 text-[10px] font-bold uppercase tracking-[0.07em] text-slate-500 dark:text-slate-400 mb-2">
                 Money & Ledger
               </p>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {[
                   { id: 'transactions', label: 'Transactions', icon: ArrowLeftRight },
                   { id: 'accounts', label: 'Accounts', icon: Landmark },
@@ -242,18 +242,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onClose();
                       }}
                       className={cn(
-                        'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[38px]',
+                        'w-full flex items-center gap-3 px-3 py-2 rounded-[4px] text-[13px] transition-all duration-150 text-left cursor-pointer group min-h-[42px] sm:min-h-[36px]',
                         isActive
-                          ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
+                          ? 'sidebar-nav-active font-semibold bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                          : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-violet-500/[0.06] hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                       )}
                     >
                       <Icon
                         className={cn(
-                          'w-4 h-4 transition-colors shrink-0',
+                          'w-[17px] h-[17px] transition-colors shrink-0',
                           isActive
                             ? 'text-violet-600 dark:text-violet-400'
-                            : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                            : 'text-slate-500 group-hover:text-[#5B3BFF] dark:text-slate-400 dark:group-hover:text-violet-300'
                         )}
                       />
                       <span className="flex-1 truncate">{item.label}</span>
@@ -268,10 +268,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Wealth */}
             <div>
-              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              <p className="px-3 text-[10px] font-bold uppercase tracking-[0.07em] text-slate-500 dark:text-slate-400 mb-2">
                 Net Worth Assets
               </p>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {[
                   { id: 'assets', label: 'Assets', icon: Building2 },
                   { id: 'liabilities', label: 'Liabilities', icon: FileSpreadsheet },
@@ -288,18 +288,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onClose();
                       }}
                       className={cn(
-                        'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[38px]',
+                        'w-full flex items-center gap-3 px-3 py-2 rounded-[4px] text-[13px] transition-all duration-150 text-left cursor-pointer group min-h-[42px] sm:min-h-[36px]',
                         isActive
-                          ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
+                          ? 'sidebar-nav-active font-semibold bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                          : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-violet-500/[0.06] hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                       )}
                     >
                       <Icon
                         className={cn(
-                          'w-4 h-4 transition-colors shrink-0',
+                          'w-[17px] h-[17px] transition-colors shrink-0',
                           isActive
                             ? 'text-violet-600 dark:text-violet-400'
-                            : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                            : 'text-slate-500 group-hover:text-[#5B3BFF] dark:text-slate-400 dark:group-hover:text-violet-300'
                         )}
                       />
                       <span className="flex-1 truncate">{item.label}</span>
@@ -314,10 +314,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Investments Section */}
             <div>
-              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5 flex items-center justify-between">
+              <p className="px-3 text-[10px] font-bold uppercase tracking-[0.07em] text-slate-500 dark:text-slate-400 mb-2 flex items-center justify-between">
                 <span>Investments</span>
               </p>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {[
                   {
                     id: 'investments',
@@ -408,10 +408,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onClose();
                       }}
                       className={cn(
-                        'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[38px] relative',
+                        'w-full flex items-center gap-3 px-3 py-2 rounded-[4px] text-[13px] transition-all duration-150 text-left cursor-pointer group min-h-[42px] sm:min-h-[36px] relative',
                         isActive
-                          ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
+                          ? 'sidebar-nav-active font-semibold bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                          : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-violet-500/[0.06] hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                       )}
                     >
                       {item.altId && (
@@ -419,10 +419,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                       <Icon
                         className={cn(
-                          'w-4 h-4 transition-colors shrink-0',
+                          'w-[17px] h-[17px] transition-colors shrink-0',
                           isActive
                             ? 'text-violet-600 dark:text-violet-400'
-                            : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                            : 'text-slate-500 group-hover:text-[#5B3BFF] dark:text-slate-400 dark:group-hover:text-violet-300'
                         )}
                       />
                       <span className="flex-1 truncate">{item.label}</span>
@@ -451,10 +451,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Plan & Wealth Modules */}
             <div>
-              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              <p className="px-3 text-[10px] font-bold uppercase tracking-[0.07em] text-slate-500 dark:text-slate-400 mb-2">
                 Wealth Modules
               </p>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {[
                   { id: 'insurance', label: 'Insurance', icon: ShieldCheck, isPreview: false },
                   { id: 'reminders', label: 'Reminders', icon: Bell, isPreview: true },
@@ -476,22 +476,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onClose();
                       }}
                       className={cn(
-                        'w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[4px] font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px]',
-                        item.isPreview ? 'text-xs sm:min-h-[36px]' : 'text-sm sm:min-h-[38px]',
+                        'w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-[4px] transition-all duration-150 text-left cursor-pointer group min-h-[42px]',
+                        item.isPreview ? 'text-xs sm:min-h-[34px]' : 'text-[13px] sm:min-h-[36px]',
                         isActive
                           ? item.isPreview
-                            ? 'bg-slate-100 text-slate-900 border border-slate-200 dark:bg-[#141724] dark:text-slate-200 dark:border-white/[0.1]'
-                            : 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
+                            ? 'font-semibold bg-slate-100 text-slate-900 border border-slate-200 dark:bg-[#141724] dark:text-slate-200 dark:border-white/[0.1]'
+                            : 'sidebar-nav-active font-semibold bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                          : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-violet-500/[0.06] hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                       )}
                     >
-                      <div className="flex items-center gap-2.5 truncate">
+                      <div className="flex items-center gap-3 truncate">
                         <Icon
                           className={cn(
-                            'w-4 h-4 transition-colors shrink-0',
+                            'w-[17px] h-[17px] transition-colors shrink-0',
                             isActive && !item.isPreview
                               ? 'text-violet-600 dark:text-violet-400'
-                              : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                              : 'text-slate-500 group-hover:text-[#5B3BFF] dark:text-slate-400 dark:group-hover:text-violet-300'
                           )}
                         />
                         <span className="truncate">{item.label}</span>
@@ -511,10 +511,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Analytics & Preferences */}
             <div>
-              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              <p className="px-3 text-[10px] font-bold uppercase tracking-[0.07em] text-slate-500 dark:text-slate-400 mb-2">
                 System
               </p>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {[
                   { id: 'reports', label: 'Reports', icon: BarChart3, badge: 'Preview' },
                   { id: 'settings', label: 'Settings', icon: Settings },
@@ -531,19 +531,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onClose();
                       }}
                       className={cn(
-                        'w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[38px]',
+                        'w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-[4px] text-[13px] transition-all duration-150 text-left cursor-pointer group min-h-[42px] sm:min-h-[36px]',
                         isActive
-                          ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
+                          ? 'sidebar-nav-active font-semibold bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                          : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-violet-500/[0.06] hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                       )}
                     >
-                      <div className="flex items-center gap-2.5 truncate">
+                      <div className="flex items-center gap-3 truncate">
                         <Icon
                           className={cn(
-                            'w-4 h-4 transition-colors shrink-0',
+                            'w-[17px] h-[17px] transition-colors shrink-0',
                             isActive
                               ? 'text-violet-600 dark:text-violet-400'
-                              : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                              : 'text-slate-500 group-hover:text-[#5B3BFF] dark:text-slate-400 dark:group-hover:text-violet-300'
                           )}
                         />
                         <span className="truncate">{item.label}</span>
@@ -562,11 +562,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
 
-          {/* Footer info (Fixed) */}
-          <div id="sidebar-footer" className="shrink-0 p-3 border-t border-slate-200/80 dark:border-white/[0.07] bg-white/55 dark:bg-[#0A0C13]/60 backdrop-blur-[1px]">
-            <Card variant="default" padding="none" radius="2xl" className="p-3 rounded-[4px] text-xs text-slate-600 dark:text-slate-400">
-              <div className="flex items-center justify-between gap-2 text-slate-900 dark:text-slate-300 font-medium mb-1">
-                <span className="truncate">Database Engine</span>
+          {/* Footer info (Fixed floating status card) */}
+          <div id="sidebar-footer" className="shrink-0 p-3 pt-2 bg-transparent">
+            <Card variant="default" padding="none" radius="2xl" className="p-3 rounded-[4px] text-xs text-slate-600 dark:text-slate-400 bg-white dark:bg-[#0F1118] shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="flex items-center justify-between gap-2 text-slate-900 dark:text-slate-200 font-bold mb-1">
+                <span className="truncate text-[12px]">Database Engine</span>
                 <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold shrink-0">
                   <span className="relative flex h-2 w-2">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -575,7 +575,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   Active
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-[1.45]">
                 ACID ledger with real-time net worth sync.
               </p>
             </Card>

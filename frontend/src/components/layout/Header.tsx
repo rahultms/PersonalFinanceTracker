@@ -46,6 +46,16 @@ interface HeaderProps {
   currentViewTitle: string;
 }
 
+function getUserInitials(name?: string | null): string {
+  const trimmed = (name || '').trim();
+  if (!trimmed) return 'U';
+  const parts = trimmed.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
+  }
+  return trimmed.slice(0, 2).toUpperCase();
+}
+
 export const Header: React.FC<HeaderProps> = ({
   onToggleSidebar,
   onOpenNewTransaction,
@@ -70,45 +80,43 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between h-16 px-4 sm:px-6 bg-white/90 dark:bg-[#07080D]/90 backdrop-blur-xl border-b border-slate-200 dark:border-white/[0.07] text-slate-900 dark:text-white">
       {/* Left: Mobile menu toggle & View Title */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 min-w-0">
         <button
           type="button"
           onClick={onToggleSidebar}
-          className="lg:hidden p-2 rounded-[4px] text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center"
+          className="lg:hidden p-2 rounded-[4px] text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
           aria-label="Toggle navigation menu"
         >
           <Menu className="w-5 h-5" />
         </button>
-        <div className="flex items-center gap-2.5">
-          <h1 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900 dark:text-white capitalize">
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 className="text-[17px] sm:text-[18px] font-bold tracking-tight text-slate-900 dark:text-white capitalize truncate">
             {currentViewTitle}
           </h1>
           <span
-            className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-[4px] bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/20 select-none"
+            className="hidden sm:inline-flex items-center text-[11px] font-semibold leading-none px-2.5 py-1 rounded-[4px] bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/20 select-none whitespace-nowrap shrink-0"
             title="Market data synchronized daily with official closing prices and AMFI mutual fund NAVs"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />
             Daily Sync
           </span>
         </div>
       </div>
 
       {/* Right: Quick Actions & User Menu */}
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
         {/* Quick Add Transaction Button */}
         <Button
           onClick={() => onOpenNewTransaction('EXPENSE')}
           size="sm"
           variant="primary"
-          leftIcon={<Plus className="w-4 h-4" />}
-          className="hidden sm:inline-flex shadow-md shadow-violet-600/20"
+          leftIcon={<Plus className="w-4 h-4 stroke-[2.25]" />}
+          className="hidden sm:inline-flex h-9 px-4 text-[13px] font-semibold shadow-xs shadow-violet-600/25 whitespace-nowrap"
         >
           Add Transaction
         </Button>
 
-        {/* Theme Switcher */}
-        <ThemeSwitcher className="hidden sm:flex" variant="segmented" />
-        <ThemeSwitcher className="sm:hidden" variant="dropdown" />
+        {/* Compact Theme Switcher */}
+        <ThemeSwitcher variant="dropdown" />
 
         {/* Notifications Bell */}
         <NotificationBell />
@@ -118,12 +126,12 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-            className="flex items-center gap-2.5 p-1.5 sm:px-3 sm:py-1.5 rounded-[4px] bg-white border border-slate-200 hover:border-violet-500/40 hover:bg-slate-50 dark:bg-[#0F1118] dark:border-white/[0.08] dark:hover:bg-[#151824] transition-all cursor-pointer min-h-[40px]"
+            className="flex items-center gap-2 h-9 pl-1.5 pr-1.5 md:pr-3 rounded-[4px] bg-[#F8F9FB] border border-slate-200/80 hover:border-violet-400/50 hover:bg-slate-100 dark:bg-[#141724] dark:border-white/[0.08] dark:hover:bg-[#1C2032] transition-colors cursor-pointer shrink-0"
           >
-            <div className="w-7 h-7 rounded-[4px] bg-gradient-to-tr from-[#5B3BFF] to-[#7452FF] border border-violet-400/40 flex items-center justify-center text-white text-xs font-bold shadow-xs">
-              {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
+            <div className="w-6 h-6 rounded-[4px] bg-[#5B3BFF] flex items-center justify-center text-white text-[11px] font-bold tracking-tight shrink-0">
+              {getUserInitials(user?.name)}
             </div>
-            <span className="hidden md:inline-block text-xs font-medium text-slate-800 dark:text-slate-200 max-w-[120px] truncate">
+            <span className="hidden md:inline-block text-[13px] font-semibold text-slate-900 dark:text-slate-100 max-w-[120px] truncate">
               {user?.name || 'User'}
             </span>
           </button>

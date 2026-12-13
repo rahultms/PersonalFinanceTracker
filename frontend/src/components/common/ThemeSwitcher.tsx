@@ -81,8 +81,8 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
     );
   }
 
-  // Dropdown variant for compact spaces / mobile
-  const ActiveIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor;
+  // Dropdown variant for compact header & mobile spaces
+  const isDarkResolved = resolvedTheme === 'dark';
 
   return (
     <div ref={dropdownRef} className={cn('relative', className)}>
@@ -93,9 +93,14 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
         onClick={() => setIsOpen(!isOpen)}
         aria-label="Select color theme"
         aria-expanded={isOpen}
-        className="flex items-center justify-center p-2 rounded-[4px] bg-slate-100 border border-slate-200 text-slate-700 hover:text-slate-900 dark:bg-[#0F1118] dark:border-white/[0.08] dark:text-slate-300 dark:hover:text-white transition-colors cursor-pointer min-h-[40px] min-w-[40px]"
+        title={`Theme: ${theme === 'system' ? `System (${resolvedTheme})` : theme}`}
+        className="flex items-center justify-center w-9 h-9 rounded-[4px] bg-[#F4F5F8] hover:bg-slate-200/75 border border-slate-200/80 text-slate-900 dark:bg-[#141724] dark:border-white/[0.08] dark:text-slate-200 dark:hover:text-white dark:hover:bg-[#1C2032] transition-colors cursor-pointer shrink-0"
       >
-        <ActiveIcon className="w-4 h-4" />
+        {isDarkResolved ? (
+          <Sun className="w-[17px] h-[17px] text-amber-400" />
+        ) : (
+          <Moon className="w-[17px] h-[17px] fill-current" />
+        )}
       </button>
 
       {isOpen && (

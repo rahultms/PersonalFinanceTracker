@@ -178,13 +178,13 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             ? `Notifications (${unreadCount} unread)`
             : 'Notifications'
         }
-        className={`relative p-2 rounded-[4px] border transition-all cursor-pointer min-h-[40px] min-w-[40px] flex items-center justify-center ${
+        className={`relative w-9 h-9 rounded-[4px] border transition-colors cursor-pointer flex items-center justify-center shrink-0 ${
           isOpen
-            ? 'bg-violet-50 border-violet-300 text-violet-700 dark:bg-[#151824] dark:border-violet-500/50 dark:text-white'
-            : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-violet-400 hover:bg-slate-50 dark:bg-[#0F1118] dark:border-white/[0.08] dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#151824]'
+            ? 'bg-violet-50 border-violet-300 text-[#5B3BFF] dark:bg-[#151824] dark:border-violet-500/50 dark:text-white'
+            : 'bg-[#F4F5F8] border-slate-200/80 text-slate-900 hover:bg-slate-200/75 dark:bg-[#141724] dark:border-white/[0.08] dark:text-slate-200 dark:hover:text-white dark:hover:bg-[#1C2032]'
         }`}
       >
-        <Bell className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+        <Bell className="w-[17px] h-[17px] fill-current" />
         {unreadCount > 0 && (
           <span
             id="notification-unread-badge"
