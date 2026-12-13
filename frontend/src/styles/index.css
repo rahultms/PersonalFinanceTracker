@@ -460,10 +460,10 @@ html, body {
 
 @keyframes sidebarShimmerWave {
   0% {
-    transform: translate3d(0, -100%, 0);
+    transform: translate3d(0, 0%, 0);
   }
   100% {
-    transform: translate3d(0, 220%, 0);
+    transform: translate3d(0, 50%, 0);
   }
 }
 
@@ -471,10 +471,16 @@ html, body {
   background: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(91, 59, 255, 0.06) 50%,
+    rgba(91, 59, 255, 0.03) 14%,
+    rgba(91, 59, 255, 0.085) 25%,
+    rgba(91, 59, 255, 0.03) 36%,
+    transparent 50%,
+    rgba(91, 59, 255, 0.03) 64%,
+    rgba(91, 59, 255, 0.085) 75%,
+    rgba(91, 59, 255, 0.03) 86%,
     transparent 100%
   );
-  animation: sidebarShimmerWave 7s ease-in-out infinite;
+  animation: sidebarShimmerWave 6.5s linear infinite;
   will-change: transform;
 }
 
@@ -483,7 +489,13 @@ html, body {
   background: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(139, 92, 246, 0.065) 50%,
+    rgba(139, 92, 246, 0.035) 14%,
+    rgba(139, 92, 246, 0.11) 25%,
+    rgba(139, 92, 246, 0.035) 36%,
+    transparent 50%,
+    rgba(139, 92, 246, 0.035) 64%,
+    rgba(139, 92, 246, 0.11) 75%,
+    rgba(139, 92, 246, 0.035) 86%,
     transparent 100%
   );
 }

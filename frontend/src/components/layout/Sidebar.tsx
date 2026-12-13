@@ -125,16 +125,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
         id="desktop-sidebar"
         style={{ height: '100dvh', maxHeight: '100dvh' }}
         className={cn(
-          'fixed lg:static top-0 bottom-0 left-0 z-50 w-64 min-h-screen h-[100dvh] max-h-[100dvh] shrink-0 bg-[#F9F9FE] border-r border-slate-200/80 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col relative overflow-hidden transition-transform duration-300 ease-in-out',
+          'fixed lg:relative top-0 bottom-0 left-0 lg:inset-auto z-50 w-64 min-h-screen h-[100dvh] max-h-[100dvh] shrink-0 bg-[#F9F9FE] border-r border-slate-200/80 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col overflow-hidden transition-transform duration-300 ease-in-out',
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
-        {/* Fine 20px grid pattern + continuous 192px vertical shimmer wave (z-0, pointer-events-none) */}
+        {/* Fine 20px grid pattern + continuous full-height vertical shimmer wave (z-0, pointer-events-none) */}
         <div
           className="absolute inset-0 z-0 pointer-events-none select-none overflow-hidden sidebar-grid-bg"
           aria-hidden="true"
         >
-          <div className="absolute inset-x-0 top-0 h-48 w-full pointer-events-none sidebar-shimmer-wave" />
+          <div className="absolute inset-x-0 -top-full h-[200%] w-full pointer-events-none sidebar-shimmer-wave" />
         </div>
 
         {/* Foreground Content Wrapper (relative z-10 above grid & shimmer wave) */}
