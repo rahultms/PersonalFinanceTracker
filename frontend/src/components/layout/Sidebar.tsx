@@ -120,12 +120,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
 
-      {/* Sidebar container: 244px wide, full height, relative overflow-hidden */}
+      {/* Sidebar container: full height, relative overflow-hidden */}
       <aside
         id="desktop-sidebar"
         style={{ height: '100dvh', maxHeight: '100dvh' }}
         className={cn(
-          'fixed lg:static top-0 bottom-0 left-0 z-50 w-[244px] min-h-screen h-[100dvh] max-h-[100dvh] shrink-0 bg-[#F9F9FE] border-r border-slate-200/80 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col relative overflow-hidden transition-transform duration-300 ease-in-out',
+          'fixed lg:static top-0 bottom-0 left-0 z-50 w-64 min-h-screen h-[100dvh] max-h-[100dvh] shrink-0 bg-[#F9F9FE] border-r border-slate-200/80 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col relative overflow-hidden transition-transform duration-300 ease-in-out',
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
