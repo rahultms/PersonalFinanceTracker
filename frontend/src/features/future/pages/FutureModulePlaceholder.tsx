@@ -145,7 +145,7 @@ export const FutureModulePlaceholder: React.FC<FutureModulePlaceholderProps> = (
               {info.icon}
             </div>
             <div>
-              <span className="text-[11px] font-mono uppercase font-bold tracking-widest px-2.5 py-0.5 rounded-full bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/20">
+              <span className="text-[11px] font-mono uppercase font-bold tracking-widest px-2.5 py-0.5 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/20">
                 {info.phase}
               </span>
               <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight mt-2">

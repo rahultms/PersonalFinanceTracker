@@ -94,7 +94,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
           onKeyDown={(e) => {
             if (e.key === 'Escape') setIsOpen(false);
           }}
-          className="p-0.5 text-slate-500 hover:text-slate-900 focus:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 dark:focus:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/50 rounded-full transition-colors cursor-help inline-flex items-center justify-center min-h-[20px] min-w-[20px]"
+          className="p-0.5 text-slate-500 hover:text-slate-900 focus:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 dark:focus:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/50 rounded-[4px] transition-colors cursor-help inline-flex items-center justify-center min-h-[20px] min-w-[20px]"
         >
           <Info className="w-3.5 h-3.5" aria-hidden="true" />
           <span className="sr-only">{label}</span>
@@ -106,7 +106,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
         id={tooltipId}
         role="tooltip"
         aria-hidden={!isOpen}
-        className={`absolute ${getPositionClasses()} ${getAlignmentClasses()} z-50 w-max max-w-[240px] sm:max-w-[280px] p-2.5 rounded-xl bg-white border border-slate-200 text-[11px] font-normal leading-relaxed text-slate-700 shadow-lg shadow-slate-900/10 dark:bg-[#151824] dark:border-white/[0.12] dark:text-slate-200 dark:shadow-2xl dark:shadow-black/60 pointer-events-none transition-all duration-150 text-left ${
+        className={`absolute ${getPositionClasses()} ${getAlignmentClasses()} z-50 w-max max-w-[240px] sm:max-w-[280px] p-2.5 rounded-[4px] bg-white border border-slate-200 text-[11px] font-normal leading-relaxed text-slate-700 shadow-lg shadow-slate-900/10 dark:bg-[#151824] dark:border-white/[0.12] dark:text-slate-200 dark:shadow-2xl dark:shadow-black/60 pointer-events-none transition-all duration-150 text-left ${
           isOpen ? 'opacity-100 scale-100 visible' : 'opacity-0 scale-95 invisible'
         }`}
       >

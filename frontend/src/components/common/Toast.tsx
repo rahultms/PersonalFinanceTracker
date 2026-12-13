@@ -73,7 +73,7 @@ const ToastItem: React.FC<{ toast: Toast; onClose: () => void }> = ({ toast, onC
       initial={{ opacity: 0, y: 20, scale: 0.95 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 10, scale: 0.95 }}
-      className={`pointer-events-auto flex items-center justify-between gap-3 p-4 rounded-xl border shadow-xl backdrop-blur-md text-sm ${borderStyles[toast.type]}`}
+      className={`pointer-events-auto flex items-center justify-between gap-3 p-4 rounded-[4px] border shadow-xl backdrop-blur-md text-sm ${borderStyles[toast.type]}`}
     >
       <div className="flex items-center gap-3">
         {icons[toast.type]}
@@ -82,7 +82,7 @@ const ToastItem: React.FC<{ toast: Toast; onClose: () => void }> = ({ toast, onC
       <button
         type="button"
         onClick={onClose}
-        className="inline-flex items-center justify-center w-7 h-7 shrink-0 text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-white/[0.06] rounded-md transition-colors cursor-pointer"
+        className="inline-flex items-center justify-center w-7 h-7 shrink-0 text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-white/[0.06] rounded-[4px] transition-colors cursor-pointer"
         title="Dismiss notification"
         aria-label="Dismiss notification"
       >

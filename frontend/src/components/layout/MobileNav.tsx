@@ -45,7 +45,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             type="button"
             onClick={() => onSelectView(item.id as NavView)}
             className={cn(
-              'flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-xl transition-all cursor-pointer min-w-[56px]',
+              'flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-[4px] transition-all cursor-pointer min-w-[56px]',
               isActive ? 'text-violet-600 dark:text-violet-400 font-semibold' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
             )}
           >
@@ -59,7 +59,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         type="button"
         onClick={onOpenMoreMenu}
         className={cn(
-          'flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-xl transition-all cursor-pointer min-w-[56px]',
+          'flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-[4px] transition-all cursor-pointer min-w-[56px]',
           isMoreActive ? 'text-violet-600 dark:text-violet-400 font-semibold' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
         )}
       >

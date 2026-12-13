@@ -57,7 +57,7 @@ export const ExpenseAllocationChart: React.FC<ExpenseAllocationChartProps> = ({ 
     if (active && payload && payload.length) {
       const cat = payload[0].payload;
       return (
-        <div className="surface-tooltip backdrop-blur-md p-3 rounded-xl text-left min-w-[160px]">
+        <div className="surface-tooltip backdrop-blur-md p-3 rounded-[4px] text-left min-w-[160px]">
           <p className="text-xs font-semibold text-slate-900 dark:text-white mb-1 flex items-center gap-1.5">
             <span
               className="w-2.5 h-2.5 rounded-full"
@@ -88,12 +88,12 @@ export const ExpenseAllocationChart: React.FC<ExpenseAllocationChartProps> = ({ 
         </div>
 
         {/* Period Selector Tabs */}
-        <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#07080D]/80 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] self-start sm:self-auto">
+        <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#07080D]/80 p-1 rounded-[4px] border border-slate-200 dark:border-white/[0.08] self-start sm:self-auto">
           <button
             onClick={() => setPeriod('current_month')}
-            className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-all min-h-[36px] sm:min-h-[28px] ${
+            className={`px-2.5 py-1 text-xs font-medium rounded-[4px] transition-all min-h-[36px] sm:min-h-[28px] cursor-pointer ${
               period === 'current_month'
-                ? 'bg-violet-600 text-white shadow-sm'
+                ? 'bg-[#5B3BFF] text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
@@ -101,9 +101,9 @@ export const ExpenseAllocationChart: React.FC<ExpenseAllocationChartProps> = ({ 
           </button>
           <button
             onClick={() => setPeriod('last_30_days')}
-            className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-all min-h-[36px] sm:min-h-[28px] ${
+            className={`px-2.5 py-1 text-xs font-medium rounded-[4px] transition-all min-h-[36px] sm:min-h-[28px] cursor-pointer ${
               period === 'last_30_days'
-                ? 'bg-violet-600 text-white shadow-sm'
+                ? 'bg-[#5B3BFF] text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
@@ -111,9 +111,9 @@ export const ExpenseAllocationChart: React.FC<ExpenseAllocationChartProps> = ({ 
           </button>
           <button
             onClick={() => setPeriod('all_time')}
-            className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-all min-h-[36px] sm:min-h-[28px] ${
+            className={`px-2.5 py-1 text-xs font-medium rounded-[4px] transition-all min-h-[36px] sm:min-h-[28px] cursor-pointer ${
               period === 'all_time'
-                ? 'bg-violet-600 text-white shadow-sm'
+                ? 'bg-[#5B3BFF] text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
@@ -124,7 +124,7 @@ export const ExpenseAllocationChart: React.FC<ExpenseAllocationChartProps> = ({ 
 
       <div className="min-h-[260px]">
         {isLoading ? (
-          <div className="h-64 flex items-center justify-center animate-pulse bg-slate-100 dark:bg-[#07080D]/40 rounded-2xl">
+          <div className="h-64 flex items-center justify-center animate-pulse bg-slate-100 dark:bg-[#07080D]/40 rounded-[4px]">
             <RefreshCw className="w-6 h-6 text-slate-400 dark:text-slate-600 animate-spin" />
           </div>
         ) : error ? (
@@ -182,7 +182,7 @@ export const ExpenseAllocationChart: React.FC<ExpenseAllocationChartProps> = ({ 
               {data.categories.map((cat, idx) => (
                 <div
                   key={cat.categoryId || idx}
-                  className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-[#07080D]/60 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-100 dark:hover:bg-[#07080D]/90 transition-colors text-xs"
+                  className="flex items-center justify-between p-2 rounded-[4px] bg-slate-50 dark:bg-[#07080D]/60 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-100 dark:hover:bg-[#07080D]/90 transition-colors text-xs"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span
@@ -204,7 +204,7 @@ export const ExpenseAllocationChart: React.FC<ExpenseAllocationChartProps> = ({ 
             </div>
           </div>
         ) : (
-          <div className="h-60 flex flex-col items-center justify-center border border-dashed border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 text-center bg-slate-50 dark:bg-[#07080D]/40">
+          <div className="h-60 flex flex-col items-center justify-center border border-dashed border-slate-200 dark:border-white/[0.08] rounded-[4px] p-6 text-center bg-slate-50 dark:bg-[#07080D]/40">
             <PieChartIcon className="w-8 h-8 text-slate-400 dark:text-slate-600 mb-2" />
             <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">No expenses logged for this timeframe.</p>
             <p className="text-[11px] text-slate-500 mt-1">

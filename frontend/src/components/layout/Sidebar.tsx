@@ -14,7 +14,6 @@ import {
   BarChart3,
   Bot,
   X,
-  Zap,
   Layers,
   Calendar,
   ArrowDownUp,
@@ -126,24 +125,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
         id="desktop-sidebar"
         style={{ height: '100dvh', maxHeight: '100dvh' }}
         className={cn(
-          'fixed lg:static top-0 bottom-0 left-0 z-50 w-72 h-[100dvh] max-h-[100dvh] shrink-0 bg-white border-r border-slate-200 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col overflow-hidden transition-transform duration-300 ease-in-out',
+          'fixed lg:static top-0 bottom-0 left-0 z-50 w-72 h-[100dvh] max-h-[100dvh] shrink-0 bg-white border-r border-slate-200 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col overflow-hidden transition-transform duration-300 ease-in-out relative',
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
+        {/* Subtle 20px architectural grid + slow vertical light shimmer wave */}
+        <div className="absolute inset-0 pointer-events-none select-none overflow-hidden z-0" aria-hidden="true">
+          <div className="absolute inset-0 sidebar-grid-bg" />
+          <div className="absolute inset-x-0 top-0 h-52 sidebar-shimmer-wave" />
+        </div>
+
         {/* Brand Header (Fixed) */}
         <div
           id="sidebar-header"
-          className="h-16 shrink-0 flex items-center justify-between px-6 border-b border-slate-200 dark:border-white/[0.07] bg-white dark:bg-[#0A0C13]"
+          className="relative z-10 h-16 shrink-0 flex items-center justify-between px-5 border-b border-slate-200/80 dark:border-white/[0.07] bg-white/75 dark:bg-[#0A0C13]/80 backdrop-blur-[2px]"
         >
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-violet-600 via-indigo-500 to-cyan-400 p-[1px] shadow-lg shadow-violet-500/20">
-              <div className="w-full h-full bg-slate-50 dark:bg-[#0A0C13] rounded-[11px] flex items-center justify-center">
-                <Zap className="w-5 h-5 text-violet-600 dark:text-cyan-400 fill-violet-600/20 dark:fill-cyan-400/20" />
-              </div>
+            <div className="w-9 h-9 rounded-[4px] bg-gradient-to-br from-[#5B3BFF] to-[#7452FF] flex items-center justify-center shadow-sm shadow-violet-600/30 border border-violet-400/30 shrink-0">
+              <svg
+                viewBox="0 0 24 24"
+                className="w-5 h-5 text-white"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M19 7h-1V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h13a2 2 0 0 0 2-2v-3h-3.5a2.5 2.5 0 0 1 0-5H21V9a2 2 0 0 0-2-2ZM6 5h9a1 1 0 0 1 1 1v1H6a1 1 0 1 1 0-2Zm15 7.5a1 1 0 0 1-1 1h-2.5a1 1 0 0 1 0-2H20a1 1 0 0 1 1 1Zm-3.5 0a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Z" />
+              </svg>
             </div>
             <div>
-              <span className="font-bold tracking-tight text-slate-900 dark:text-white text-base">FinTracker</span>
-              <span className="block text-[10px] uppercase font-mono tracking-widest text-violet-600 dark:text-violet-400 font-semibold">
+              <span className="font-bold tracking-tight text-slate-900 dark:text-white text-base leading-tight block">FinTracker</span>
+              <span className="block text-[10px] uppercase font-mono tracking-widest text-[#5B3BFF] dark:text-violet-400 font-semibold">
                 Wealth OS
               </span>
             </div>
@@ -151,7 +161,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="lg:hidden inline-flex items-center justify-center w-9 h-9 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+            className="lg:hidden inline-flex items-center justify-center w-9 h-9 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-[4px] hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
             title="Close navigation menu"
             aria-label="Close navigation menu"
           >
@@ -163,7 +173,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div
           id="sidebar-nav-container"
           style={{ flex: '1 1 0%', minHeight: 0, overflowY: 'auto' }}
-          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden sidebar-scroll px-4 py-4 space-y-5"
+          className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden sidebar-scroll px-3.5 py-4 space-y-5"
         >
           {/* Overview */}
           <div>
@@ -184,10 +194,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClose();
               }}
               className={cn(
-                'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px]',
+                'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px] hover:translate-x-1',
                 isNavViewActive(currentView, 'dashboard')
-                  ? 'bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.04] border border-transparent'
+                  ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
               )}
             >
               <LayoutDashboard
@@ -200,7 +210,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               />
               <span className="flex-1">Dashboard</span>
               {isNavViewActive(currentView, 'dashboard') && (
-                <span className="w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
+                <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
               )}
             </button>
           </div>
@@ -228,10 +238,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onClose();
                     }}
                     className={cn(
-                      'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px]',
+                      'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px] hover:translate-x-1',
                       isActive
-                        ? 'bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.04] border border-transparent'
+                        ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                     )}
                   >
                     <Icon
@@ -244,7 +254,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     />
                     <span className="flex-1">{item.label}</span>
                     {isActive && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
+                      <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
                     )}
                   </button>
                 );
@@ -274,10 +284,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onClose();
                     }}
                     className={cn(
-                      'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px]',
+                      'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px] hover:translate-x-1',
                       isActive
-                        ? 'bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.04] border border-transparent'
+                        ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                     )}
                   >
                     <Icon
@@ -290,7 +300,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     />
                     <span className="flex-1">{item.label}</span>
                     {isActive && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
+                      <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
                     )}
                   </button>
                 );
@@ -394,10 +404,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onClose();
                     }}
                     className={cn(
-                      'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px] relative',
+                      'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px] relative hover:translate-x-1',
                       isActive
-                        ? 'bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.04] border border-transparent'
+                        ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                     )}
                   >
                     {item.altId && (
@@ -413,7 +423,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     />
                     <span className="flex-1">{item.label}</span>
                     {isActive && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
+                      <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
                     )}
                   </button>
                 );
@@ -425,7 +435,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {['Stocks', 'Mutual Funds', 'ETFs', 'Gold / SGB', 'FD / RD', 'Bonds', 'SIP'].map((mod) => (
                     <span
                       key={mod}
-                      className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 dark:bg-white/[0.02] dark:text-slate-400/80 dark:border-white/[0.04] select-none"
+                      className="text-[10px] font-medium px-2 py-0.5 rounded-[4px] bg-slate-100 text-slate-600 border border-slate-200 dark:bg-white/[0.02] dark:text-slate-400/80 dark:border-white/[0.04] select-none"
                     >
                       {mod}
                     </span>
@@ -462,13 +472,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onClose();
                     }}
                     className={cn(
-                      'w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px]',
+                      'w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[4px] font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] hover:translate-x-1',
                       item.isPreview ? 'text-xs sm:min-h-[38px]' : 'text-sm sm:min-h-[40px]',
                       isActive
                         ? item.isPreview
                           ? 'bg-slate-100 text-slate-900 border border-slate-200 dark:bg-[#141724] dark:text-slate-200 dark:border-white/[0.1]'
-                          : 'bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.04] border border-transparent'
+                          : 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                     )}
                   >
                     <div className="flex items-center gap-3 truncate">
@@ -483,11 +493,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="truncate">{item.label}</span>
                     </div>
                     {item.isPreview ? (
-                      <span className="text-[9px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 dark:bg-[#141724] dark:text-slate-400 dark:border-white/[0.06] shrink-0">
+                      <span className="text-[9px] font-medium px-2 py-0.5 rounded-[4px] bg-slate-100 text-slate-600 border border-slate-200 dark:bg-[#141724] dark:text-slate-400 dark:border-white/[0.06] shrink-0">
                         Preview
                       </span>
                     ) : isActive ? (
-                      <span className="w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400 shrink-0" />
+                      <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400 shrink-0" />
                     ) : null}
                   </button>
                 );
@@ -517,10 +527,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onClose();
                     }}
                     className={cn(
-                      'w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px]',
+                      'w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px] hover:translate-x-1',
                       isActive
-                        ? 'bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.04] border border-transparent'
+                        ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                     )}
                   >
                     <div className="flex items-center gap-3 truncate">
@@ -535,11 +545,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="truncate">{item.label}</span>
                     </div>
                     {item.badge ? (
-                      <span className="text-[9px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 dark:bg-[#141724] dark:text-slate-400 dark:border-white/[0.06] shrink-0">
+                      <span className="text-[9px] font-medium px-2 py-0.5 rounded-[4px] bg-slate-100 text-slate-600 border border-slate-200 dark:bg-[#141724] dark:text-slate-400 dark:border-white/[0.06] shrink-0">
                         {item.badge}
                       </span>
                     ) : isActive ? (
-                      <span className="w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
+                      <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
                     ) : null}
                   </button>
                 );
@@ -549,12 +559,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Footer info (Fixed) */}
-        <div id="sidebar-footer" className="shrink-0 p-4 border-t border-slate-200 dark:border-white/[0.07] bg-slate-50 dark:bg-[#0A0C13]">
+        <div id="sidebar-footer" className="relative z-10 shrink-0 p-3.5 border-t border-slate-200/80 dark:border-white/[0.07] bg-white/75 dark:bg-[#0A0C13]/85 backdrop-blur-[2px]">
           <Card variant="default" padding="none" radius="2xl" className="p-3 text-xs text-slate-600 dark:text-slate-400">
             <div className="flex items-center justify-between text-slate-900 dark:text-slate-300 font-medium mb-1">
               <span>Database Engine</span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                </span>
                 PostgreSQL Active
               </span>
             </div>

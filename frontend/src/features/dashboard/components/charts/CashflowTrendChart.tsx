@@ -48,7 +48,7 @@ export const CashflowTrendChart: React.FC<CashflowTrendChartProps> = ({ currency
     if (active && payload && payload.length) {
       const point = payload[0].payload as IncomeExpenseTrendPoint;
       return (
-        <div className="surface-tooltip backdrop-blur-md p-3.5 rounded-xl text-left min-w-[200px]">
+        <div className="surface-tooltip backdrop-blur-md p-3.5 rounded-[4px] text-left min-w-[200px]">
           <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">{point.fullLabel || label}</p>
           <div className="space-y-1.5 text-xs">
             <div className="flex items-center justify-between gap-3">
@@ -111,7 +111,7 @@ export const CashflowTrendChart: React.FC<CashflowTrendChartProps> = ({ currency
 
       <div className="h-64 sm:h-72 w-full">
         {isLoading ? (
-          <div className="h-full flex items-center justify-center animate-pulse bg-slate-100 dark:bg-[#07080D]/40 rounded-2xl">
+          <div className="h-full flex items-center justify-center animate-pulse bg-slate-100 dark:bg-[#07080D]/40 rounded-[4px]">
             <RefreshCw className="w-6 h-6 text-slate-400 dark:text-slate-600 animate-spin" />
           </div>
         ) : error ? (
@@ -163,7 +163,7 @@ export const CashflowTrendChart: React.FC<CashflowTrendChartProps> = ({ currency
             </BarChart>
           </ResponsiveContainer>
         ) : (
-          <div className="h-full flex items-center justify-center border border-dashed border-slate-200 dark:border-white/[0.08] rounded-2xl bg-slate-50 dark:bg-[#07080D]/40">
+          <div className="h-full flex items-center justify-center border border-dashed border-slate-200 dark:border-white/[0.08] rounded-[4px] bg-slate-50 dark:bg-[#07080D]/40">
             <p className="text-xs text-slate-500 dark:text-slate-400">No cashflow data recorded yet.</p>
           </div>
         )}

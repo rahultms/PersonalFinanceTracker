@@ -342,7 +342,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
               >
                 Due Installments
                 {dueSips.length > 0 && (
-                  <span className="w-4 h-4 rounded-full bg-amber-500 text-black text-[10px] font-bold flex items-center justify-center">
+                  <span className="w-4 h-4 rounded-[4px] bg-amber-500 text-black text-[10px] font-bold flex items-center justify-center">
                     {dueSips.length}
                   </span>
                 )}

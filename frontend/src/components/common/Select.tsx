@@ -29,7 +29,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           id={selectId}
           aria-invalid={error ? true : undefined}
           className={cn(
-            'w-full bg-white dark:bg-[#0F1118] border rounded-xl py-2.5 px-3.5 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/40 min-h-[44px] sm:min-h-[40px] appearance-none cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 dark:disabled:bg-[#141724] dark:disabled:text-slate-400',
+            'w-full bg-white dark:bg-[#0F1118] border rounded-[4px] py-2.5 px-3.5 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/40 min-h-[44px] sm:min-h-[40px] appearance-none cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 dark:disabled:bg-[#141724] dark:disabled:text-slate-400',
             error
               ? 'border-rose-500/80 dark:border-rose-500/70 focus:border-rose-500 focus:ring-rose-500/30'
               : 'border-slate-200 dark:border-white/[0.08] hover:border-slate-300 dark:hover:border-white/[0.16] focus:border-violet-500/80',

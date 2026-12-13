@@ -221,7 +221,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
               Safely backup your full wealth ledger or import records with pre-commit validation, duplicate detection, and atomic rollback.
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 px-3 py-1.5 rounded-full self-start font-medium">
+          <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 px-3 py-1.5 rounded-[4px] self-start font-medium">
             <ShieldCheck className="w-4 h-4" />
             <span>ACID Rollback Protected</span>
           </div>
@@ -345,7 +345,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
               className="hidden"
             />
             <div className="flex flex-col items-center justify-center space-y-3">
-              <div className="w-12 h-12 rounded-full bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400">
+              <div className="w-12 h-12 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400">
                 <Upload className="w-6 h-6" />
               </div>
               <div>

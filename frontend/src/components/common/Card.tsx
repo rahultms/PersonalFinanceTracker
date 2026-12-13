@@ -43,9 +43,9 @@ const paddingClasses: Record<CardPadding, string> = {
 };
 
 const radiusClasses: Record<CardRadius, string> = {
-  xl: 'rounded-xl',
-  '2xl': 'rounded-2xl',
-  '3xl': 'rounded-3xl',
+  xl: 'rounded-[4px]',
+  '2xl': 'rounded-[4px]',
+  '3xl': 'rounded-[4px]',
 };
 
 export const Card = React.forwardRef<HTMLDivElement, CardProps>(

@@ -43,7 +43,7 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
         role="group"
         aria-label="Theme selection"
         className={cn(
-          'flex items-center p-0.5 rounded-xl bg-slate-100 border-slate-200 dark:bg-[#0F1118] dark:border-white/[0.08] border transition-colors',
+          'flex items-center p-0.5 rounded-[4px] bg-slate-100 border-slate-200 dark:bg-[#0F1118] dark:border-white/[0.08] border transition-colors',
           className
         )}
       >
@@ -66,9 +66,9 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
                   : `${opt.label} theme`
               }
               className={cn(
-                'relative flex items-center justify-center p-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer min-h-[32px] min-w-[32px]',
+                'relative flex items-center justify-center p-1.5 rounded-[4px] text-xs font-medium transition-all duration-150 cursor-pointer min-h-[32px] min-w-[32px]',
                 isSelected
-                  ? 'bg-violet-600 text-white shadow-sm shadow-violet-600/30'
+                  ? 'bg-[#5B3BFF] text-white shadow-xs shadow-violet-600/30'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05]'
               )}
             >
@@ -93,13 +93,13 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
         onClick={() => setIsOpen(!isOpen)}
         aria-label="Select color theme"
         aria-expanded={isOpen}
-        className="flex items-center justify-center p-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 hover:text-slate-900 dark:bg-[#0F1118] dark:border-white/[0.08] dark:text-slate-300 dark:hover:text-white transition-colors cursor-pointer min-h-[40px] min-w-[40px]"
+        className="flex items-center justify-center p-2 rounded-[4px] bg-slate-100 border border-slate-200 text-slate-700 hover:text-slate-900 dark:bg-[#0F1118] dark:border-white/[0.08] dark:text-slate-300 dark:hover:text-white transition-colors cursor-pointer min-h-[40px] min-w-[40px]"
       >
         <ActiveIcon className="w-4 h-4" />
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-40 rounded-2xl bg-white border border-slate-200 dark:bg-[#0F1118] dark:border-white/[0.1] shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+        <div className="absolute right-0 mt-2 w-40 rounded-[4px] bg-white border border-slate-200 dark:bg-[#0F1118] dark:border-white/[0.1] shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
           <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Appearance
           </p>
@@ -119,7 +119,7 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
                     setIsOpen(false);
                   }}
                   className={cn(
-                    'w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer text-left',
+                    'w-full flex items-center justify-between px-2.5 py-2 rounded-[4px] text-xs font-medium transition-colors cursor-pointer text-left',
                     isSelected
                       ? 'bg-violet-50 text-violet-700 font-semibold dark:bg-violet-600/15 dark:text-violet-300'
                       : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.05]'

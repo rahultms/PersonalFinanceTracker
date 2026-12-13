@@ -34,26 +34,26 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
     const sizeStyles: Record<'sm' | 'md' | 'lg' | 'icon', string> = {
       sm: isSquareIconButton
-        ? 'h-8 w-8 p-0 rounded-xl min-h-[32px] min-w-[32px]'
-        : 'text-xs px-3.5 py-2 rounded-xl gap-1.5 min-h-[36px] sm:min-h-[32px]',
+        ? 'h-8 w-8 p-0 rounded-[4px] min-h-[32px] min-w-[32px]'
+        : 'text-xs px-3.5 py-2 rounded-[4px] gap-1.5 min-h-[36px] sm:min-h-[32px]',
       md: isSquareIconButton
-        ? 'h-10 w-10 p-0 rounded-xl min-h-[40px] min-w-[40px]'
-        : 'text-sm px-4 py-2.5 rounded-xl gap-2 min-h-[44px] sm:min-h-[40px]',
+        ? 'h-10 w-10 p-0 rounded-[4px] min-h-[40px] min-w-[40px]'
+        : 'text-sm px-4 py-2.5 rounded-[4px] gap-2 min-h-[44px] sm:min-h-[40px]',
       lg: isSquareIconButton
-        ? 'h-12 w-12 p-0 rounded-xl min-h-[48px] min-w-[48px]'
-        : 'text-base px-6 py-3.5 rounded-xl gap-2.5 min-h-[48px]',
-      icon: 'h-9 w-9 p-0 rounded-xl min-h-[36px] min-w-[36px]',
+        ? 'h-12 w-12 p-0 rounded-[4px] min-h-[48px] min-w-[48px]'
+        : 'text-base px-6 py-3.5 rounded-[4px] gap-2.5 min-h-[48px]',
+      icon: 'h-9 w-9 p-0 rounded-[4px] min-h-[36px] min-w-[36px]',
     };
 
     const variantStyles = {
       primary:
-        'bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white shadow-lg shadow-violet-600/25 focus:ring-violet-500 border border-violet-400/30',
+        'bg-gradient-to-r from-[#5B3BFF] to-[#7452FF] hover:from-[#5031F2] hover:to-[#6946FA] text-white shadow-sm shadow-violet-600/25 focus:ring-violet-500 border border-violet-500/30',
       secondary:
         'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 dark:bg-[#141724] dark:hover:bg-[#1a1e30] dark:text-slate-100 dark:border-white/[0.08] hover:border-violet-500/30 focus:ring-slate-500 border',
       outline:
         'border border-slate-300 text-slate-700 hover:border-violet-500/40 hover:bg-violet-600/10 dark:border-white/[0.12] dark:text-slate-200 focus:ring-violet-500 bg-transparent',
       danger:
-        'bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 text-white shadow-lg shadow-rose-600/20 focus:ring-rose-500 border border-rose-400/30',
+        'bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 text-white shadow-sm shadow-rose-600/20 focus:ring-rose-500 border border-rose-400/30',
       ghost:
         'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/[0.06] focus:ring-violet-500 bg-transparent',
       glass:

@@ -178,7 +178,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             ? `Notifications (${unreadCount} unread)`
             : 'Notifications'
         }
-        className={`relative p-2 rounded-xl border transition-all cursor-pointer min-h-[40px] min-w-[40px] flex items-center justify-center ${
+        className={`relative p-2 rounded-[4px] border transition-all cursor-pointer min-h-[40px] min-w-[40px] flex items-center justify-center ${
           isOpen
             ? 'bg-violet-50 border-violet-300 text-violet-700 dark:bg-[#151824] dark:border-violet-500/50 dark:text-white'
             : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-violet-400 hover:bg-slate-50 dark:bg-[#0F1118] dark:border-white/[0.08] dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#151824]'
@@ -188,7 +188,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         {unreadCount > 0 && (
           <span
             id="notification-unread-badge"
-            className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-violet-600 text-white text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-[#07080D] shadow-sm animate-in zoom-in-50 duration-150"
+            className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-[4px] bg-[#5B3BFF] text-white text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-[#07080D] shadow-sm animate-in zoom-in-50 duration-150"
           >
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
@@ -214,7 +214,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Notifications</h2>
               {unreadCount > 0 && (
-                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30">
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded-[4px] bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30">
                   {unreadCount} new
                 </span>
               )}
@@ -227,7 +227,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                   id="mark-all-read-btn"
                   onClick={handleMarkAllRead}
                   disabled={isMarkingAll}
-                  className="inline-flex flex-row items-center justify-center gap-1 whitespace-nowrap text-xs text-violet-600 hover:text-violet-700 hover:bg-violet-50 dark:text-violet-400 dark:hover:text-violet-300 dark:hover:bg-white/[0.05] transition-colors px-2 py-1 rounded-lg disabled:opacity-50 cursor-pointer"
+                  className="inline-flex flex-row items-center justify-center gap-1 whitespace-nowrap text-xs text-violet-600 hover:text-violet-700 hover:bg-violet-50 dark:text-violet-400 dark:hover:text-violet-300 dark:hover:bg-white/[0.05] transition-colors px-2 py-1 rounded-[4px] disabled:opacity-50 cursor-pointer"
                   title="Mark all notifications as read"
                 >
                   <CheckCheck className="w-3.5 h-3.5 shrink-0" />
@@ -237,7 +237,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
               <button
                 type="button"
                 onClick={() => fetchNotifications()}
-                className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-[4px] text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
                 title="Refresh notifications"
                 aria-label="Refresh notifications"
               >
@@ -270,7 +270,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                 id="notifications-empty-state"
                 className="py-12 px-4 flex flex-col items-center justify-center text-center"
               >
-                <div className="w-10 h-10 rounded-2xl bg-slate-100 border border-slate-200 dark:bg-[#151824] dark:border-white/[0.08] flex items-center justify-center text-slate-500 dark:text-slate-400 mb-3">
+                <div className="w-10 h-10 rounded-[4px] bg-slate-100 border border-slate-200 dark:bg-[#151824] dark:border-white/[0.08] flex items-center justify-center text-slate-500 dark:text-slate-400 mb-3">
                   <Bell className="w-5 h-5 opacity-70" />
                 </div>
                 <p className="text-xs font-medium text-slate-800 dark:text-slate-200">No notifications yet</p>
@@ -288,7 +288,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                     key={notif.id}
                     id={`notification-item-${notif.id}`}
                     onClick={(e) => handleMarkOne(e, notif.id, notif.isRead)}
-                    className={`group relative p-3 rounded-xl transition-all cursor-pointer flex gap-3 items-start ${
+                    className={`group relative p-3 rounded-[4px] transition-all cursor-pointer flex gap-3 items-start ${
                       !notif.isRead
                         ? 'bg-violet-50/70 border border-violet-200 dark:bg-violet-500/[0.07] dark:border-violet-500/20'
                         : 'hover:bg-slate-50 dark:hover:bg-white/[0.03] border border-transparent'
@@ -296,7 +296,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                   >
                     {/* Event Icon */}
                     <div
-                      className={`w-8 h-8 rounded-xl flex-shrink-0 flex items-center justify-center border mt-0.5 ${
+                      className={`w-8 h-8 rounded-[4px] flex-shrink-0 flex items-center justify-center border mt-0.5 ${
                         isFailed
                           ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/25 dark:text-amber-400'
                           : isSuccess
@@ -339,7 +339,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                     <button
                       type="button"
                       onClick={(e) => handleMarkOne(e, notif.id, notif.isRead)}
-                      className={`inline-flex items-center justify-center w-7 h-7 rounded-lg transition-colors flex-shrink-0 opacity-70 hover:opacity-100 cursor-pointer ${
+                      className={`inline-flex items-center justify-center w-7 h-7 rounded-[4px] transition-colors flex-shrink-0 opacity-70 hover:opacity-100 cursor-pointer ${
                         notif.isRead
                           ? 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05]'
                           : 'text-violet-600 hover:text-violet-700 hover:bg-violet-100 dark:text-violet-400 dark:hover:text-white dark:hover:bg-violet-500/20'

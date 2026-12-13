@@ -449,25 +449,25 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                     {/* Status Badge */}
                     <div>
                       {isCompleted ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-[4px] bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
                           <CheckCircle2 className="w-3 h-3" />
                           Achieved
                         </span>
                       ) : isPaused ? (
-                        <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
+                        <span className="text-[11px] font-medium px-2.5 py-1 rounded-[4px] bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
                           Paused
                         </span>
                       ) : isArchived ? (
-                        <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-500/15 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-500/30">
+                        <span className="text-[11px] font-medium px-2.5 py-1 rounded-[4px] bg-slate-100 dark:bg-slate-500/15 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-500/30">
                           Archived
                         </span>
                       ) : goal.isOverdue ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-[4px] bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30">
                           <AlertCircle className="w-3 h-3" />
                           Overdue
                         </span>
                       ) : (
-                        <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30">
+                        <span className="text-[11px] font-medium px-2.5 py-1 rounded-[4px] bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30">
                           Active
                         </span>
                       )}

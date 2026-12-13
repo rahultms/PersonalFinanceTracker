@@ -66,8 +66,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   };
 
   return (
-    <div className="flex flex-col items-center justify-center p-8 sm:p-12 text-center rounded-2xl border border-dashed border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#0F1118] shadow-sm my-4">
-      <div className="w-14 h-14 rounded-2xl bg-slate-50 dark:bg-[#151824] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center text-slate-600 dark:text-slate-300 mb-4 shadow-xs">
+    <div className="flex flex-col items-center justify-center p-8 sm:p-12 text-center rounded-[4px] border border-dashed border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#0F1118] shadow-sm my-4">
+      <div className="w-14 h-14 rounded-[4px] bg-slate-50 dark:bg-[#151824] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center text-slate-600 dark:text-slate-300 mb-4 shadow-xs">
         {renderIcon()}
       </div>
       <h4 className="text-base font-semibold text-slate-900 dark:text-white tracking-tight">{title}</h4>

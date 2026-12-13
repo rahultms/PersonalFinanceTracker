@@ -4,7 +4,6 @@ import { api } from '../../../services/api.ts';
 import { DashboardSummary } from '../../../types/index.ts';
 import { formatCurrency, formatDate } from '../../../utils/formatters.ts';
 import { Button } from '../../../components/common/Button.tsx';
-import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
 import { NetWorthChart } from '../components/charts/NetWorthChart.tsx';
 import { CashflowTrendChart } from '../components/charts/CashflowTrendChart.tsx';
@@ -119,33 +118,47 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Primary Net Worth Hero Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-white via-white to-slate-50 dark:from-[#0F1118] dark:via-[#121522] dark:to-[#0A0C14] border border-slate-200/90 dark:border-white/[0.09] p-6 sm:p-8 shadow-md shadow-slate-900/5 dark:shadow-2xl">
+      <div className="relative overflow-hidden rounded-[4px] hero-networth-surface p-6 sm:p-7">
         {/* Subtle finance animated background decoration with reduced motion support */}
         <NetWorthBackgroundDecoration />
 
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="text-xs font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+            <div className="flex items-center gap-2.5 mb-2">
+              <span className="text-xs font-semibold tracking-wide text-white/90">
                 Dynamic Net Worth
               </span>
-              <Badge variant="violet" size="sm" title="Synchronized with latest market closing prices & mutual fund NAVs">
+              <span
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-[4px] bg-white/15 text-white border border-white/20 backdrop-blur-xs select-none"
+                title="Synchronized with latest market closing prices & mutual fund NAVs"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
                 Daily Sync
-              </Badge>
+              </span>
             </div>
             <div className="flex items-baseline gap-3">
               <h2
-                className={`text-3xl sm:text-4xl md:text-5xl font-black tracking-tight font-mono ${
-                  isNetWorthPositive ? 'text-slate-900 dark:text-white' : 'text-rose-600 dark:text-rose-400'
+                className={`text-3xl sm:text-4xl md:text-[42px] font-extrabold tracking-tight font-mono tabular-nums leading-tight ${
+                  isNetWorthPositive ? 'text-white' : 'text-rose-200'
                 }`}
               >
                 {formatCurrency(summary.netWorth, currency)}
               </h2>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 flex flex-wrap items-center gap-2">
-              <span className="text-slate-600 dark:text-slate-300">Gross Assets: <strong className="font-semibold text-emerald-600 dark:text-emerald-400 font-mono">{formatCurrency(summary.totalAssets, currency)}</strong></span>
-              <span>•</span>
-              <span className="text-slate-600 dark:text-slate-300">Effective Liabilities: <strong className="font-semibold text-rose-600 dark:text-rose-400 font-mono">{formatCurrency(summary.totalLiabilities, currency)}</strong></span>
+            <p className="text-xs text-white/85 mt-2.5 flex flex-wrap items-center gap-2 font-medium">
+              <span>
+                Gross Assets:{' '}
+                <strong className="font-semibold text-white font-mono tabular-nums">
+                  {formatCurrency(summary.totalAssets, currency)}
+                </strong>
+              </span>
+              <span className="text-white/50">•</span>
+              <span>
+                Effective Liabilities:{' '}
+                <strong className="font-semibold text-white font-mono tabular-nums">
+                  {formatCurrency(summary.totalLiabilities, currency)}
+                </strong>
+              </span>
             </p>
           </div>
 
@@ -155,8 +168,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={() => onOpenTransactionModal('INCOME')}
               size="sm"
               variant="glass"
-              leftIcon={<ArrowDownLeft className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-              className="border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 min-h-[44px] sm:min-h-[38px]"
+              leftIcon={<ArrowDownLeft className="w-4 h-4 text-[#5B3BFF]" />}
+              className="bg-white hover:bg-white/95 text-[#5B3BFF] dark:bg-white dark:hover:bg-white/95 dark:text-[#4B2AE8] border border-white shadow-sm font-semibold min-h-[42px] sm:min-h-[38px] px-4"
             >
               + Income
             </Button>
@@ -164,8 +177,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={() => onOpenTransactionModal('EXPENSE')}
               size="sm"
               variant="glass"
-              leftIcon={<ArrowUpRight className="w-4 h-4 text-rose-600 dark:text-rose-400" />}
-              className="border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 min-h-[44px] sm:min-h-[38px]"
+              leftIcon={<ArrowUpRight className="w-4 h-4 text-white" />}
+              className="bg-[#0F1118]/30 hover:bg-[#0F1118]/45 text-white dark:bg-[#07080D]/35 dark:hover:bg-[#07080D]/50 dark:text-white border border-white/20 hover:border-white/35 shadow-none font-semibold min-h-[42px] sm:min-h-[38px] px-4"
             >
               + Expense
             </Button>
@@ -173,8 +186,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={() => onOpenTransactionModal('TRANSFER')}
               size="sm"
               variant="glass"
-              leftIcon={<ArrowLeftRight className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />}
-              className="border-cyan-500/30 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/10 min-h-[44px] sm:min-h-[38px]"
+              leftIcon={<ArrowLeftRight className="w-4 h-4 text-white" />}
+              className="bg-[#0F1118]/30 hover:bg-[#0F1118]/45 text-white dark:bg-[#07080D]/35 dark:hover:bg-[#07080D]/50 dark:text-white border border-white/20 hover:border-white/35 shadow-none font-semibold min-h-[42px] sm:min-h-[38px] px-4"
             >
               Transfer
             </Button>
@@ -200,11 +213,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 label="Total Assets explanation"
               />
             </div>
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 group-hover:scale-105 transition-transform">
+            <div className="w-8 h-8 rounded-[4px] bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 group-hover:scale-105 transition-transform">
               <Building2 className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-mono tracking-tight">
+          <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums tracking-tight">
             {formatCurrency(summary.totalAssets, currency)}
           </p>
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
@@ -229,11 +242,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 label="Total Liabilities explanation"
               />
             </div>
-            <div className="w-8 h-8 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-600 dark:text-rose-400 group-hover:scale-105 transition-transform">
+            <div className="w-8 h-8 rounded-[4px] bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-600 dark:text-rose-400 group-hover:scale-105 transition-transform">
               <FileSpreadsheet className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-mono tracking-tight">
+          <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums tracking-tight">
             {formatCurrency(summary.totalLiabilities, currency)}
           </p>
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
@@ -258,11 +271,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 label="Monthly Income explanation"
               />
             </div>
-            <div className="w-8 h-8 rounded-xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400 group-hover:scale-105 transition-transform">
+            <div className="w-8 h-8 rounded-[4px] bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400 group-hover:scale-105 transition-transform">
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tracking-tight">
+          <p className="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums tracking-tight">
             +{formatCurrency(summary.monthlyIncome, currency)}
           </p>
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
@@ -288,11 +301,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 align="right"
               />
             </div>
-            <div className="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-600 dark:text-cyan-400 group-hover:scale-105 transition-transform">
+            <div className="w-8 h-8 rounded-[4px] bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-600 dark:text-cyan-400 group-hover:scale-105 transition-transform">
               <TrendingDown className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono tracking-tight">
+          <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono tabular-nums tracking-tight">
             -{formatCurrency(summary.monthlyExpenses, currency)}
           </p>
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
@@ -327,7 +340,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           {summary.recentTransactions.length === 0 ? (
-            <div className="p-8 text-center border border-dashed border-slate-200 dark:border-white/[0.08] rounded-2xl">
+            <div className="p-8 text-center border border-dashed border-slate-200 dark:border-white/[0.08] rounded-[4px]">
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">No transactions recorded yet.</p>
               <Button onClick={() => onOpenTransactionModal('INCOME')} size="sm">
                 Add First Transaction
@@ -342,11 +355,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 return (
                   <div
                     key={tx.id}
-                    className="py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-white/[0.03] px-2 rounded-xl transition-colors"
+                    className="py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-white/[0.03] px-2.5 rounded-[4px] transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                        className={`w-9 h-9 rounded-[4px] flex items-center justify-center shrink-0 border ${
                           isIncome
                             ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                             : isTransfer
@@ -377,7 +390,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                     <div className="text-right shrink-0">
                       <p
-                        className={`text-sm font-bold font-mono ${
+                        className={`text-sm font-bold font-mono tabular-nums ${
                           isIncome
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : isTransfer
@@ -390,10 +403,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </p>
                       {tx.categoryName && (
                         <span
-                          className="inline-block text-[10px] px-2 py-0.5 rounded-md font-medium mt-0.5"
+                          className="inline-block text-[10px] px-2 py-0.5 rounded-[4px] font-medium mt-0.5"
                           style={{
-                            backgroundColor: `${tx.categoryColor || '#8B5CF6'}15`,
-                            color: tx.categoryColor || '#A78BFA',
+                            backgroundColor: `${tx.categoryColor || '#5B3BFF'}15`,
+                            color: tx.categoryColor || '#5B3BFF',
                           }}
                         >
                           {tx.categoryName}

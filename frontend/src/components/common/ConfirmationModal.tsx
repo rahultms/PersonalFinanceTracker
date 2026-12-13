@@ -73,7 +73,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
     <Modal isOpen={isOpen} onClose={isLoading ? () => {} : onClose} title={title} maxWidth="md">
       <div className="space-y-5 text-left">
         <div className="flex items-start gap-4">
-          <div className="w-10 h-10 rounded-2xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center shrink-0 mt-0.5">
+          <div className="w-10 h-10 rounded-[4px] bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center shrink-0 mt-0.5">
             {getIcon()}
           </div>
           <div className="flex-1 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">

@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+@theme {
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --radius-2xl: 4px;
+  --radius-3xl: 4px;
+}
+
 @variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
 @variant light (&:where([data-theme="light"], [data-theme="light"] *, .light, .light *));
 
@@ -45,7 +54,7 @@
   --shadow-elevated: 0 20px 40px -12px rgba(0, 0, 0, 0.8);
 
   /* Brand & Semantic Accents */
-  --accent-violet: #8b5cf6;
+  --accent-violet: #6d4bff;
   --accent-cyan: #06b6d4;
   --color-positive: #10b981;
   --color-negative: #f43f5e;
@@ -60,19 +69,19 @@
 [data-theme="light"],
 .light {
   /* App & Card Surfaces */
-  --bg-app: #f8fafc;
-  --bg-app-rgb: 248, 250, 252;
+  --bg-app: #f8f9fc;
+  --bg-app-rgb: 248, 249, 252;
   --bg-surface: #ffffff;
   --bg-card: #ffffff;
   --bg-card-elevated: #ffffff;
   --bg-surface-elevated: #f1f5f9;
-  --bg-card-subtle: #f8fafc;
-  --bg-card-hover: #f8fafc;
+  --bg-card-subtle: #f8f9fc;
+  --bg-card-hover: #fbfcfe;
   --bg-surface-card: #ffffff;
   --bg-sidebar: #ffffff;
-  --bg-header: rgba(255, 255, 255, 0.92);
+  --bg-header: rgba(255, 255, 255, 0.94);
   --bg-modal: #ffffff;
-  --bg-modal-header: #f8fafc;
+  --bg-modal-header: #f8f9fc;
   --bg-input: #ffffff;
   --bg-input-disabled: #f1f5f9;
   --bg-tooltip: #ffffff;
@@ -85,20 +94,20 @@
   --text-subtle: #94a3b8;
 
   /* Borders */
-  --border-default: rgba(15, 23, 42, 0.09);
-  --border-subtle: rgba(15, 23, 42, 0.06);
-  --border-strong: rgba(15, 23, 42, 0.16);
-  --border-hover: rgba(124, 58, 237, 0.32);
+  --border-default: rgba(15, 23, 42, 0.08);
+  --border-subtle: rgba(15, 23, 42, 0.055);
+  --border-strong: rgba(15, 23, 42, 0.15);
+  --border-hover: rgba(91, 59, 255, 0.35);
   --border-input: #cbd5e1;
   --border-tooltip: rgba(15, 23, 42, 0.12);
 
   /* Shadows */
-  --shadow-card: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
-  --shadow-card-hover: 0 8px 20px -6px rgba(15, 23, 42, 0.09), 0 2px 6px -2px rgba(15, 23, 42, 0.05);
-  --shadow-elevated: 0 20px 30px -10px rgba(15, 23, 42, 0.12), 0 8px 12px -6px rgba(15, 23, 42, 0.05);
+  --shadow-card: 0 1px 2px 0 rgba(15, 23, 42, 0.04), 0 1px 1px -1px rgba(15, 23, 42, 0.03);
+  --shadow-card-hover: 0 6px 18px -6px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
+  --shadow-elevated: 0 18px 28px -10px rgba(15, 23, 42, 0.12), 0 8px 12px -6px rgba(15, 23, 42, 0.05);
 
   /* Brand & Semantic Accents */
-  --accent-violet: #7c3aed;
+  --accent-violet: #5b3bff;
   --accent-cyan: #0891b2;
   --color-positive: #059669;
   --color-negative: #e11d48;
@@ -431,6 +440,195 @@ html, body {
   will-change: transform, opacity;
 }
 
+/* ============================================================================
+   Sidebar 20px Architectural Grid, Vertical Shimmer Wave & Royal-Violet Active
+   ============================================================================ */
+.sidebar-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(91, 59, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(91, 59, 255, 0.055) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+[data-theme="dark"] .sidebar-grid-bg,
+.dark .sidebar-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+@keyframes sidebarShimmerWave {
+  0% {
+    transform: translate3d(0, -100%, 0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 220%, 0);
+    opacity: 0;
+  }
+}
+
+.sidebar-shimmer-wave {
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(91, 59, 255, 0.045) 35%,
+    rgba(116, 82, 255, 0.09) 50%,
+    rgba(91, 59, 255, 0.045) 65%,
+    transparent 100%
+  );
+  animation: sidebarShimmerWave 10s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+[data-theme="dark"] .sidebar-shimmer-wave,
+.dark .sidebar-shimmer-wave {
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(99, 102, 241, 0.04) 35%,
+    rgba(139, 92, 246, 0.11) 50%,
+    rgba(99, 102, 241, 0.04) 65%,
+    transparent 100%
+  );
+}
+
+/* Vibrant royal-violet active navigation state matching FinTracker Fintech UI */
+.sidebar-nav-active {
+  background: linear-gradient(90deg, #5b3bff 0%, #7452ff 100%) !important;
+  color: #ffffff !important;
+  border-color: rgba(116, 82, 255, 0.65) !important;
+  box-shadow: 0 6px 16px -6px rgba(91, 59, 255, 0.55) !important;
+}
+
+.sidebar-nav-active svg {
+  color: #ffffff !important;
+}
+
+.sidebar-nav-active .sidebar-active-dot {
+  background-color: #ffffff !important;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.75) !important;
+}
+
+/* ============================================================================
+   Dynamic Net Worth Hero Royal-Violet Surface & Finance Background Animations
+   ============================================================================ */
+.hero-networth-surface {
+  background: linear-gradient(122deg, #4b2ae8 0%, #5b3bff 46%, #6f4cff 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 14px 32px -14px rgba(75, 42, 232, 0.45);
+}
+
+[data-theme="dark"] .hero-networth-surface,
+.dark .hero-networth-surface {
+  background: linear-gradient(122deg, #3e1fd6 0%, #5232eb 48%, #6744f7 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 18px 36px -14px rgba(45, 20, 165, 0.65);
+}
+
+@keyframes heroSheenSweep {
+  0% {
+    transform: translate3d(-110%, -35%, 0) rotate(22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.22;
+  }
+  42% {
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(180%, 35%, 0) rotate(22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes heroDashFlow {
+  0% {
+    stroke-dashoffset: 48;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes heroBarPulse {
+  0%, 100% {
+    transform: scaleY(0.84);
+    opacity: 0.14;
+  }
+  50% {
+    transform: scaleY(1.06);
+    opacity: 0.26;
+  }
+}
+
+@keyframes heroBeaconRing {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+}
+
+@keyframes heroFloatAccent {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.24;
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+    opacity: 0.38;
+  }
+}
+
+.hero-sheen-sweep {
+  animation: heroSheenSweep 12s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.hero-dash-flow {
+  animation: heroDashFlow 6s linear infinite;
+}
+
+.hero-bar {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: heroBarPulse 5.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.hero-beacon-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: heroBeaconRing 2.6s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.hero-float-1 {
+  animation: heroFloatAccent 7s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.hero-float-2 {
+  animation: heroFloatAccent 8.5s ease-in-out 1.6s infinite;
+  will-change: transform, opacity;
+}
+
 /* Strictly respect user's motion preferences */
 @media (prefers-reduced-motion: reduce) {
   .aurora-orb-1,
@@ -443,7 +641,14 @@ html, body {
   .fintech-dot-2,
   .fintech-dot-3,
   .networth-bg-wave,
-  .networth-bg-pulse {
+  .networth-bg-pulse,
+  .sidebar-shimmer-wave,
+  .hero-sheen-sweep,
+  .hero-dash-flow,
+  .hero-bar,
+  .hero-beacon-ring,
+  .hero-float-1,
+  .hero-float-2 {
     animation: none !important;
     transform: none !important;
   }

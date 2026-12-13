@@ -185,7 +185,7 @@ export const Modal: React.FC<ModalProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 15 }}
             transition={{ type: 'spring', duration: 0.3 }}
-            className={`relative w-full ${maxWStyles[effectiveSize]} bg-white dark:bg-[#0F1118] border border-slate-200 dark:border-white/[0.09] rounded-3xl shadow-2xl shadow-slate-900/15 dark:shadow-black/80 overflow-hidden z-10 my-8`}
+            className={`relative w-full ${maxWStyles[effectiveSize]} bg-white dark:bg-[#0F1118] border border-slate-200 dark:border-white/[0.09] rounded-[4px] shadow-2xl shadow-slate-900/15 dark:shadow-black/80 overflow-hidden z-10 my-8`}
           >
             {/* Header */}
             <div className="flex items-start justify-between p-5 sm:p-6 border-b border-slate-200/90 dark:border-white/[0.07] bg-slate-50/90 dark:bg-[#141724]/70">
@@ -196,7 +196,7 @@ export const Modal: React.FC<ModalProps> = ({
               <button
                 type="button"
                 onClick={() => onCloseRef.current()}
-                className="inline-flex items-center justify-center w-9 h-9 shrink-0 text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.08] rounded-xl transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center w-9 h-9 shrink-0 text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.08] rounded-[4px] transition-colors cursor-pointer"
                 title="Close modal"
                 aria-label="Close modal"
               >

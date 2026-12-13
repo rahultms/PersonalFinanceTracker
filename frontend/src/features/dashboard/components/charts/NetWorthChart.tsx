@@ -57,7 +57,7 @@ export const NetWorthChart: React.FC<NetWorthChartProps> = ({ currency }) => {
     if (active && payload && payload.length) {
       const point = payload[0].payload;
       return (
-        <div className="surface-tooltip backdrop-blur-md p-3.5 rounded-xl text-left min-w-[190px]">
+        <div className="surface-tooltip backdrop-blur-md p-3.5 rounded-[4px] text-left min-w-[190px]">
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">{point.fullDate || label}</p>
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-3">
@@ -94,7 +94,7 @@ export const NetWorthChart: React.FC<NetWorthChartProps> = ({ currency }) => {
             <h3 className="text-base font-semibold text-slate-900 dark:text-white tracking-tight">Net Worth Velocity & Allocation</h3>
             {trendData && activeTab === 'TREND' && (
               <span
-                className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${
+                className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-[4px] ${
                   trendData.isPositive
                     ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
                     : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
@@ -118,12 +118,12 @@ export const NetWorthChart: React.FC<NetWorthChartProps> = ({ currency }) => {
 
         {/* Action Controls */}
         <div className="flex items-center gap-2 self-start sm:self-auto">
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#07080D]/80 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08]">
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#07080D]/80 p-1 rounded-[4px] border border-slate-200 dark:border-white/[0.08]">
             <button
               onClick={() => setActiveTab('TREND')}
-              className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 min-h-[36px] sm:min-h-[28px] ${
+              className={`px-2.5 py-1 text-xs font-medium rounded-[4px] transition-all flex items-center gap-1.5 min-h-[36px] sm:min-h-[28px] cursor-pointer ${
                 activeTab === 'TREND'
-                  ? 'bg-violet-600 text-white shadow-sm'
+                  ? 'bg-[#5B3BFF] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
@@ -132,9 +132,9 @@ export const NetWorthChart: React.FC<NetWorthChartProps> = ({ currency }) => {
             </button>
             <button
               onClick={() => setActiveTab('ALLOCATION')}
-              className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 min-h-[36px] sm:min-h-[28px] ${
+              className={`px-2.5 py-1 text-xs font-medium rounded-[4px] transition-all flex items-center gap-1.5 min-h-[36px] sm:min-h-[28px] cursor-pointer ${
                 activeTab === 'ALLOCATION'
-                  ? 'bg-violet-600 text-white shadow-sm'
+                  ? 'bg-[#5B3BFF] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
@@ -144,12 +144,12 @@ export const NetWorthChart: React.FC<NetWorthChartProps> = ({ currency }) => {
           </div>
 
           {activeTab === 'TREND' && (
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#07080D]/80 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08]">
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#07080D]/80 p-1 rounded-[4px] border border-slate-200 dark:border-white/[0.08]">
               <button
                 onClick={() => setPeriod('6M')}
-                className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-all min-h-[36px] sm:min-h-[28px] ${
+                className={`px-2.5 py-1 text-xs font-medium rounded-[4px] transition-all min-h-[36px] sm:min-h-[28px] cursor-pointer ${
                   period === '6M'
-                    ? 'bg-white dark:bg-[#181B26] text-slate-900 dark:text-white border border-slate-200 dark:border-white/[0.1] shadow-sm'
+                    ? 'bg-white dark:bg-[#181B26] text-slate-900 dark:text-white border border-slate-200 dark:border-white/[0.1] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
@@ -157,9 +157,9 @@ export const NetWorthChart: React.FC<NetWorthChartProps> = ({ currency }) => {
               </button>
               <button
                 onClick={() => setPeriod('1Y')}
-                className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-all min-h-[36px] sm:min-h-[28px] ${
+                className={`px-2.5 py-1 text-xs font-medium rounded-[4px] transition-all min-h-[36px] sm:min-h-[28px] cursor-pointer ${
                   period === '1Y'
-                    ? 'bg-white dark:bg-[#181B26] text-slate-900 dark:text-white border border-slate-200 dark:border-white/[0.1] shadow-sm'
+                    ? 'bg-white dark:bg-[#181B26] text-slate-900 dark:text-white border border-slate-200 dark:border-white/[0.1] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
@@ -172,7 +172,7 @@ export const NetWorthChart: React.FC<NetWorthChartProps> = ({ currency }) => {
 
       {/* Content Body */}
       {isLoading ? (
-        <div className="h-64 flex items-center justify-center animate-pulse bg-slate-100 dark:bg-[#07080D]/40 rounded-2xl">
+        <div className="h-64 flex items-center justify-center animate-pulse bg-slate-100 dark:bg-[#07080D]/40 rounded-[4px]">
           <RefreshCw className="w-6 h-6 text-slate-400 dark:text-slate-600 animate-spin" />
         </div>
       ) : error ? (
@@ -192,8 +192,8 @@ export const NetWorthChart: React.FC<NetWorthChartProps> = ({ currency }) => {
               <AreaChart data={trendData.history} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="netWorthGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#8B5CF6" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#8B5CF6" stopOpacity={0.0} />
+                    <stop offset="5%" stopColor="#5B3BFF" stopOpacity={0.32} />
+                    <stop offset="95%" stopColor="#5B3BFF" stopOpacity={0.0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke={isDark ? '#262A3B' : '#E2E8F0'} strokeDasharray="3 3" opacity={isDark ? 0.35 : 0.8} vertical={false} />
@@ -220,7 +220,7 @@ export const NetWorthChart: React.FC<NetWorthChartProps> = ({ currency }) => {
                 <Area
                   type="monotone"
                   dataKey="netWorth"
-                  stroke="#8B5CF6"
+                  stroke="#5B3BFF"
                   strokeWidth={2.5}
                   fillOpacity={1}
                   fill="url(#netWorthGradient)"
@@ -228,8 +228,8 @@ export const NetWorthChart: React.FC<NetWorthChartProps> = ({ currency }) => {
               </AreaChart>
             </ResponsiveContainer>
           ) : (
-            <div className="h-full flex flex-col items-center justify-center border border-dashed border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 text-center bg-slate-50 dark:bg-[#07080D]/40">
-              <div className="w-10 h-10 rounded-xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center mb-3">
+            <div className="h-full flex flex-col items-center justify-center border border-dashed border-slate-200 dark:border-white/[0.08] rounded-[4px] p-6 text-center bg-slate-50 dark:bg-[#07080D]/40">
+              <div className="w-10 h-10 rounded-[4px] bg-violet-500/10 border border-violet-500/20 flex items-center justify-center mb-3">
                 <LineChartIcon className="w-5 h-5 text-violet-600 dark:text-violet-400" />
               </div>
               <p className="text-sm font-semibold text-slate-900 dark:text-slate-200 mb-1">Insufficient History</p>

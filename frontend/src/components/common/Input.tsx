@@ -31,7 +31,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             id={inputId}
             aria-invalid={error ? true : undefined}
             className={cn(
-              'w-full bg-white dark:bg-[#0F1118] border rounded-xl py-2.5 px-3.5 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/40 min-h-[44px] sm:min-h-[40px] disabled:opacity-65 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 dark:disabled:bg-[#141724] dark:disabled:text-slate-400',
+              'w-full bg-white dark:bg-[#0F1118] border rounded-[4px] py-2.5 px-3.5 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/40 min-h-[44px] sm:min-h-[40px] disabled:opacity-65 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 dark:disabled:bg-[#141724] dark:disabled:text-slate-400',
               leftIcon && 'pl-10',
               rightIcon && 'pr-10',
               error
