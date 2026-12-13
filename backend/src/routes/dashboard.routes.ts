@@ -45,7 +45,7 @@ router.get('/net-worth-trend', async (req: AuthRequest, res: Response, next: Nex
 // GET /api/dashboard/income-expense-trend
 router.get('/income-expense-trend', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const months = req.query.months ? parseInt(req.query.months as string, 10) : 6;
+    const months = DashboardService.parseIncomeExpenseTrendMonths(req.query.months);
     const trend = await DashboardService.getIncomeExpenseTrend(req.user!.id, months);
     return res.json({
       success: true,
@@ -62,7 +62,7 @@ router.get('/income-expense-trend', async (req: AuthRequest, res: Response, next
 // GET /api/dashboard/expense-allocation
 router.get('/expense-allocation', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const period = (req.query.period as 'current_month' | 'last_30_days' | 'all_time') || 'current_month';
+    const period = DashboardService.parseExpenseAllocationPeriod(req.query.period);
     const allocation = await DashboardService.getExpenseAllocation(req.user!.id, period);
     return res.json({
       success: true,

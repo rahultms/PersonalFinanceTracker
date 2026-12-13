@@ -4,7 +4,7 @@ import type {
   InvestmentTransactionListResponse,
   InvestmentTransactionType,
 } from '../../../types/index.ts';
-import { formatCurrency } from '../../../utils/formatters.ts';
+import { formatCurrency, formatUnitPrice } from '../../../utils/formatters.ts';
 
 /**
  * Canonical 13 persisted investment transaction types — matches backend
@@ -219,7 +219,7 @@ export function formatInvestmentTransactionDisplay(
   if (isTradeWithUnits && unitInfo) {
     return {
       primaryText: cashFormatted,
-      secondaryText: `${unitInfo.formatted} units @ ${formatCurrency(tx.price ?? '0', currency)}`,
+      secondaryText: `${unitInfo.formatted} units @ ${formatUnitPrice(tx.price ?? '0', currency)}`,
       isUnitDisplay: false,
     };
   }

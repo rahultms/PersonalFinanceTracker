@@ -529,7 +529,7 @@ describe('Phase 13 — Sub-Batch 2B.2: Portfolio Active Filter Parity & Holding 
     assert.equal(holding.isActive, true);
     assert.equal(holding.quantity, '10.00000000');
     assert.equal(holding.investedAmount, '25000.00');
-    assert.equal(holding.averageCost, '2500.00');
+    assert.equal(holding.averageCost, '2500.0000');
     assert.equal(holding.currentValue, '25000.00');
 
     // Step B: Partial SELL — 4 units @ 2750.00 = 11000.00 (realized PnL = 11000 - 10000 = +1000)
@@ -552,8 +552,8 @@ describe('Phase 13 — Sub-Batch 2B.2: Portfolio Active Filter Parity & Holding 
     assert.equal(holding.isActive, true, 'Partial SELL must keep holding active');
     assert.equal(holding.quantity, '6.00000000');
     assert.equal(holding.investedAmount, '15000.00');
-    assert.equal(holding.averageCost, '2500.00');
-    assert.equal(holding.currentPrice, '2750.00');
+    assert.equal(holding.averageCost, '2500.0000');
+    assert.equal(holding.currentPrice, '2750.0000');
     assert.equal(holding.currentValue, '16500.00');
 
     let summary = await PortfolioService.getPortfolioSummary(user.userId);
@@ -586,7 +586,7 @@ describe('Phase 13 — Sub-Batch 2B.2: Portfolio Active Filter Parity & Holding 
     assert.equal(holding.isActive, false, 'Full SELL must set is_active = FALSE');
     assert.equal(holding.quantity, '0.00000000');
     assert.equal(holding.investedAmount, '0.00');
-    assert.equal(holding.averageCost, '0.00');
+    assert.equal(holding.averageCost, '0.0000');
     assert.equal(holding.currentValue, '0.00');
 
     // Excluded from active holdings, allocation, account totals, and Net Worth
@@ -659,8 +659,8 @@ describe('Phase 13 — Sub-Batch 2B.2: Portfolio Active Filter Parity & Holding 
     assert.equal(holding.isActive, true, 'Subsequent BUY must reactivate holding (is_active = TRUE)');
     assert.equal(holding.quantity, '5.00000000');
     assert.equal(holding.investedAmount, '16050.00');
-    assert.equal(holding.averageCost, '3210.00'); // 16050 / 5 = 3210.00
-    assert.equal(holding.currentPrice, '3200.00');
+    assert.equal(holding.averageCost, '3210.0000'); // 16050 / 5 = 3210.0000
+    assert.equal(holding.currentPrice, '3200.0000');
     assert.equal(holding.currentValue, '16000.00'); // 5 * 3200 = 16000.00
 
     // Holding is restored across ALL active portfolio views!
@@ -796,7 +796,7 @@ describe('Phase 13 — Sub-Batch 2B.2: Portfolio Active Filter Parity & Holding 
     assert.equal(holding.isActive, true, 'RIGHTS_ISSUE must reactivate existing inactive holding');
     assert.equal(holding.quantity, '4.50000000');
     assert.equal(holding.investedAmount, '360.00');
-    assert.equal(holding.averageCost, '80.00');
+    assert.equal(holding.averageCost, '80.0000');
   });
 
   // =========================================================================

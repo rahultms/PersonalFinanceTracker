@@ -7,7 +7,7 @@ import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { api } from '../../../services/api.ts';
-import { formatCurrency, formatDate } from '../../../utils/formatters.ts';
+import { formatCurrency, formatDate, formatUnitPrice, formatUnitPriceInput } from '../../../utils/formatters.ts';
 import {
   TrendingUp,
   TrendingDown,
@@ -106,7 +106,7 @@ export const HoldingDetailsModal: React.FC<HoldingDetailsModalProps> = ({
 
   useEffect(() => {
     if (holding && isOpen) {
-      setNewPrice(holding.currentPrice || '0.00');
+      setNewPrice(formatUnitPriceInput(holding.currentPrice || '0.00'));
       setIsEditingPrice(false);
       loadTransactionHistory();
     }
@@ -135,7 +135,7 @@ export const HoldingDetailsModal: React.FC<HoldingDetailsModalProps> = ({
     try {
       const res = await api.investments.refreshInstrumentPrice(holding.instrumentId);
       if (res.updated) {
-        success(`Price updated to ${formatCurrency(res.latestPrice?.price || '0', holding.currency)} via ${res.source || 'market'}`);
+        success(`Price updated to ${formatUnitPrice(res.latestPrice?.price || '0', holding.currency)} via ${res.source || 'market'}`);
         if (onValuationUpdated) {
           onValuationUpdated();
         }
@@ -254,7 +254,7 @@ export const HoldingDetailsModal: React.FC<HoldingDetailsModalProps> = ({
             <div>
               <span className="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-semibold">Average Cost</span>
               <span className="font-mono text-slate-800 dark:text-slate-200 font-medium text-sm">
-                {formatCurrency(holding.averageCost, holding.currency)}
+                {formatUnitPrice(holding.averageCost, holding.currency)}
               </span>
             </div>
             <div>
@@ -321,7 +321,7 @@ export const HoldingDetailsModal: React.FC<HoldingDetailsModalProps> = ({
                 <div className="flex items-center gap-2">
                   <span className="font-mono font-semibold text-slate-900 dark:text-white">
                     {parseFloat(holding.currentPrice || '0') > 0 ? (
-                      formatCurrency(holding.currentPrice, holding.currency)
+                      formatUnitPrice(holding.currentPrice, holding.currency)
                     ) : (
                       <span className="text-slate-400 dark:text-slate-500 italic text-xs font-normal">Price unavailable</span>
                     )}

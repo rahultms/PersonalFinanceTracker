@@ -237,7 +237,7 @@ describe('Phase 13 — Sub-Batch 2B.1: Market Data Integrity & Valuation Sync (M
     assert.strictEqual(newerRes.json.data.price, '4250.5000');
 
     let updated = await InvestmentHoldingsService.getHoldingById(session.userId, holding.id);
-    assert.strictEqual(updated.currentPrice, '4250.50');
+    assert.strictEqual(updated.currentPrice, '4250.5000');
     assert.strictEqual(updated.currentValue, '42505.00');
     assert.strictEqual(updated.priceSource, 'NSE');
 
@@ -253,7 +253,7 @@ describe('Phase 13 — Sub-Batch 2B.1: Market Data Integrity & Valuation Sync (M
 
     // Backdated price MUST be stored in market_prices, but MUST NOT overwrite holding valuation
     updated = await InvestmentHoldingsService.getHoldingById(session.userId, holding.id);
-    assert.strictEqual(updated.currentPrice, '4250.50', 'Backdated price must not overwrite newer holding price');
+    assert.strictEqual(updated.currentPrice, '4250.5000', 'Backdated price must not overwrite newer holding price');
     assert.strictEqual(updated.currentValue, '42505.00', 'Backdated price must not overwrite newer holding value');
     assert.strictEqual(updated.priceSource, 'NSE');
 
@@ -320,9 +320,9 @@ describe('Phase 13 — Sub-Batch 2B.1: Market Data Integrity & Valuation Sync (M
     const afterA = await InvestmentHoldingsService.getHoldingById(session.userId, holdingA.id);
     const afterB = await InvestmentHoldingsService.getHoldingById(session.userId, holdingB.id);
 
-    assert.strictEqual(afterA.currentPrice, '1620.40');
+    assert.strictEqual(afterA.currentPrice, '1620.4000');
     assert.strictEqual(afterA.currentValue, '8102.00');
-    assert.strictEqual(afterB.currentPrice, '1620.40');
+    assert.strictEqual(afterB.currentPrice, '1620.4000');
     assert.strictEqual(afterB.currentValue, '20255.00');
   });
 
@@ -406,7 +406,7 @@ describe('Phase 13 — Sub-Batch 2B.1: Market Data Integrity & Valuation Sync (M
 
       // Holding MUST be valued at 1750.25 (2026-05-20), NOT 1600.00 (last element in array)
       const hAfterFirstSync = await InvestmentHoldingsService.getHoldingById(session.userId, holding.id);
-      assert.strictEqual(hAfterFirstSync.currentPrice, '1750.25');
+      assert.strictEqual(hAfterFirstSync.currentPrice, '1750.2500');
       assert.strictEqual(hAfterFirstSync.currentValue, '35005.00');
 
       // Second historical sync with strictly older dates MUST preserve the newer 1750.25 valuation
@@ -428,7 +428,7 @@ describe('Phase 13 — Sub-Batch 2B.1: Market Data Integrity & Valuation Sync (M
       assert.strictEqual(olderSync.failedCount, 0);
 
       const hAfterOlderSync = await InvestmentHoldingsService.getHoldingById(session.userId, holding.id);
-      assert.strictEqual(hAfterOlderSync.currentPrice, '1750.25', 'Older historical sync must not regress newer holding price');
+      assert.strictEqual(hAfterOlderSync.currentPrice, '1750.2500', 'Older historical sync must not regress newer holding price');
       assert.strictEqual(hAfterOlderSync.currentValue, '35005.00');
     } finally {
       MarketDataManager.fetchHistoricalPrices = originalFetchHistorical;
@@ -524,7 +524,7 @@ describe('Phase 13 — Sub-Batch 2B.1: Market Data Integrity & Valuation Sync (M
     assert.strictEqual(olderCommit.summary.marketPrices, 1);
 
     let h = await InvestmentHoldingsService.getHoldingById(session.userId, holding.id);
-    assert.strictEqual(h.currentPrice, '2950.00', 'Importing older price must not overwrite newer holding valuation');
+    assert.strictEqual(h.currentPrice, '2950.0000', 'Importing older price must not overwrite newer holding valuation');
     assert.strictEqual(h.currentValue, '29500.00');
 
     // 5c. Importing a NEWER price with IMPORT source MUST synchronize holding valuation to the new latest price
@@ -546,7 +546,7 @@ describe('Phase 13 — Sub-Batch 2B.1: Market Data Integrity & Valuation Sync (M
     assert.strictEqual(newerCommit.summary.marketPrices, 1);
 
     h = await InvestmentHoldingsService.getHoldingById(session.userId, holding.id);
-    assert.strictEqual(h.currentPrice, '3125.75', 'Importing newer price must synchronize holding valuation');
+    assert.strictEqual(h.currentPrice, '3125.7500', 'Importing newer price must synchronize holding valuation');
     assert.strictEqual(h.currentValue, '31257.50');
     assert.strictEqual(h.priceSource, 'IMPORT');
   });
@@ -831,7 +831,7 @@ describe('Phase 13 — Sub-Batch 2B.1: Market Data Integrity & Valuation Sync (M
       assert.strictEqual(history[0].price, '550.0000');
 
       const h = await InvestmentHoldingsService.getHoldingById(session.userId, holding.id);
-      assert.strictEqual(h.currentPrice, '550.00');
+      assert.strictEqual(h.currentPrice, '550.0000');
       assert.strictEqual(h.currentValue, '4400.00');
     } finally {
       await client.query(`DROP TRIGGER IF EXISTS trg_fail_holding_sync_test ON investment_holdings;`);
@@ -910,12 +910,12 @@ describe('Phase 13 — Sub-Batch 2B.1: Market Data Integrity & Valuation Sync (M
       body: { currentPrice: '1285.50' },
     });
     assert.strictEqual(putRes.status, 200);
-    assert.strictEqual(putRes.json.data.currentPrice, '1285.50');
+    assert.strictEqual(putRes.json.data.currentPrice, '1285.5000');
     assert.strictEqual(putRes.json.data.currentValue, '12855.00');
 
     // Sibling holding for same user/instrument MUST also be synchronized
     const h2After = await InvestmentHoldingsService.getHoldingById(session.userId, h2.id);
-    assert.strictEqual(h2After.currentPrice, '1285.50', 'Sibling holding must sync on manual price update');
+    assert.strictEqual(h2After.currentPrice, '1285.5000', 'Sibling holding must sync on manual price update');
     assert.strictEqual(h2After.currentValue, '5142.00');
     assert.strictEqual(h2After.priceSource, 'MANUAL');
 
@@ -927,7 +927,7 @@ describe('Phase 13 — Sub-Batch 2B.1: Market Data Integrity & Valuation Sync (M
 
     // Other user's holding MUST remain isolated and untouched
     const otherAfter = await InvestmentHoldingsService.getHoldingById(otherSession.userId, otherHolding.id);
-    assert.strictEqual(otherAfter.currentPrice, '1000.00');
+    assert.strictEqual(otherAfter.currentPrice, '1000.0000');
     assert.strictEqual(otherAfter.currentValue, '7000.00');
 
     // 13b. Explicit backdated priceTimestamp on updateHoldingValuation MUST be preserved (no fabricated NOW())
@@ -943,7 +943,7 @@ describe('Phase 13 — Sub-Batch 2B.1: Market Data Integrity & Valuation Sync (M
     assert.strictEqual(histPutRes.status, 200);
     assert.strictEqual(
       histPutRes.json.data.currentPrice,
-      '1285.50',
+      '1285.5000',
       'Backdated manual valuation update must preserve newer holding valuation'
     );
 

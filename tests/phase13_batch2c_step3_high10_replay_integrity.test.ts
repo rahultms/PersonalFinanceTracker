@@ -294,7 +294,7 @@ describe('Phase 13 — Sub-Batch 2C — Step 3: HIGH-10 Replay, Corporate-Action
     // 2025-04-01 SELL 10 @ 300 -> weighted-avg cost basis 1500, realized_pnl = 1500, remaining qty 10, invested 1500, avg 150
     const holding = await getHoldingRow(invAcc.id, inst.id);
     assert.equal(holding.quantity, '10.00000000');
-    assert.equal(holding.averageCost, '150.00');
+    assert.equal(holding.averageCost, '150.0000');
     assert.equal(holding.investedAmount, '1500.00');
     assert.equal(holding.isActive, true);
 
@@ -520,7 +520,7 @@ describe('Phase 13 — Sub-Batch 2C — Step 3: HIGH-10 Replay, Corporate-Action
 
     const holdingAfterBuy2Del = await getHoldingRow(invAcc.id, inst.id);
     assert.equal(holdingAfterBuy2Del.quantity, '5.00000000');
-    assert.equal(holdingAfterBuy2Del.averageCost, '100.00');
+    assert.equal(holdingAfterBuy2Del.averageCost, '100.0000');
     assert.equal(holdingAfterBuy2Del.investedAmount, '500.00');
 
     // SELL #1 realized_pnl must recalculate from 750.00 to 1000.00
@@ -596,7 +596,7 @@ describe('Phase 13 — Sub-Batch 2C — Step 3: HIGH-10 Replay, Corporate-Action
     const holdingWithMeta = await getHoldingRow(invAcc.id, inst.id);
     assert.equal(holdingWithMeta.quantity, '30.00000000');
     assert.equal(holdingWithMeta.investedAmount, '1000.00');
-    assert.equal(holdingWithMeta.averageCost, '33.33');
+    assert.equal(holdingWithMeta.averageCost, '33.3333');
 
     // Simulate a legacy manual SPLIT row with metadata = NULL and verify all 3 engines agree identically
     const client = await getRawPgClient();
@@ -660,9 +660,9 @@ describe('Phase 13 — Sub-Batch 2C — Step 3: HIGH-10 Replay, Corporate-Action
       priceTimestamp: '2025-06-01T12:00:00.000Z',
       source: 'MANUAL',
     });
-    assert.equal((await getHoldingRow(invAcc.id, inst.id)).currentPrice, '250.00');
+    assert.equal((await getHoldingRow(invAcc.id, inst.id)).currentPrice, '250.0000');
 
-    // Historical backdated BUY @ 80 -> currentPrice must stay 250.00
+    // Historical backdated BUY @ 80 -> currentPrice must stay 250.0000
     await InvestmentTransactionsService.recordTransaction(userA.userId, {
       investmentAccountId: invAcc.id,
       instrumentId: inst.id,
@@ -672,10 +672,10 @@ describe('Phase 13 — Sub-Batch 2C — Step 3: HIGH-10 Replay, Corporate-Action
       price: '80.00',
     });
     let h = await getHoldingRow(invAcc.id, inst.id);
-    assert.equal(h.currentPrice, '250.00');
+    assert.equal(h.currentPrice, '250.0000');
     assert.equal(h.currentValue, '5000.00');
 
-    // Historical SELL @ 120 -> currentPrice must stay 250.00
+    // Historical SELL @ 120 -> currentPrice must stay 250.0000
     await InvestmentTransactionsService.recordTransaction(userA.userId, {
       investmentAccountId: invAcc.id,
       instrumentId: inst.id,
@@ -685,10 +685,10 @@ describe('Phase 13 — Sub-Batch 2C — Step 3: HIGH-10 Replay, Corporate-Action
       price: '120.00',
     });
     h = await getHoldingRow(invAcc.id, inst.id);
-    assert.equal(h.currentPrice, '250.00');
+    assert.equal(h.currentPrice, '250.0000');
     assert.equal(h.currentValue, '3750.00');
 
-    // Historical BONUS @ 0 -> currentPrice must stay 250.00
+    // Historical BONUS @ 0 -> currentPrice must stay 250.0000
     await InvestmentTransactionsService.recordTransaction(userA.userId, {
       investmentAccountId: invAcc.id,
       instrumentId: inst.id,
@@ -698,10 +698,10 @@ describe('Phase 13 — Sub-Batch 2C — Step 3: HIGH-10 Replay, Corporate-Action
       price: '0',
     });
     h = await getHoldingRow(invAcc.id, inst.id);
-    assert.equal(h.currentPrice, '250.00');
+    assert.equal(h.currentPrice, '250.0000');
     assert.equal(h.currentValue, '5000.00');
 
-    // Historical manual SPLIT (20 -> 40) @ 0 -> currentPrice must stay 250.00
+    // Historical manual SPLIT (20 -> 40) @ 0 -> currentPrice must stay 250.0000
     await InvestmentTransactionsService.recordTransaction(userA.userId, {
       investmentAccountId: invAcc.id,
       instrumentId: inst.id,
@@ -712,7 +712,7 @@ describe('Phase 13 — Sub-Batch 2C — Step 3: HIGH-10 Replay, Corporate-Action
     });
     h = await getHoldingRow(invAcc.id, inst.id);
     assert.equal(h.quantity, '40.00000000');
-    assert.equal(h.currentPrice, '250.00');
+    assert.equal(h.currentPrice, '250.0000');
     assert.equal(h.currentValue, '10000.00');
   });
 
@@ -771,7 +771,7 @@ describe('Phase 13 — Sub-Batch 2C — Step 3: HIGH-10 Replay, Corporate-Action
       parentInst.id
     );
     assert.equal(rebuiltParent.investedAmount, '700.00');
-    assert.equal(rebuiltParent.averageCost, '70.00');
+    assert.equal(rebuiltParent.averageCost, '70.0000');
 
     // Verify invalid negative chronological history (corrupted SELL > available qty) is rejected, never clamped to 0
     const badFixture = await createFixture();

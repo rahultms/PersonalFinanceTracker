@@ -1038,27 +1038,6 @@ export const api = {
       }),
   },
 
-  // Seed Demo API
-  seed: {
-    demo: async (): Promise<AuthSessionResult> => {
-      const result = await request<AuthSessionResult>(
-        '/api/seed/demo',
-        {
-          method: 'POST',
-        },
-        {
-          csrfScope: 'anonymous',
-          suppressUnauthorizedEvent: true,
-          preserveAnonymousCsrfOn401: true,
-        }
-      );
-      if (result?.csrfToken) {
-        setInMemoryCsrfToken(result.csrfToken, 'authenticated');
-      }
-      return result;
-    },
-  },
-
   // Investments API
   investments: {
     getSummary: () => request<PortfolioSummary>('/api/investments/portfolio/summary'),

@@ -484,7 +484,7 @@ export const InvestmentTransactionModal: React.FC<InvestmentTransactionModalProp
               <Input
                 id="tx-price"
                 type="number"
-                step="0.01"
+                step="0.0001"
                 min="0"
                 label="Price per Unit (₹)"
                 placeholder="1500.00"

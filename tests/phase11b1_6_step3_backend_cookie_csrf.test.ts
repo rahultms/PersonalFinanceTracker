@@ -858,7 +858,7 @@ describe('Phase 11B.1.6 Step 3: Backend Cookie & CSRF Integration', () => {
       await closeServer(started.server);
     }
 
-    // 6e. Dev POST /api/seed/demo requires pre-auth CSRF, issues HttpOnly cookies, and omits raw JWT from JSON
+    // 6e. Dev POST /api/seed/demo requires pre-auth CSRF, is strictly seed-only, and NEVER issues cookies or tokens
     restoreEnv();
     const devSeedNoCsrf = await httpJson(devBaseUrl, '/api/seed/demo', {
       method: 'POST',
@@ -877,10 +877,11 @@ describe('Phase 11B.1.6 Step 3: Backend Cookie & CSRF Integration', () => {
       },
     });
     assert.equal(devSeedOk.status, 200);
-    assert.ok(devSeedOk.json.data.user);
+    assert.equal(devSeedOk.json.data.seeded, true);
+    assert.equal(devSeedOk.json.data.user, undefined);
     assert.equal(devSeedOk.json.data.token, undefined);
-    assert.ok(devSeedOk.cookies.get(DEV_AUTH_COOKIE_NAME));
-    assert.ok(devSeedOk.cookies.get(DEV_CSRF_COOKIE_NAME));
-    assert.equal(parseCookieHeader(`${DEV_AUTH_COOKIE_NAME}=${devSeedOk.cookies.get(DEV_AUTH_COOKIE_NAME)!.value}`).cookies[DEV_AUTH_COOKIE_NAME].length > 0, true);
+    assert.equal(devSeedOk.cookies.get(DEV_AUTH_COOKIE_NAME), undefined);
+    assert.equal(devSeedOk.cookies.get(DEV_CSRF_COOKIE_NAME), undefined);
+    assert.equal(devSeedOk.cookies.size, 0, 'Dev POST /api/seed/demo must NEVER issue session or CSRF cookies');
   });
 });

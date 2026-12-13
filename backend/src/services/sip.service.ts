@@ -1233,7 +1233,7 @@ export class SIPService {
       // 9. Unit / Quantity Allocation (Decimal.js precision)
       const qty = sipAmount.dividedBy(unitPrice);
       const qtyStr = qty.toFixed(8);
-      const formattedPrice = sip.instrumentType === 'MUTUAL_FUND' ? unitPrice.toFixed(4) : unitPrice.toFixed(2);
+      const formattedPrice = unitPrice.toFixed(4);
 
       // 10. CANONICAL INVESTMENT TRANSACTION RECORDING
       // Delegates transaction, holding balance, cash movement, and bank balance updates directly

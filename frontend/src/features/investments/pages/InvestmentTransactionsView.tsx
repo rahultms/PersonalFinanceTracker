@@ -11,7 +11,7 @@ import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { api } from '../../../services/api.ts';
-import { formatCurrency, formatDate } from '../../../utils/formatters.ts';
+import { formatCurrency, formatDate, formatUnitPrice } from '../../../utils/formatters.ts';
 import { InvestmentTransactionModal } from '../components/InvestmentTransactionModal.tsx';
 import {
   INVESTMENT_TRANSACTION_TYPES,
@@ -398,7 +398,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                                   <span className="font-semibold text-slate-900 dark:text-white">
                                     {tx.quantity}
                                   </span>{' '}
-                                  @ {formatCurrency(tx.price)}
+                                  @ {formatUnitPrice(tx.price)}
                                 </>
                               )
                             ) : (

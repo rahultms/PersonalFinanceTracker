@@ -8,7 +8,7 @@ import { Card } from '../../../components/common/Card.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { api } from '../../../services/api.ts';
-import { formatCurrency } from '../../../utils/formatters.ts';
+import { formatCurrency, formatUnitPrice } from '../../../utils/formatters.ts';
 import { HoldingDetailsModal } from '../components/HoldingDetailsModal.tsx';
 import {
   Layers,
@@ -369,7 +369,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
 
                           {/* Average Cost */}
                           <td className="py-3.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
-                            {formatCurrency(holding.averageCost, holding.currency)}
+                            {formatUnitPrice(holding.averageCost, holding.currency)}
                           </td>
 
                           {/* Total Invested */}
@@ -381,7 +381,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                           <td className="py-3.5 px-3 text-right font-mono text-slate-800 dark:text-slate-200 font-medium">
                             {parseFloat(holding.currentPrice || '0') > 0 ? (
                               <div className="flex flex-col items-end gap-0.5">
-                                <span>{formatCurrency(holding.currentPrice, holding.currency)}</span>
+                                <span>{formatUnitPrice(holding.currentPrice, holding.currency)}</span>
                                 {holding.priceSource && (
                                   <span className={`text-[9px] px-1 py-0.2 rounded font-sans tracking-wide uppercase ${
                                     holding.priceSource === 'AMFI'

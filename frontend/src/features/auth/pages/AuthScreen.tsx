@@ -9,8 +9,7 @@ import { Input } from '../../../components/common/Input.tsx';
 import { Select } from '../../../components/common/Select.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { ForgotPasswordFlow } from '../components/ForgotPasswordFlow.tsx';
-import { getSafeErrorMessage, isDemoLoginEnabled } from '../../../utils/runtimeEnv.ts';
-import { Zap, Sparkles, Lock, Mail, User as UserIcon, Shield, ArrowRight } from 'lucide-react';
+import { Zap, Lock, Mail, User as UserIcon, Shield, ArrowRight } from 'lucide-react';
 
 export type AuthScreenMode = 'login' | 'register' | 'forgot-password';
 
@@ -66,7 +65,6 @@ export interface AuthScreenHandlersDeps {
   getMode: () => AuthScreenMode;
   getFormValues: () => { name: string; email: string; password: string; currency: string };
   isBusy: () => boolean;
-  demoLoginEnabled: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (data: {
     name: string;
@@ -74,9 +72,7 @@ export interface AuthScreenHandlersDeps {
     password: string;
     currency?: string;
   }) => Promise<void>;
-  loadDemoUser: () => Promise<void>;
   setIsLoading: (loading: boolean) => void;
-  setIsDemoLoading: (loading: boolean) => void;
   setPassword: (value: string) => void;
   setMode: (mode: AuthScreenMode) => void;
   toastSuccess: (message: string) => void;
@@ -115,35 +111,6 @@ export function createAuthScreenHandlers(deps: AuthScreenHandlersDeps) {
     });
   };
 
-  const handleLaunchDemo = async () => {
-    if (!deps.demoLoginEnabled) {
-      deps.toastError(getSafeErrorMessage('demo_disabled'));
-      return;
-    }
-    if (deps.lockRef.current || deps.isBusy()) {
-      return;
-    }
-
-    await runWithSubmissionLock(deps.lockRef, async () => {
-      deps.setIsDemoLoading(true);
-      try {
-        await deps.loadDemoUser();
-        deps.toastSuccess('Demo portfolio loaded successfully!');
-      } catch (err: unknown) {
-        const demoDisabledMessage = getSafeErrorMessage('demo_disabled');
-        const demoFailedMessage = getSafeErrorMessage('demo_failed');
-        const safeMessage =
-          err instanceof Error &&
-          (err.message === demoDisabledMessage || err.message === demoFailedMessage)
-            ? err.message
-            : demoFailedMessage;
-        deps.toastError(safeMessage);
-      } finally {
-        deps.setIsDemoLoading(false);
-      }
-    });
-  };
-
   const handleOpenForgotPassword = () => {
     if (deps.lockRef.current || deps.isBusy()) {
       return;
@@ -162,7 +129,6 @@ export function createAuthScreenHandlers(deps: AuthScreenHandlersDeps) {
 
   return {
     handleSubmit,
-    handleLaunchDemo,
     handleOpenForgotPassword,
     handleToggleMode,
   };
@@ -175,23 +141,15 @@ export const AuthScreen: React.FC = () => {
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState('INR');
   const [isLoading, setIsLoading] = useState(false);
-  const [isDemoLoading, setIsDemoLoading] = useState(false);
   const submissionLockRef = useRef(false);
 
-  const isSubmitting = isLoading || isDemoLoading;
+  const isSubmitting = isLoading;
 
-  const demoLoginEnabled =
-    typeof import.meta !== 'undefined' &&
-    typeof import.meta.env !== 'undefined' &&
-    import.meta.env.DEV === true &&
-    import.meta.env.PROD === false &&
-    isDemoLoginEnabled();
-  const { login, register, loadDemoUser } = useAuth();
+  const { login, register } = useAuth();
   const { error: toastError, success: toastSuccess } = useToast();
 
   const {
     handleSubmit,
-    handleLaunchDemo,
     handleOpenForgotPassword,
     handleToggleMode,
   } = createAuthScreenHandlers({
@@ -199,12 +157,9 @@ export const AuthScreen: React.FC = () => {
     getMode: () => mode,
     getFormValues: () => ({ name, email, password, currency }),
     isBusy: () => isSubmitting,
-    demoLoginEnabled,
     login,
     register,
-    loadDemoUser,
     setIsLoading,
-    setIsDemoLoading,
     setPassword,
     setMode,
     toastSuccess,
@@ -259,32 +214,6 @@ export const AuthScreen: React.FC = () => {
           />
         ) : (
           <>
-            {/* 1-Click Instant Demo Button (strictly development-only; backend guards remain authoritative) */}
-            {demoLoginEnabled && (
-              <div className="mb-6 p-3 rounded-2xl bg-gradient-to-r from-amber-500/10 via-indigo-500/10 to-emerald-500/10 border border-amber-200 dark:border-amber-500/20">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <Sparkles className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
-                    <div className="text-left">
-                      <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">Instant Evaluation</p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Try with realistic demo data</p>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    onClick={handleLaunchDemo}
-                    disabled={isSubmitting}
-                    isLoading={isDemoLoading}
-                    size="sm"
-                    variant="secondary"
-                    className="border-amber-300 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-xs shrink-0"
-                  >
-                    Demo Login
-                  </Button>
-                </div>
-              </div>
-            )}
-
             {/* Form */}
             <form onSubmit={handleSubmit} aria-busy={isSubmitting || undefined} className="space-y-4">
               {mode === 'register' && (

@@ -543,7 +543,7 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
     resetAllRateLimiters();
   });
 
-  it('5. Hardens demo seed security in production for both ENABLE_DEMO_SEED=false and ENABLE_DEMO_SEED=true while preserving local demo login', async () => {
+  it('5. Hardens demo seed security in production for both ENABLE_DEMO_SEED=false and ENABLE_DEMO_SEED=true while keeping local seeding seed-only', async () => {
     resetAllRateLimiters();
     const origNodeEnv = process.env.NODE_ENV;
     const origEnableDemo = process.env.ENABLE_DEMO_SEED;
@@ -623,7 +623,7 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
       assert.equal(strongProdLogin.json.data.token, undefined);
       assert.ok(strongProdLogin.authToken);
 
-      // 5f. Non-production preserves local 1-click Demo Login experience via HttpOnly session cookie
+      // 5f. Non-production POST /api/seed/demo is strictly seed-only and never issues session cookies or auth data
       process.env.NODE_ENV = 'development';
       delete process.env.DEMO_USER_PASSWORD;
       delete process.env.DEMO_SEED_SECRET;
@@ -631,9 +631,10 @@ describe('Phase 11B.1.1: Authentication Security Gap Closure', () => {
 
       const localDemoSeed = await apiFetch('/api/seed/demo', { method: 'POST' });
       assert.equal(localDemoSeed.status, 200);
-      assert.ok(localDemoSeed.json.data.user);
+      assert.equal(localDemoSeed.json.data.seeded, true);
+      assert.equal(localDemoSeed.json.data.user, undefined);
       assert.equal(localDemoSeed.json.data.token, undefined);
-      assert.ok(localDemoSeed.authToken);
+      assert.equal(localDemoSeed.authToken, undefined);
     } finally {
       if (origNodeEnv === undefined) delete process.env.NODE_ENV;
       else process.env.NODE_ENV = origNodeEnv;

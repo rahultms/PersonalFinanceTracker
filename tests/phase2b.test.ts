@@ -471,7 +471,7 @@ describe('Phase 2B: Final Financial Integrity & Authoritative Calculations Tests
     let h = holdings.find((item: any) => item.instrumentId === stock.id);
     assert.strictEqual(Number(h.quantity), 20);
     assert.strictEqual(h.investedAmount, '3020.00');
-    assert.strictEqual(h.averageCost, '151.00');
+    assert.strictEqual(h.averageCost, '151.0000');
 
     // Step 3: SELL 5 @ 300 -> cost basis deducted = 5 * 151 = 755, remaining invested = 2265, remaining qty = 15, avgCost = 151
     await InvestmentTransactionsService.recordTransaction(userId, {
@@ -487,7 +487,7 @@ describe('Phase 2B: Final Financial Integrity & Authoritative Calculations Tests
     h = holdings.find((item: any) => item.instrumentId === stock.id);
     assert.strictEqual(Number(h.quantity), 15);
     assert.strictEqual(h.investedAmount, '2265.00');
-    assert.strictEqual(h.averageCost, '151.00');
+    assert.strictEqual(h.averageCost, '151.0000');
   });
 
   // ==========================================================================

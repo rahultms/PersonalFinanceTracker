@@ -15,8 +15,6 @@ export interface RuntimeBuildEnv {
 export type SafeErrorContext =
   | 'auth_init'
   | 'auth_init_timeout'
-  | 'demo_disabled'
-  | 'demo_failed'
   | 'view_render'
   | 'root_render'
   | 'chunk_load'
@@ -31,8 +29,6 @@ export const SAFE_ERROR_MESSAGES: Readonly<Record<SafeErrorContext, string>> = O
     'Unable to verify your session right now. Please check your connection and try again.',
   auth_init_timeout:
     'Session verification timed out. Please check your connection and try again.',
-  demo_disabled: 'Demo login is not available in this environment.',
-  demo_failed: 'Unable to start the demo session. Please try again.',
   view_render:
     'Something went wrong while displaying this view. Please reload the view to continue.',
   root_render:
@@ -76,15 +72,6 @@ export function isDevelopmentBuild(env: RuntimeBuildEnv | undefined = readViteBu
  */
 export function isProductionBuild(env: RuntimeBuildEnv | undefined = readViteBuildEnv()): boolean {
   return !isDevelopmentBuild(env);
-}
-
-/**
- * Controls frontend Demo Login UI visibility strictly from Vite build-time mode.
- * Disabled in production builds and fails closed when environment metadata is
- * missing or ambiguous. Backend `/api/seed/*` guards remain authoritative.
- */
-export function isDemoLoginEnabled(env: RuntimeBuildEnv | undefined = readViteBuildEnv()): boolean {
-  return isDevelopmentBuild(env);
 }
 
 /**

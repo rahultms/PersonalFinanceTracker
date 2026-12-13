@@ -7,7 +7,7 @@ import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { api } from '../../../services/api.ts';
-import { formatCurrency, formatDate } from '../../../utils/formatters.ts';
+import { formatCurrency, formatDate, formatUnitPrice } from '../../../utils/formatters.ts';
 import { SIPModal } from '../components/SIPModal.tsx';
 import {
   SIPManagementState,
@@ -755,7 +755,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                           {formatCurrency(ex.amount)}
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono text-slate-700 dark:text-slate-300">
-                          {parseFloat(ex.price) > 0 ? `₹${ex.price}` : '—'}
+                          {parseFloat(ex.price) > 0 ? formatUnitPrice(ex.price) : '—'}
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
                           {parseFloat(ex.quantity) > 0 ? ex.quantity : '0.00'}

@@ -371,9 +371,9 @@ export class InvestmentHoldingsService {
     }
 
     const qty = new Decimal(String(data.quantity || '0')).toFixed(8);
-    const avgCost = new Decimal(String(data.averageCost || '0')).toFixed(2);
+    const avgCost = new Decimal(String(data.averageCost || '0')).toFixed(4);
     const invAmount = new Decimal(String(data.investedAmount || '0')).toFixed(2);
-    const curPrice = new Decimal(String(data.currentPrice || '0')).toFixed(2);
+    const curPrice = new Decimal(String(data.currentPrice || '0')).toFixed(4);
     const curVal = new Decimal(String(data.currentValue || '0')).toFixed(2);
 
     const res = await client.query(
@@ -523,7 +523,7 @@ export class InvestmentHoldingsService {
            WHERE id = $5 AND user_id = $6`,
           [
             payload.quantity !== undefined ? qty.toFixed(8) : null,
-            payload.averageCost !== undefined ? new Decimal(String(payload.averageCost)).toFixed(2) : null,
+            payload.averageCost !== undefined ? new Decimal(String(payload.averageCost)).toFixed(4) : null,
             payload.investedAmount !== undefined ? new Decimal(String(payload.investedAmount)).toFixed(2) : null,
             payload.isActive ?? null,
             id,
@@ -575,10 +575,10 @@ export class InvestmentHoldingsService {
                  current_value::text as "currentValue", currency, is_active as "isActive",
                  created_at as "createdAt", updated_at as "updatedAt"`,
       [
-        price !== null ? price.toFixed(2) : null,
+        price !== null ? price.toFixed(4) : null,
         valStr,
         payload.quantity !== undefined ? qty.toFixed(8) : null,
-        payload.averageCost !== undefined ? new Decimal(String(payload.averageCost)).toFixed(2) : null,
+        payload.averageCost !== undefined ? new Decimal(String(payload.averageCost)).toFixed(4) : null,
         payload.investedAmount !== undefined ? new Decimal(String(payload.investedAmount)).toFixed(2) : null,
         payload.isActive ?? null,
         id,
@@ -899,9 +899,9 @@ export class InvestmentHoldingsService {
                  currency, is_active as "isActive", created_at as "createdAt", updated_at as "updatedAt"`,
       [
         currentQty.toFixed(8),
-        currentAvgCost.toFixed(2),
+        currentAvgCost.toFixed(4),
         currentInvested.toFixed(2),
-        finalPrice.toFixed(2),
+        finalPrice.toFixed(4),
         currentValue.toFixed(2),
         currentQty.gt(0),
         holding.id,

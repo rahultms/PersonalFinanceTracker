@@ -6,8 +6,8 @@
  *  - All API requests include `credentials: 'include'` and NEVER send `Authorization: Bearer`.
  *  - State-changing requests (POST, PUT, PATCH, DELETE) send `X-CSRF-Token`;
  *    safe methods (GET, HEAD, OPTIONS) do NOT send `X-CSRF-Token`.
- *  - Anonymous CSRF bootstrap precedes register/login/password-reset/demo login.
- *  - Login, registration, and demo login replace anonymous CSRF with session-bound CSRF in memory
+ *  - Anonymous CSRF bootstrap precedes register/login/password-reset.
+ *  - Login and registration replace anonymous CSRF with session-bound CSRF in memory
  *    and never persist JWTs in localStorage/sessionStorage.
  *  - Page-reload session restoration calls GET /api/auth/csrf -> GET /api/auth/me with deduplication,
  *    and handles CSRF bootstrap failure explicitly without falsely marking authenticated.
@@ -660,31 +660,6 @@ describe('Phase 11B.1.6 — Step 4: Frontend Cookie Authentication & CSRF Cutove
     assert.equal(getInMemoryCsrfToken(), null, 'Password-reset confirm must clear in-memory CSRF token');
     assert.equal(localStorageMock.writes.length, 0);
     assert.equal(sessionStorageMock.writes.length, 0);
-  });
-
-  it('9. Demo login uses anonymous CSRF, replaces with session CSRF, and never stores raw JWT', async () => {
-    const origNodeEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'development';
-    try {
-      recordedCalls = [];
-      const demoRes = await api.seed.demo();
-      assert.ok(demoRes.user?.id);
-      assert.ok(demoRes.csrfToken.startsWith('sess.'));
-      assert.equal((demoRes as any).token, undefined);
-      assert.equal(getInMemoryCsrfToken(), demoRes.csrfToken);
-      assert.equal(getInMemoryCsrfScope(), 'authenticated');
-      assert.ok(cookieJar.has('pft_session'));
-
-      assert.equal(recordedCalls[0].url, '/api/auth/csrf');
-      assert.equal(recordedCalls[1].url, '/api/seed/demo');
-      assert.equal(recordedCalls[1].credentials, 'include');
-      assert.ok(recordedCalls[1].headers['x-csrf-token']?.startsWith('anon.'));
-      assert.equal(recordedCalls[1].headers['authorization'], undefined);
-      assert.equal(localStorageMock.writes.length, 0);
-      assert.equal(sessionStorageMock.writes.length, 0);
-    } finally {
-      process.env.NODE_ENV = origNodeEnv;
-    }
   });
 
   it('10. Static source audit: frontend/src contains zero Bearer auth headers and zero JWT Web Storage persistence', () => {

@@ -359,25 +359,25 @@ describe('Phase 2C: Instrument & Market Data Foundation Tests', () => {
   });
 
   // ==========================================================================
-  // TEST 11: Market price precision (NUMERIC(18,2) preserved with Decimal.js)
+  // TEST 11: Market price precision (NUMERIC(24,4) preserved with Decimal.js)
   // ==========================================================================
-  it('Test 11: Market price precision NUMERIC(18,2) is preserved with Decimal.js', async () => {
+  it('Test 11: Market price precision NUMERIC(24,4) is preserved with Decimal.js', async () => {
     const stock = await InvestmentInstrumentsService.createInstrument(userA, {
       name: 'Precision Test Stock',
       instrumentType: 'STOCK',
       symbol: 'PREC',
     });
 
-    // Provide high precision price: 1234.5678 -> rounded with Decimal to 1234.57
+    // Provide high precision price: 1234.5678 -> preserved to 4 decimal places
     const priceRecord = await MarketDataService.recordPrice(userA, stock.id, {
       price: '1234.5678',
       source: 'MANUAL',
     });
 
-    assert.equal(parseFloat(priceRecord.price), 1234.57);
+    assert.equal(parseFloat(priceRecord.price), 1234.5678);
 
     const retrieved = await MarketDataService.getLatestPrice(userA, stock.id);
-    assert.equal(parseFloat(retrieved?.price || '0'), 1234.57);
+    assert.equal(parseFloat(retrieved?.price || '0'), 1234.5678);
   });
 
   // ==========================================================================

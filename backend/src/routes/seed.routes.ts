@@ -1,6 +1,5 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { seedDemoData, getDemoCredentials } from '../db/seed.ts';
-import { AuthService } from '../services/auth.service.ts';
 import { seedDemoInvestments } from '../../../scripts/seed-demo-investments.ts';
 import { resetDemoInvestments } from '../../../scripts/reset-demo-investments.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.middleware.ts';
@@ -10,7 +9,6 @@ import {
 } from '../middleware/csrf.middleware.ts';
 import { seedRateLimiter } from '../middleware/rate-limit.middleware.ts';
 import { logSafeServerError } from '../middleware/error.middleware.ts';
-import { issueSessionCookies } from '../utils/auth-cookies.ts';
 import {
   DemoSeedGuardError,
   assertDemoOperationAllowed,
@@ -68,12 +66,12 @@ function requireProductionSeedSecret(req: Request, res: Response, next: NextFunc
 }
 
 /**
- * Narrowly scoped Step 1A exception:
- * - In development/test, POST /api/seed/demo is a browser-callable mutation that issues session cookies,
- *   so it strictly requires pre-auth CSRF validation before rate limiting.
+ * CSRF protection for POST /api/seed/demo:
+ * - In development/test, POST /api/seed/demo requires pre-auth CSRF validation before rate limiting.
  * - In production, POST /api/seed/demo is strictly a non-browser automation route gated by
- *   ENABLE_DEMO_SEED=true + strong DEMO_USER_PASSWORD + X-Demo-Seed-Secret header and NEVER
- *   issues authentication or CSRF cookies.
+ *   ENABLE_DEMO_SEED=true + strong DEMO_USER_PASSWORD + X-Demo-Seed-Secret header.
+ * - In all environments, POST /api/seed/demo is strictly seed-only and NEVER issues
+ *   authentication or CSRF cookies.
  */
 function requirePreAuthCsrfForBrowserDemoSeed(req: Request, res: Response, next: NextFunction) {
   if (classifyDemoEnvironment(process.env).mode === 'production') {
@@ -84,7 +82,7 @@ function requirePreAuthCsrfForBrowserDemoSeed(req: Request, res: Response, next:
 
 router.use(requireDemoSeedAllowed);
 
-// POST /api/seed/demo
+// POST /api/seed/demo (strictly seed-only in all environments; never authenticates or issues cookies)
 router.post(
   '/demo',
   requirePreAuthCsrfForBrowserDemoSeed,
@@ -94,28 +92,13 @@ router.post(
     try {
       const seeded = await seedDemoData();
 
-      // In production, never issue a session token or auth cookie from a seed endpoint;
-      // callers must authenticate through standard POST /api/auth/login.
-      if (classifyDemoEnvironment(process.env).mode === 'production') {
-        return res.json({
-          success: true,
-          message: 'Demo dataset populated. Sign in via standard authentication to start a session.',
-          data: {
-            seeded: true,
-            email: seeded.email,
-          },
-        });
-      }
-
-      // Preserve 1-click local development/preview demo login experience using HttpOnly session cookies
-      const { email, password } = getDemoCredentials();
-      const { user, token } = await AuthService.login({ email, password });
-      const { csrfToken } = issueSessionCookies(res, token);
-
       return res.json({
         success: true,
-        message: 'Demo dataset populated and user authenticated successfully.',
-        data: { user, csrfToken },
+        message: 'Demo dataset populated. Sign in via standard authentication to start a session.',
+        data: {
+          seeded: true,
+          email: seeded.email,
+        },
       });
     } catch (err: any) {
       logSafeServerError('Seed error', err, {

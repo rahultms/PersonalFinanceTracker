@@ -58,7 +58,7 @@ export class MarketDataService {
       throw new Error('Investment instrument not found or access denied');
     }
 
-    const instrumentType = instCheck.rows[0].instrumentType || 'STOCK';
+    // Instrument verified active above; latest price is stored and synced at 4 decimals.
 
     const latestRes = await client.query(
       `SELECT mp.id, mp.instrument_id as "instrumentId", mp.price::text as "price", mp.currency,
@@ -81,8 +81,7 @@ export class MarketDataService {
     }
 
     const decPrice = new Decimal(String(latestPrice.price).trim());
-    const formattedPrice =
-      instrumentType === 'MUTUAL_FUND' ? decPrice.toFixed(4) : decPrice.toFixed(2);
+    const formattedPrice = decPrice.toFixed(4);
 
     const holdingsRes = await client.query(
       `SELECT id, quantity::text as quantity
@@ -167,11 +166,9 @@ export class MarketDataService {
       }
 
       const instrumentCurrency = instCheck.rows[0].currency || 'INR';
-      const instrumentType = instCheck.rows[0].instrumentType || 'STOCK';
 
-      // Mutual funds often have 4 decimal places (e.g. 82.4510)
-      const formattedPrice =
-        instrumentType === 'MUTUAL_FUND' ? decPrice.toFixed(4) : decPrice.toFixed(2);
+      // Preserve up to 4 decimal places for all unit prices / NAVs (NUMERIC(24,4))
+      const formattedPrice = decPrice.toFixed(4);
       const currency = (data.currency || instrumentCurrency || 'INR').trim().toUpperCase();
 
       // 5. Upsert into market_prices with ON CONFLICT deduplication
@@ -363,8 +360,7 @@ export class MarketDataService {
         }
 
         const decPrice = new Decimal(String(pt.price).trim());
-        const formattedPrice =
-          instrument.instrumentType === 'MUTUAL_FUND' ? decPrice.toFixed(4) : decPrice.toFixed(2);
+        const formattedPrice = decPrice.toFixed(4);
 
         const res = await client.query(
           `INSERT INTO market_prices (instrument_id, price, currency, price_timestamp, source)

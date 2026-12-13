@@ -571,7 +571,7 @@ describe('Phase 2A: Investment Database & Services Architecture Tests', () => {
     assert.ok(holding);
     assert.strictEqual(Number(holding.quantity), 10);
     assert.strictEqual(holding.investedAmount, '10060.00');
-    assert.strictEqual(holding.averageCost, '1006.00');
+    assert.strictEqual(holding.averageCost, '1006.0000');
 
     // Verify bank deducted
     const updatedBank = await AccountsService.getAccountById(userA, bank.id);
@@ -821,7 +821,7 @@ describe('Phase 2A: Investment Database & Services Architecture Tests', () => {
     // Must be exactly 0.3 (or 0.30000000) and NOT 0.30000000000000004
     assert.strictEqual(holding.quantity.startsWith('0.30000000') || holding.quantity === '0.3', true);
     assert.strictEqual(holding.investedAmount, '300.00');
-    assert.strictEqual(holding.averageCost, '1000.00');
+    assert.strictEqual(holding.averageCost, '1000.0000');
   });
 
   // TEST 7: Average cost calculation uses decimal precision
@@ -850,7 +850,7 @@ describe('Phase 2A: Investment Database & Services Architecture Tests', () => {
 
     const holdings = await InvestmentHoldingsService.listHoldings(userA, { investmentAccountId: broker.id });
     const holding = holdings.find((h: any) => h.instrumentId === stock.id);
-    assert.strictEqual(holding.averageCost, '10.00');
+    assert.strictEqual(holding.averageCost, '10.0000');
   });
 
   // TEST 8: Portfolio P&L uses decimal-safe arithmetic
@@ -1832,7 +1832,7 @@ describe('Phase 2A: Investment Database & Services Architecture Tests', () => {
     });
 
     assert.strictEqual(tx.quantity, '0.12345678');
-    assert.strictEqual(tx.price, '5432.10');
+    assert.strictEqual(tx.price, '5432.1000');
     assert.strictEqual(tx.fees, '12.34');
     assert.strictEqual(tx.taxes, '5.67');
     assert.strictEqual(tx.netAmount, expectedNet);

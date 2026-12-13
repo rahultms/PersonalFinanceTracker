@@ -9,7 +9,7 @@ import {
   isRequestAbortError,
   setInMemoryCsrfToken,
 } from '../services/api.ts';
-import { getSafeErrorMessage, isDemoLoginEnabled } from '../utils/runtimeEnv.ts';
+import { getSafeErrorMessage } from '../utils/runtimeEnv.ts';
 
 export type AuthInitStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'error';
 
@@ -55,7 +55,6 @@ interface AuthContextType {
   logoutAll: () => Promise<LogoutResult>;
   changePassword: (data: { currentPassword: string; newPassword: string }) => Promise<void>;
   updateProfile: (data: { name?: string; currency?: string; timezone?: string }) => Promise<void>;
-  loadDemoUser: () => Promise<void>;
   refreshUser: () => Promise<void>;
   retryAuthInit: () => Promise<void>;
 }
@@ -326,7 +325,7 @@ export interface AuthStateController {
 /**
  * Pure generation-guarded state controller for AuthProvider.
  * Prevents stale initialization responses from overwriting newer login,
- * register, demo login, logout, or unauthorized state transitions,
+ * register, logout, or unauthorized state transitions,
  * cancels/isolates superseded global in-flight initializations, and
  * prevents duplicate concurrent initialization/retry calls within a generation.
  */
@@ -539,43 +538,6 @@ export async function executeLogoutSession(
   }
 }
 
-/**
- * Executes development-only demo login with strict build-time gating,
- * response-shape validation, and fixed user-safe error messages.
- * Backend `/api/seed/*` production guards remain the authoritative control.
- */
-export async function executeDemoLoginSession(): Promise<User> {
-  if (!isDemoLoginEnabled()) {
-    throw new Error(getSafeErrorMessage('demo_disabled'));
-  }
-
-  let res: unknown;
-  try {
-    res = await api.seed.demo();
-  } catch (err: unknown) {
-    if (
-      err instanceof ApiRequestError &&
-      (err.status === 403 || err.status === 404) &&
-      err.code !== 'CSRF_INVALID' &&
-      err.code !== 'CSRF_SCOPE_MISMATCH'
-    ) {
-      throw new Error(getSafeErrorMessage('demo_disabled'));
-    }
-    throw new Error(getSafeErrorMessage('demo_failed'));
-  }
-
-  const payload = res as { user?: unknown; csrfToken?: unknown } | null | undefined;
-  const hasValidCsrfToken =
-    typeof payload?.csrfToken === 'string' && payload.csrfToken.trim().length > 0;
-
-  if (!payload || !isValidSessionUser(payload.user) || !hasValidCsrfToken) {
-    clearInMemoryCsrfToken();
-    throw new Error(getSafeErrorMessage('demo_failed'));
-  }
-
-  return payload.user;
-}
-
 export const SAFE_AUTH_PAYLOAD_ERROR_MESSAGE = 'Authentication failed. Please try again.';
 
 /**
@@ -710,16 +672,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     controller.applyProfileUpdate(updated, expectedGen);
   };
 
-  const loadDemoUser = async () => {
-    if (!isDemoLoginEnabled()) {
-      throw new Error(getSafeErrorMessage('demo_disabled'));
-    }
-    const controller = controllerRef.current!;
-    const actionGen = controller.beginAuthAction();
-    const demoUser = await executeDemoLoginSession();
-    controller.applyAuthenticated(demoUser, actionGen);
-  };
-
   const retryAuthInit = useCallback(async () => {
     await runAuthBootstrap(true);
   }, [runAuthBootstrap]);
@@ -746,7 +698,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logoutAll,
         changePassword,
         updateProfile,
-        loadDemoUser,
         refreshUser,
         retryAuthInit,
       }}

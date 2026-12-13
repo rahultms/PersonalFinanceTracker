@@ -54,7 +54,7 @@ const VALID_USER: User = {
   timezone: 'Asia/Kolkata',
 };
 
-function createTestHarness(initialMode: AuthScreenMode = 'login', demoLoginEnabled = true) {
+function createTestHarness(initialMode: AuthScreenMode = 'login') {
   const lockRef = { current: false };
   let mode: AuthScreenMode = initialMode;
   let name = 'Rahul Sharma';
@@ -62,14 +62,12 @@ function createTestHarness(initialMode: AuthScreenMode = 'login', demoLoginEnabl
   let password = 'Password123!';
   let currency = 'USD';
   let isLoading = false;
-  let isDemoLoading = false;
 
   const successToasts: string[] = [];
   const errorToasts: string[] = [];
   const loginCalls: Array<{ email: string; password: string }> = [];
   const registerCalls: Array<{ name: string; email: string; password: string; currency?: string }> =
     [];
-  let demoCalls = 0;
 
   let loginImpl: (e: string, p: string) => Promise<void> = async () => {};
   let registerImpl: (d: {
@@ -78,14 +76,12 @@ function createTestHarness(initialMode: AuthScreenMode = 'login', demoLoginEnabl
     password: string;
     currency?: string;
   }) => Promise<void> = async () => {};
-  let demoImpl: () => Promise<void> = async () => {};
 
   const handlers = createAuthScreenHandlers({
     lockRef,
     getMode: () => mode,
     getFormValues: () => ({ name, email, password, currency }),
-    isBusy: () => isLoading || isDemoLoading,
-    demoLoginEnabled,
+    isBusy: () => isLoading,
     login: async (e, p) => {
       loginCalls.push({ email: e, password: p });
       return loginImpl(e, p);
@@ -94,15 +90,8 @@ function createTestHarness(initialMode: AuthScreenMode = 'login', demoLoginEnabl
       registerCalls.push(data);
       return registerImpl(data);
     },
-    loadDemoUser: async () => {
-      demoCalls += 1;
-      return demoImpl();
-    },
     setIsLoading: (v) => {
       isLoading = v;
-    },
-    setIsDemoLoading: (v) => {
-      isDemoLoading = v;
     },
     setPassword: (v) => {
       password = v;
@@ -138,9 +127,6 @@ function createTestHarness(initialMode: AuthScreenMode = 'login', demoLoginEnabl
     setRegisterImpl: (fn: typeof registerImpl) => {
       registerImpl = fn;
     },
-    setDemoImpl: (fn: typeof demoImpl) => {
-      demoImpl = fn;
-    },
     getState: () => ({
       mode,
       name,
@@ -148,13 +134,11 @@ function createTestHarness(initialMode: AuthScreenMode = 'login', demoLoginEnabl
       password,
       currency,
       isLoading,
-      isDemoLoading,
-      isBusy: isLoading || isDemoLoading,
+      isBusy: isLoading,
       locked: lockRef.current,
     }),
     loginCalls,
     registerCalls,
-    getDemoCalls: () => demoCalls,
     successToasts,
     errorToasts,
   };
@@ -209,42 +193,6 @@ describe('Phase 11B.1.8 — R-4: Minimal Auth Flow Hardening', () => {
     assert.equal(h.lockRef.current, false);
     assert.equal(h.getState().isLoading, false);
     assert.deepEqual(h.successToasts, ['Account created successfully!']);
-  });
-
-  it('3. Prevents Demo Login and Login/Register form submission from overlapping in either order', async () => {
-    // 3a. Demo Login first -> form submit blocked
-    const h1 = createTestHarness('login', true);
-    const demoDeferred = createDeferred<void>();
-    h1.setDemoImpl(() => demoDeferred.promise);
-
-    const pDemo = h1.handlers.handleLaunchDemo();
-    assert.equal(h1.lockRef.current, true);
-    assert.equal(h1.getState().isDemoLoading, true);
-
-    await h1.handlers.handleSubmit(h1.makeSubmitEvent());
-    assert.equal(h1.loginCalls.length, 0, 'Form login must not overlap in-flight Demo Login');
-    assert.equal(h1.getDemoCalls(), 1);
-
-    demoDeferred.resolve();
-    await pDemo;
-    assert.equal(h1.lockRef.current, false);
-    assert.equal(h1.getState().isDemoLoading, false);
-
-    // 3b. Login first -> Demo Login blocked
-    const h2 = createTestHarness('login', true);
-    const loginDeferred = createDeferred<void>();
-    h2.setLoginImpl(() => loginDeferred.promise);
-
-    const pLogin = h2.handlers.handleSubmit(h2.makeSubmitEvent());
-    assert.equal(h2.lockRef.current, true);
-
-    await h2.handlers.handleLaunchDemo();
-    assert.equal(h2.getDemoCalls(), 0, 'Demo Login must not overlap in-flight form login');
-    assert.equal(h2.loginCalls.length, 1);
-
-    loginDeferred.resolve();
-    await pLogin;
-    assert.equal(h2.lockRef.current, false);
   });
 
   it('4. Releases submission lock reliably after success, failure, and timeout', async () => {
@@ -327,17 +275,17 @@ describe('Phase 11B.1.8 — R-4: Minimal Auth Flow Hardening', () => {
     );
 
     assert.ok(source.includes('const submissionLockRef = useRef(false);'));
-    assert.ok(source.includes('const isSubmitting = isLoading || isDemoLoading;'));
+    assert.ok(source.includes('const isSubmitting = isLoading;'));
     assert.ok(source.includes('aria-busy={isSubmitting || undefined}'));
 
     // Verify every interactive form control in AuthScreen is bound to disabled={isSubmitting}
     const disabledOccurrences = source.match(/disabled=\{isSubmitting\}/g) ?? [];
-    // Expected: Demo Button, Full Name Input, Email Input, Password Input, Forgot Password button,
-    // Currency Select, Submit Button, Toggle Mode button -> 8 controls
+    // Expected: Full Name Input, Email Input, Password Input, Forgot Password button,
+    // Currency Select, Submit Button, Toggle Mode button -> 7 controls
     assert.equal(
       disabledOccurrences.length,
-      8,
-      `Expected all 8 auth controls to bind disabled={isSubmitting}, found ${disabledOccurrences.length}`
+      7,
+      `Expected all 7 auth controls to bind disabled={isSubmitting}, found ${disabledOccurrences.length}`
     );
 
     // Ensure Forgot Password and Toggle Mode delegate to the guarded handlers

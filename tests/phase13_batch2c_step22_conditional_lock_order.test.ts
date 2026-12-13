@@ -834,11 +834,11 @@ describe('Phase 13 — Sub-Batch 2C — Step 2.2: Targeted Conditional Lock-Orde
 
       // Verify updated valuations across all 3 holdings
       assert.equal(Number(updatedHolding.quantity), 15);
-      assert.equal(updatedHolding.currentPrice, '150.00');
+      assert.equal(updatedHolding.currentPrice, '150.0000');
       assert.equal(updatedHolding.currentValue, '2250.00');
 
       const lowestHoldingAfter = await InvestmentHoldingsService.getHoldingById(userId, expectedHoldingUpdateOrder[0]);
-      assert.equal(lowestHoldingAfter?.currentPrice, '150.00');
+      assert.equal(lowestHoldingAfter?.currentPrice, '150.0000');
       assert.equal(lowestHoldingAfter?.currentValue, '1500.00');
     });
   });

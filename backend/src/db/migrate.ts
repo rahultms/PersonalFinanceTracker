@@ -280,9 +280,9 @@ export async function runMigrations(options: RunMigrationsOptions = {}) {
       investment_account_id UUID NOT NULL REFERENCES investment_accounts(id) ON DELETE CASCADE,
       instrument_id UUID NOT NULL REFERENCES investment_instruments(id) ON DELETE RESTRICT,
       quantity NUMERIC(24, 8) NOT NULL DEFAULT 0,
-      average_cost NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+      average_cost NUMERIC(24, 4) NOT NULL DEFAULT 0.0000,
       invested_amount NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
-      current_price NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+      current_price NUMERIC(24, 4) NOT NULL DEFAULT 0.0000,
       current_value NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
       currency TEXT NOT NULL DEFAULT 'INR',
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -302,7 +302,7 @@ export async function runMigrations(options: RunMigrationsOptions = {}) {
       transaction_type TEXT NOT NULL,
       transaction_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       quantity NUMERIC(24, 8) NOT NULL DEFAULT 0,
-      price NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+      price NUMERIC(24, 4) NOT NULL DEFAULT 0.0000,
       gross_amount NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
       fees NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
       taxes NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
@@ -312,6 +312,35 @@ export async function runMigrations(options: RunMigrationsOptions = {}) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    -- Safe idempotent precision migration for unit-price columns (NUMERIC(18,2) -> NUMERIC(24,4))
+    -- Preserves existing values without truncation or rounding; monetary totals remain NUMERIC(18,2).
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'investment_holdings' AND column_name = 'average_cost' AND numeric_scale < 4
+      ) THEN
+        ALTER TABLE investment_holdings ALTER COLUMN average_cost TYPE NUMERIC(24, 4);
+        ALTER TABLE investment_holdings ALTER COLUMN average_cost SET DEFAULT 0.0000;
+      END IF;
+
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'investment_holdings' AND column_name = 'current_price' AND numeric_scale < 4
+      ) THEN
+        ALTER TABLE investment_holdings ALTER COLUMN current_price TYPE NUMERIC(24, 4);
+        ALTER TABLE investment_holdings ALTER COLUMN current_price SET DEFAULT 0.0000;
+      END IF;
+
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'investment_transactions' AND column_name = 'price' AND numeric_scale < 4
+      ) THEN
+        ALTER TABLE investment_transactions ALTER COLUMN price TYPE NUMERIC(24, 4);
+        ALTER TABLE investment_transactions ALTER COLUMN price SET DEFAULT 0.0000;
+      END IF;
+    END $$;
 
     -- Ensure realized_pnl column exists on investment_transactions
     ALTER TABLE investment_transactions ADD COLUMN IF NOT EXISTS realized_pnl NUMERIC(18, 2) NOT NULL DEFAULT 0.00;
