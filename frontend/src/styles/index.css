@@ -445,33 +445,25 @@ html, body {
    ============================================================================ */
 .sidebar-grid-bg {
   background-image:
-    linear-gradient(to right, rgba(91, 59, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(91, 59, 255, 0.055) 1px, transparent 1px);
+    linear-gradient(to right, rgba(91, 59, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(91, 59, 255, 0.045) 1px, transparent 1px);
   background-size: 20px 20px;
 }
 
 [data-theme="dark"] .sidebar-grid-bg,
 .dark .sidebar-grid-bg {
   background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+    linear-gradient(to right, rgba(139, 92, 246, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(139, 92, 246, 0.05) 1px, transparent 1px);
   background-size: 20px 20px;
 }
 
 @keyframes sidebarShimmerWave {
   0% {
     transform: translate3d(0, -100%, 0);
-    opacity: 0;
-  }
-  18% {
-    opacity: 1;
-  }
-  82% {
-    opacity: 1;
   }
   100% {
     transform: translate3d(0, 220%, 0);
-    opacity: 0;
   }
 }
 
@@ -479,13 +471,11 @@ html, body {
   background: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(91, 59, 255, 0.045) 35%,
-    rgba(116, 82, 255, 0.09) 50%,
-    rgba(91, 59, 255, 0.045) 65%,
+    rgba(91, 59, 255, 0.06) 50%,
     transparent 100%
   );
-  animation: sidebarShimmerWave 10s ease-in-out infinite;
-  will-change: transform, opacity;
+  animation: sidebarShimmerWave 7s ease-in-out infinite;
+  will-change: transform;
 }
 
 [data-theme="dark"] .sidebar-shimmer-wave,
@@ -493,9 +483,7 @@ html, body {
   background: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(99, 102, 241, 0.04) 35%,
-    rgba(139, 92, 246, 0.11) 50%,
-    rgba(99, 102, 241, 0.04) 65%,
+    rgba(139, 92, 246, 0.065) 50%,
     transparent 100%
   );
 }

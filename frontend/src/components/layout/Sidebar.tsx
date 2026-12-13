@@ -120,461 +120,466 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
 
-      {/* Sidebar container: Fixed full height, single scroll container */}
+      {/* Sidebar container: 244px wide, full height, relative overflow-hidden */}
       <aside
         id="desktop-sidebar"
         style={{ height: '100dvh', maxHeight: '100dvh' }}
         className={cn(
-          'fixed lg:static top-0 bottom-0 left-0 z-50 w-72 h-[100dvh] max-h-[100dvh] shrink-0 bg-white border-r border-slate-200 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col overflow-hidden transition-transform duration-300 ease-in-out relative',
+          'fixed lg:static top-0 bottom-0 left-0 z-50 w-[244px] min-h-screen h-[100dvh] max-h-[100dvh] shrink-0 bg-white border-r border-slate-200 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col relative overflow-hidden transition-transform duration-300 ease-in-out',
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
-        {/* Subtle 20px architectural grid + slow vertical light shimmer wave */}
-        <div className="absolute inset-0 pointer-events-none select-none overflow-hidden z-0" aria-hidden="true">
-          <div className="absolute inset-0 sidebar-grid-bg" />
-          <div className="absolute inset-x-0 top-0 h-52 sidebar-shimmer-wave" />
+        {/* Fine 20px grid pattern + continuous 192px vertical shimmer wave (z-0, pointer-events-none) */}
+        <div
+          className="absolute inset-0 z-0 pointer-events-none select-none overflow-hidden sidebar-grid-bg"
+          aria-hidden="true"
+        >
+          <div className="absolute inset-x-0 top-0 h-48 w-full pointer-events-none sidebar-shimmer-wave" />
         </div>
 
-        {/* Brand Header (Fixed) */}
-        <div
-          id="sidebar-header"
-          className="relative z-10 h-16 shrink-0 flex items-center justify-between px-5 border-b border-slate-200/80 dark:border-white/[0.07] bg-white/75 dark:bg-[#0A0C13]/80 backdrop-blur-[2px]"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-[4px] bg-gradient-to-br from-[#5B3BFF] to-[#7452FF] flex items-center justify-center shadow-sm shadow-violet-600/30 border border-violet-400/30 shrink-0">
-              <svg
-                viewBox="0 0 24 24"
-                className="w-5 h-5 text-white"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M19 7h-1V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h13a2 2 0 0 0 2-2v-3h-3.5a2.5 2.5 0 0 1 0-5H21V9a2 2 0 0 0-2-2ZM6 5h9a1 1 0 0 1 1 1v1H6a1 1 0 1 1 0-2Zm15 7.5a1 1 0 0 1-1 1h-2.5a1 1 0 0 1 0-2H20a1 1 0 0 1 1 1Zm-3.5 0a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Z" />
-              </svg>
-            </div>
-            <div>
-              <span className="font-bold tracking-tight text-slate-900 dark:text-white text-base leading-tight block">FinTracker</span>
-              <span className="block text-[10px] uppercase font-mono tracking-widest text-[#5B3BFF] dark:text-violet-400 font-semibold">
-                Wealth OS
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="lg:hidden inline-flex items-center justify-center w-9 h-9 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-[4px] hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-            title="Close navigation menu"
-            aria-label="Close navigation menu"
+        {/* Foreground Content Wrapper (relative z-10 above grid & shimmer wave) */}
+        <div className="relative z-10 flex flex-col flex-1 min-h-0 h-full">
+          {/* Brand Header (Fixed) */}
+          <div
+            id="sidebar-header"
+            className="h-16 shrink-0 flex items-center justify-between px-4 border-b border-slate-200/80 dark:border-white/[0.07] bg-white/55 dark:bg-[#0A0C13]/60 backdrop-blur-[1px]"
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Navigation list (Scrolls independently: flex: 1, min-height: 0, overflow-y: auto) */}
-        <div
-          id="sidebar-nav-container"
-          style={{ flex: '1 1 0%', minHeight: 0, overflowY: 'auto' }}
-          className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden sidebar-scroll px-3.5 py-4 space-y-5"
-        >
-          {/* Overview */}
-          <div>
-            <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-              Overview
-            </p>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-[4px] bg-gradient-to-br from-[#5B3BFF] to-[#7452FF] flex items-center justify-center shadow-sm shadow-violet-600/30 border border-violet-400/30 shrink-0">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-[20px] h-[20px] text-white"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z" />
+                </svg>
+              </div>
+              <div className="min-w-0">
+                <span className="font-bold tracking-tight text-slate-900 dark:text-white text-base leading-tight block truncate">FinTracker</span>
+                <span className="block text-[10px] uppercase font-mono tracking-widest text-[#5B3BFF] dark:text-violet-400 font-semibold">
+                  Wealth OS
+                </span>
+              </div>
+            </div>
             <button
-              id="nav-item-dashboard"
-              data-testid="nav-item-dashboard"
-              data-nav="dashboard"
-              data-view="dashboard"
-              aria-label="Dashboard"
-              aria-current={isNavViewActive(currentView, 'dashboard') ? 'page' : undefined}
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectView('dashboard');
-                onClose();
-              }}
-              className={cn(
-                'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px] hover:translate-x-1',
-                isNavViewActive(currentView, 'dashboard')
-                  ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
-              )}
+              onClick={onClose}
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-[4px] hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
+              title="Close navigation menu"
+              aria-label="Close navigation menu"
             >
-              <LayoutDashboard
-                className={cn(
-                  'w-4 h-4 transition-colors',
-                  isNavViewActive(currentView, 'dashboard')
-                    ? 'text-violet-600 dark:text-violet-400'
-                    : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
-                )}
-              />
-              <span className="flex-1">Dashboard</span>
-              {isNavViewActive(currentView, 'dashboard') && (
-                <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
-              )}
+              <X className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Money */}
-          <div>
-            <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-              Money & Ledger
-            </p>
-            <div className="space-y-1">
-              {[
-                { id: 'transactions', label: 'Transactions', icon: ArrowLeftRight },
-                { id: 'accounts', label: 'Accounts', icon: Landmark },
-                { id: 'categories', label: 'Categories', icon: Tags },
-              ].map((item) => {
-                const Icon = item.icon;
-                const isActive = currentView === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    id={`nav-item-${item.id}`}
-                    type="button"
-                    onClick={() => {
-                      onSelectView(item.id as NavView);
-                      onClose();
-                    }}
-                    className={cn(
-                      'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px] hover:translate-x-1',
-                      isActive
-                        ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
-                    )}
-                  >
-                    <Icon
-                      className={cn(
-                        'w-4 h-4 transition-colors',
-                        isActive
-                          ? 'text-violet-600 dark:text-violet-400'
-                          : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
-                      )}
-                    />
-                    <span className="flex-1">{item.label}</span>
-                    {isActive && (
-                      <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
-                    )}
-                  </button>
-                );
-              })}
+          {/* Navigation list (Scrolls independently: flex: 1, min-height: 0, overflow-y: auto) */}
+          <div
+            id="sidebar-nav-container"
+            style={{ flex: '1 1 0%', minHeight: 0, overflowY: 'auto' }}
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden sidebar-scroll px-3 py-4 space-y-5"
+          >
+            {/* Overview */}
+            <div>
+              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                Overview
+              </p>
+              <button
+                id="nav-item-dashboard"
+                data-testid="nav-item-dashboard"
+                data-nav="dashboard"
+                data-view="dashboard"
+                aria-label="Dashboard"
+                aria-current={isNavViewActive(currentView, 'dashboard') ? 'page' : undefined}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectView('dashboard');
+                  onClose();
+                }}
+                className={cn(
+                  'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[38px]',
+                  isNavViewActive(currentView, 'dashboard')
+                    ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
+                )}
+              >
+                <LayoutDashboard
+                  className={cn(
+                    'w-4 h-4 transition-colors shrink-0',
+                    isNavViewActive(currentView, 'dashboard')
+                      ? 'text-violet-600 dark:text-violet-400'
+                      : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                  )}
+                />
+                <span className="flex-1 truncate">Dashboard</span>
+                {isNavViewActive(currentView, 'dashboard') && (
+                  <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400 animate-pulse shrink-0" />
+                )}
+              </button>
             </div>
-          </div>
 
-          {/* Wealth */}
-          <div>
-            <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-              Net Worth Assets
-            </p>
-            <div className="space-y-1">
-              {[
-                { id: 'assets', label: 'Assets', icon: Building2 },
-                { id: 'liabilities', label: 'Liabilities', icon: FileSpreadsheet },
-              ].map((item) => {
-                const Icon = item.icon;
-                const isActive = currentView === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    id={`nav-item-${item.id}`}
-                    type="button"
-                    onClick={() => {
-                      onSelectView(item.id as NavView);
-                      onClose();
-                    }}
-                    className={cn(
-                      'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px] hover:translate-x-1',
-                      isActive
-                        ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
-                    )}
-                  >
-                    <Icon
+            {/* Money */}
+            <div>
+              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                Money & Ledger
+              </p>
+              <div className="space-y-1">
+                {[
+                  { id: 'transactions', label: 'Transactions', icon: ArrowLeftRight },
+                  { id: 'accounts', label: 'Accounts', icon: Landmark },
+                  { id: 'categories', label: 'Categories', icon: Tags },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const isActive = currentView === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      id={`nav-item-${item.id}`}
+                      type="button"
+                      onClick={() => {
+                        onSelectView(item.id as NavView);
+                        onClose();
+                      }}
                       className={cn(
-                        'w-4 h-4 transition-colors',
+                        'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[38px]',
                         isActive
-                          ? 'text-violet-600 dark:text-violet-400'
-                          : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                          ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
                       )}
-                    />
-                    <span className="flex-1">{item.label}</span>
-                    {isActive && (
-                      <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Investments Section */}
-          <div>
-            <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5 flex items-center justify-between">
-              <span>Investments</span>
-            </p>
-            <div className="space-y-1">
-              {[
-                {
-                  id: 'investments',
-                  label: 'Portfolio',
-                  icon: TrendingUp,
-                  primaryId: 'nav-item-portfolio',
-                  altId: 'nav-item-investments',
-                  testId: 'nav-item-portfolio',
-                  dataNav: 'portfolio',
-                },
-                {
-                  id: 'investments-analytics',
-                  label: 'Analytics',
-                  icon: BarChart3,
-                  primaryId: 'nav-item-investments-analytics',
-                  altId: 'nav-item-investment-analytics',
-                  testId: 'nav-item-investments-analytics',
-                  dataNav: 'investments-analytics',
-                },
-                {
-                  id: 'investments-accounts',
-                  label: 'Investment Accounts',
-                  icon: Landmark,
-                  primaryId: 'nav-item-investments-accounts',
-                  testId: 'nav-item-investments-accounts',
-                  dataNav: 'investments-accounts',
-                },
-                {
-                  id: 'investments-holdings',
-                  label: 'Holdings',
-                  icon: Layers,
-                  primaryId: 'nav-item-investments-holdings',
-                  testId: 'nav-item-investments-holdings',
-                  dataNav: 'investments-holdings',
-                },
-                {
-                  id: 'investments-transactions',
-                  label: 'Investment Transactions',
-                  icon: ArrowLeftRight,
-                  primaryId: 'nav-item-investments-transactions',
-                  testId: 'nav-item-investments-transactions',
-                  dataNav: 'investments-transactions',
-                },
-                {
-                  id: 'investments-sips',
-                  label: 'SIP Schedule',
-                  icon: Calendar,
-                  primaryId: 'nav-item-sip-schedule',
-                  altId: 'nav-item-investments-sips',
-                  testId: 'nav-item-sip-schedule',
-                  dataNav: 'sip-schedule',
-                },
-                {
-                  id: 'goals',
-                  label: 'Investment Goals',
-                  icon: Target,
-                  primaryId: 'nav-item-goals',
-                  altId: 'nav-item-investments-goals',
-                  testId: 'nav-item-goals',
-                  dataNav: 'goals',
-                },
-                {
-                  id: 'tax',
-                  label: 'Tax & Capital Gains',
-                  icon: Receipt,
-                  primaryId: 'nav-item-tax',
-                  altId: 'nav-item-capital-gains',
-                  testId: 'nav-item-tax',
-                  dataNav: 'tax',
-                },
-              ].map((item) => {
-                const Icon = item.icon;
-                const isActive = isNavViewActive(currentView, item.id);
-                return (
-                  <button
-                    key={item.id}
-                    id={item.primaryId}
-                    data-testid={item.testId}
-                    data-nav={item.dataNav}
-                    data-view={item.id}
-                    data-alt-id={item.altId}
-                    aria-label={item.label}
-                    aria-current={isActive ? 'page' : undefined}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectView(item.id as NavView);
-                      onClose();
-                    }}
-                    className={cn(
-                      'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px] relative hover:translate-x-1',
-                      isActive
-                        ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
-                    )}
-                  >
-                    {item.altId && (
-                      <span id={item.altId} className="sr-only" aria-hidden="true" />
-                    )}
-                    <Icon
-                      className={cn(
-                        'w-4 h-4 transition-colors',
-                        isActive
-                          ? 'text-violet-600 dark:text-violet-400'
-                          : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
-                      )}
-                    />
-                    <span className="flex-1">{item.label}</span>
-                    {isActive && (
-                      <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
-                    )}
-                  </button>
-                );
-              })}
-
-              {/* Future Investment Submodules (Visually subtle) */}
-              <div className="pt-2 px-2">
-                <div className="flex flex-wrap gap-1">
-                  {['Stocks', 'Mutual Funds', 'ETFs', 'Gold / SGB', 'FD / RD', 'Bonds', 'SIP'].map((mod) => (
-                    <span
-                      key={mod}
-                      className="text-[10px] font-medium px-2 py-0.5 rounded-[4px] bg-slate-100 text-slate-600 border border-slate-200 dark:bg-white/[0.02] dark:text-slate-400/80 dark:border-white/[0.04] select-none"
                     >
-                      {mod}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Plan & Wealth Modules */}
-          <div>
-            <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-              Wealth Modules
-            </p>
-            <div className="space-y-1">
-              {[
-                { id: 'insurance', label: 'Insurance', icon: ShieldCheck, isPreview: false },
-                { id: 'reminders', label: 'Reminders', icon: Bell, isPreview: true },
-              ].map((item) => {
-                const Icon = item.icon;
-                const isActive = isNavViewActive(currentView, item.id);
-                return (
-                  <button
-                    key={item.id}
-                    id={`nav-item-${item.id}`}
-                    data-testid={`nav-item-${item.id}`}
-                    data-nav={item.id}
-                    data-view={item.id}
-                    aria-label={item.label}
-                    aria-current={isActive ? 'page' : undefined}
-                    type="button"
-                    onClick={() => {
-                      onSelectView(item.id as NavView);
-                      onClose();
-                    }}
-                    className={cn(
-                      'w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[4px] font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] hover:translate-x-1',
-                      item.isPreview ? 'text-xs sm:min-h-[38px]' : 'text-sm sm:min-h-[40px]',
-                      isActive
-                        ? item.isPreview
-                          ? 'bg-slate-100 text-slate-900 border border-slate-200 dark:bg-[#141724] dark:text-slate-200 dark:border-white/[0.1]'
-                          : 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
-                    )}
-                  >
-                    <div className="flex items-center gap-3 truncate">
                       <Icon
                         className={cn(
                           'w-4 h-4 transition-colors shrink-0',
-                          isActive && !item.isPreview
-                            ? 'text-violet-600 dark:text-violet-400'
-                            : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
-                        )}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </div>
-                    {item.isPreview ? (
-                      <span className="text-[9px] font-medium px-2 py-0.5 rounded-[4px] bg-slate-100 text-slate-600 border border-slate-200 dark:bg-[#141724] dark:text-slate-400 dark:border-white/[0.06] shrink-0">
-                        Preview
-                      </span>
-                    ) : isActive ? (
-                      <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400 shrink-0" />
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Analytics & Preferences */}
-          <div>
-            <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-              System
-            </p>
-            <div className="space-y-1">
-              {[
-                { id: 'reports', label: 'Reports', icon: BarChart3, badge: 'Preview' },
-                { id: 'settings', label: 'Settings', icon: Settings },
-              ].map((item) => {
-                const Icon = item.icon;
-                const isActive = currentView === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    id={`nav-item-${item.id}`}
-                    type="button"
-                    onClick={() => {
-                      onSelectView(item.id as NavView);
-                      onClose();
-                    }}
-                    className={cn(
-                      'w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[40px] hover:translate-x-1',
-                      isActive
-                        ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
-                    )}
-                  >
-                    <div className="flex items-center gap-3 truncate">
-                      <Icon
-                        className={cn(
-                          'w-4 h-4 transition-colors',
                           isActive
                             ? 'text-violet-600 dark:text-violet-400'
                             : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
                         )}
                       />
-                      <span className="truncate">{item.label}</span>
-                    </div>
-                    {item.badge ? (
-                      <span className="text-[9px] font-medium px-2 py-0.5 rounded-[4px] bg-slate-100 text-slate-600 border border-slate-200 dark:bg-[#141724] dark:text-slate-400 dark:border-white/[0.06] shrink-0">
-                        {item.badge}
+                      <span className="flex-1 truncate">{item.label}</span>
+                      {isActive && (
+                        <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400 animate-pulse shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Wealth */}
+            <div>
+              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                Net Worth Assets
+              </p>
+              <div className="space-y-1">
+                {[
+                  { id: 'assets', label: 'Assets', icon: Building2 },
+                  { id: 'liabilities', label: 'Liabilities', icon: FileSpreadsheet },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const isActive = currentView === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      id={`nav-item-${item.id}`}
+                      type="button"
+                      onClick={() => {
+                        onSelectView(item.id as NavView);
+                        onClose();
+                      }}
+                      className={cn(
+                        'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[38px]',
+                        isActive
+                          ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
+                      )}
+                    >
+                      <Icon
+                        className={cn(
+                          'w-4 h-4 transition-colors shrink-0',
+                          isActive
+                            ? 'text-violet-600 dark:text-violet-400'
+                            : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                        )}
+                      />
+                      <span className="flex-1 truncate">{item.label}</span>
+                      {isActive && (
+                        <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400 animate-pulse shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Investments Section */}
+            <div>
+              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5 flex items-center justify-between">
+                <span>Investments</span>
+              </p>
+              <div className="space-y-1">
+                {[
+                  {
+                    id: 'investments',
+                    label: 'Portfolio',
+                    icon: TrendingUp,
+                    primaryId: 'nav-item-portfolio',
+                    altId: 'nav-item-investments',
+                    testId: 'nav-item-portfolio',
+                    dataNav: 'portfolio',
+                  },
+                  {
+                    id: 'investments-analytics',
+                    label: 'Analytics',
+                    icon: BarChart3,
+                    primaryId: 'nav-item-investments-analytics',
+                    altId: 'nav-item-investment-analytics',
+                    testId: 'nav-item-investments-analytics',
+                    dataNav: 'investments-analytics',
+                  },
+                  {
+                    id: 'investments-accounts',
+                    label: 'Investment Accounts',
+                    icon: Landmark,
+                    primaryId: 'nav-item-investments-accounts',
+                    testId: 'nav-item-investments-accounts',
+                    dataNav: 'investments-accounts',
+                  },
+                  {
+                    id: 'investments-holdings',
+                    label: 'Holdings',
+                    icon: Layers,
+                    primaryId: 'nav-item-investments-holdings',
+                    testId: 'nav-item-investments-holdings',
+                    dataNav: 'investments-holdings',
+                  },
+                  {
+                    id: 'investments-transactions',
+                    label: 'Investment Transactions',
+                    icon: ArrowLeftRight,
+                    primaryId: 'nav-item-investments-transactions',
+                    testId: 'nav-item-investments-transactions',
+                    dataNav: 'investments-transactions',
+                  },
+                  {
+                    id: 'investments-sips',
+                    label: 'SIP Schedule',
+                    icon: Calendar,
+                    primaryId: 'nav-item-sip-schedule',
+                    altId: 'nav-item-investments-sips',
+                    testId: 'nav-item-sip-schedule',
+                    dataNav: 'sip-schedule',
+                  },
+                  {
+                    id: 'goals',
+                    label: 'Investment Goals',
+                    icon: Target,
+                    primaryId: 'nav-item-goals',
+                    altId: 'nav-item-investments-goals',
+                    testId: 'nav-item-goals',
+                    dataNav: 'goals',
+                  },
+                  {
+                    id: 'tax',
+                    label: 'Tax & Capital Gains',
+                    icon: Receipt,
+                    primaryId: 'nav-item-tax',
+                    altId: 'nav-item-capital-gains',
+                    testId: 'nav-item-tax',
+                    dataNav: 'tax',
+                  },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const isActive = isNavViewActive(currentView, item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      id={item.primaryId}
+                      data-testid={item.testId}
+                      data-nav={item.dataNav}
+                      data-view={item.id}
+                      data-alt-id={item.altId}
+                      aria-label={item.label}
+                      aria-current={isActive ? 'page' : undefined}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectView(item.id as NavView);
+                        onClose();
+                      }}
+                      className={cn(
+                        'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[38px] relative',
+                        isActive
+                          ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
+                      )}
+                    >
+                      {item.altId && (
+                        <span id={item.altId} className="sr-only" aria-hidden="true" />
+                      )}
+                      <Icon
+                        className={cn(
+                          'w-4 h-4 transition-colors shrink-0',
+                          isActive
+                            ? 'text-violet-600 dark:text-violet-400'
+                            : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                        )}
+                      />
+                      <span className="flex-1 truncate">{item.label}</span>
+                      {isActive && (
+                        <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400 animate-pulse shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+
+                {/* Future Investment Submodules (Visually subtle) */}
+                <div className="pt-2 px-1.5">
+                  <div className="flex flex-wrap gap-1">
+                    {['Stocks', 'Mutual Funds', 'ETFs', 'Gold / SGB', 'FD / RD', 'Bonds', 'SIP'].map((mod) => (
+                      <span
+                        key={mod}
+                        className="text-[10px] font-medium px-2 py-0.5 rounded-[4px] bg-slate-100 text-slate-600 border border-slate-200 dark:bg-white/[0.02] dark:text-slate-400/80 dark:border-white/[0.04] select-none"
+                      >
+                        {mod}
                       </span>
-                    ) : isActive ? (
-                      <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400" />
-                    ) : null}
-                  </button>
-                );
-              })}
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Plan & Wealth Modules */}
+            <div>
+              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                Wealth Modules
+              </p>
+              <div className="space-y-1">
+                {[
+                  { id: 'insurance', label: 'Insurance', icon: ShieldCheck, isPreview: false },
+                  { id: 'reminders', label: 'Reminders', icon: Bell, isPreview: true },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const isActive = isNavViewActive(currentView, item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      id={`nav-item-${item.id}`}
+                      data-testid={`nav-item-${item.id}`}
+                      data-nav={item.id}
+                      data-view={item.id}
+                      aria-label={item.label}
+                      aria-current={isActive ? 'page' : undefined}
+                      type="button"
+                      onClick={() => {
+                        onSelectView(item.id as NavView);
+                        onClose();
+                      }}
+                      className={cn(
+                        'w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[4px] font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px]',
+                        item.isPreview ? 'text-xs sm:min-h-[36px]' : 'text-sm sm:min-h-[38px]',
+                        isActive
+                          ? item.isPreview
+                            ? 'bg-slate-100 text-slate-900 border border-slate-200 dark:bg-[#141724] dark:text-slate-200 dark:border-white/[0.1]'
+                            : 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5 truncate">
+                        <Icon
+                          className={cn(
+                            'w-4 h-4 transition-colors shrink-0',
+                            isActive && !item.isPreview
+                              ? 'text-violet-600 dark:text-violet-400'
+                              : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                          )}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </div>
+                      {item.isPreview ? (
+                        <span className="text-[9px] font-medium px-2 py-0.5 rounded-[4px] bg-slate-100 text-slate-600 border border-slate-200 dark:bg-[#141724] dark:text-slate-400 dark:border-white/[0.06] shrink-0">
+                          Preview
+                        </span>
+                      ) : isActive ? (
+                        <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400 animate-pulse shrink-0" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Analytics & Preferences */}
+            <div>
+              <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                System
+              </p>
+              <div className="space-y-1">
+                {[
+                  { id: 'reports', label: 'Reports', icon: BarChart3, badge: 'Preview' },
+                  { id: 'settings', label: 'Settings', icon: Settings },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const isActive = currentView === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      id={`nav-item-${item.id}`}
+                      type="button"
+                      onClick={() => {
+                        onSelectView(item.id as NavView);
+                        onClose();
+                      }}
+                      className={cn(
+                        'w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[4px] text-sm font-medium transition-all duration-150 text-left cursor-pointer group min-h-[44px] sm:min-h-[38px]',
+                        isActive
+                          ? 'sidebar-nav-active bg-violet-50 text-violet-700 border border-violet-200 shadow-xs dark:bg-violet-600/15 dark:text-violet-200 dark:border-violet-500/30 dark:shadow-violet-600/10'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 hover:translate-x-[2px] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.05] border border-transparent'
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5 truncate">
+                        <Icon
+                          className={cn(
+                            'w-4 h-4 transition-colors shrink-0',
+                            isActive
+                              ? 'text-violet-600 dark:text-violet-400'
+                              : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'
+                          )}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </div>
+                      {item.badge ? (
+                        <span className="text-[9px] font-medium px-2 py-0.5 rounded-[4px] bg-slate-100 text-slate-600 border border-slate-200 dark:bg-[#141724] dark:text-slate-400 dark:border-white/[0.06] shrink-0">
+                          {item.badge}
+                        </span>
+                      ) : isActive ? (
+                        <span className="sidebar-active-dot w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shadow-xs shadow-violet-400 animate-pulse shrink-0" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Footer info (Fixed) */}
-        <div id="sidebar-footer" className="relative z-10 shrink-0 p-3.5 border-t border-slate-200/80 dark:border-white/[0.07] bg-white/75 dark:bg-[#0A0C13]/85 backdrop-blur-[2px]">
-          <Card variant="default" padding="none" radius="2xl" className="p-3 text-xs text-slate-600 dark:text-slate-400">
-            <div className="flex items-center justify-between text-slate-900 dark:text-slate-300 font-medium mb-1">
-              <span>Database Engine</span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+          {/* Footer info (Fixed) */}
+          <div id="sidebar-footer" className="shrink-0 p-3 border-t border-slate-200/80 dark:border-white/[0.07] bg-white/55 dark:bg-[#0A0C13]/60 backdrop-blur-[1px]">
+            <Card variant="default" padding="none" radius="2xl" className="p-3 rounded-[4px] text-xs text-slate-600 dark:text-slate-400">
+              <div className="flex items-center justify-between gap-2 text-slate-900 dark:text-slate-300 font-medium mb-1">
+                <span className="truncate">Database Engine</span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold shrink-0">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500 animate-pulse" />
+                  </span>
+                  Active
                 </span>
-                PostgreSQL Active
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              ACID transaction ledger with real-time net worth computation.
-            </p>
-          </Card>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                ACID ledger with real-time net worth sync.
+              </p>
+            </Card>
+          </div>
         </div>
       </aside>
     </>
