@@ -704,8 +704,8 @@ export const InsuranceView: React.FC = () => {
               <div className="space-y-3" aria-busy="true" aria-label="Loading policies">
                 {[1, 2, 3].map((idx) => (
                   <Card key={idx} variant="skeleton" padding="md" radius="2xl" className="h-20">
-                    <div className="h-4 w-56 rounded bg-slate-200 dark:bg-white/[0.08] mb-2" />
-                    <div className="h-3 w-80 rounded bg-slate-200 dark:bg-white/[0.06]" />
+                    <div className="h-4 w-44 sm:w-56 max-w-full rounded bg-slate-200 dark:bg-white/[0.08] mb-2" />
+                    <div className="h-3 w-full max-w-xs rounded bg-slate-200 dark:bg-white/[0.06]" />
                   </Card>
                 ))}
               </div>
@@ -750,7 +750,7 @@ export const InsuranceView: React.FC = () => {
               <Card variant="default" padding="none" radius="2xl" className="overflow-hidden">
                 {/* Desktop Table */}
                 <div className="hidden xl:block overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
+                  <table className="w-full min-w-[820px] text-left border-collapse">
                     <thead>
                       <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         <th className="py-3.5 px-4">Policy &amp; Provider</th>

@@ -365,7 +365,7 @@ export const YearlyPerformanceSection: React.FC<YearlyPerformanceSectionProps> =
           ) : (
             <div className="border border-slate-200/80 dark:border-white/[0.08] rounded-[4px] overflow-hidden bg-white dark:bg-[#0F1118]">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
+                <table className="w-full min-w-[760px] text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                       <th className="py-3.5 px-4">Asset Class & Category</th>
@@ -494,8 +494,8 @@ export const YearlyPerformanceSection: React.FC<YearlyPerformanceSectionProps> =
                                     <span>Holdings breakdown for {cat.category} ({selectedYear})</span>
                                   </div>
 
-                                  <div className="border border-slate-200 dark:border-white/[0.06] rounded-lg overflow-hidden bg-white dark:bg-black/30">
-                                    <table className="w-full text-left text-xs">
+                                  <div className="border border-slate-200 dark:border-white/[0.06] rounded-lg overflow-x-auto bg-white dark:bg-black/30">
+                                    <table className="w-full min-w-[680px] text-left text-xs">
                                       <thead>
                                         <tr className="border-b border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-white/[0.02] text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">
                                           <th className="py-2 px-3">Instrument</th>
@@ -643,7 +643,7 @@ export const YearlyPerformanceSection: React.FC<YearlyPerformanceSectionProps> =
               {/* Multi-Year Table */}
               <div className="border border-slate-200/80 dark:border-white/[0.08] rounded-[4px] overflow-hidden bg-white dark:bg-[#0F1118]">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
+                  <table className="w-full min-w-[660px] text-left text-xs border-collapse">
                     <thead>
                       <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                         <th className="py-3.5 px-4">Year</th>

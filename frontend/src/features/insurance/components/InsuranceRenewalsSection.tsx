@@ -47,8 +47,8 @@ export const InsuranceRenewalsSection: React.FC<InsuranceRenewalsSectionProps> =
       <div className="space-y-4" aria-busy="true" aria-label="Loading renewals">
         {[1, 2, 3].map((idx) => (
           <Card key={idx} variant="skeleton" padding="md" radius="2xl" className="h-24">
-            <div className="h-4 w-48 rounded bg-slate-200 dark:bg-white/[0.08] mb-2" />
-            <div className="h-3 w-72 rounded bg-slate-200 dark:bg-white/[0.06]" />
+            <div className="h-4 w-40 sm:w-48 max-w-full rounded bg-slate-200 dark:bg-white/[0.08] mb-2" />
+            <div className="h-3 w-full max-w-[288px] rounded bg-slate-200 dark:bg-white/[0.06]" />
           </Card>
         ))}
       </div>

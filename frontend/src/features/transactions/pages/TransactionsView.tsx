@@ -323,9 +323,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       {/* Filters & Search Control Bar */}
       <Card variant="default" padding="none" radius="3xl" className="p-4 sm:p-5 space-y-4">
         {/* Row 1: Search, Type, Account, Category, Sort */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
           {/* Search */}
-          <div className="lg:col-span-2">
+          <div className="sm:col-span-2 lg:col-span-3 xl:col-span-2">
             <Input
               placeholder="Search description, notes, category, account..."
               value={searchQuery}
@@ -537,7 +537,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           <>
             {/* Desktop Table View */}
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-sm text-slate-700 dark:text-slate-300">
+              <table className="w-full min-w-[760px] text-left text-sm text-slate-700 dark:text-slate-300">
                 <thead className="bg-[#F9FAFC] dark:bg-[#07080D]/80 text-slate-500 dark:text-slate-400 text-[11px] font-bold uppercase tracking-wider border-b border-slate-200/80 dark:border-white/[0.06]">
                   <tr>
                     <th className="py-3.5 px-4 sm:px-6">Date</th>

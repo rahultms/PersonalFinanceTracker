@@ -373,7 +373,7 @@ export const TaxReportView: React.FC = () => {
       >
         <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
         <div className="space-y-1">
-          <div className="font-semibold text-amber-950 dark:text-amber-300 flex items-center gap-2">
+          <div className="font-semibold text-amber-950 dark:text-amber-300 flex flex-wrap items-center gap-2">
             <span>Mandatory Statutory Disclaimer</span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-[4px] bg-amber-200/60 dark:bg-amber-400/10 border border-amber-300 dark:border-amber-400/20 text-amber-900 dark:text-amber-300">
               Finance (No. 2) Act, 2024
@@ -394,8 +394,8 @@ export const TaxReportView: React.FC = () => {
         >
           <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
           <div className="space-y-1.5 flex-1">
-            <div className="font-semibold text-rose-950 dark:text-rose-300 flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div className="font-semibold text-rose-950 dark:text-rose-300 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span>Missing Acquisition Lots Detected ({summary.unresolvedAcquisitions.count} lot{summary.unresolvedAcquisitions.count > 1 ? 's' : ''})</span>
                 <Badge variant="rose" size="sm">
                   Action Required
@@ -428,8 +428,8 @@ export const TaxReportView: React.FC = () => {
         >
           <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
           <div className="space-y-1.5 flex-1">
-            <div className="font-semibold text-amber-950 dark:text-amber-300 flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div className="font-semibold text-amber-950 dark:text-amber-300 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span>Unresolved Tax Classifications Detected ({summary.unresolvedTaxClassifications.count} lot{summary.unresolvedTaxClassifications.count > 1 ? 's' : ''})</span>
                 <Badge variant="amber" size="sm">
                   Classification Required
@@ -469,7 +469,7 @@ export const TaxReportView: React.FC = () => {
           >
             {formatCurrency(summary?.totalRealizedGain)}
           </div>
-          <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
+          <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span>Proceeds: {formatCurrency(summary?.totalProceeds)}</span>
             <span>Cost: {formatCurrency(summary?.totalCostBasis)}</span>
           </div>
@@ -486,7 +486,7 @@ export const TaxReportView: React.FC = () => {
           <div className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
             {formatCurrency(summary?.stcgGross)}
           </div>
-          <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
+          <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span>Equity (Sec 111A): {formatCurrency(summary?.capitalGainsSchedule?.stcgSec111A.gains || summary?.equityStcgGross)}</span>
             <span>Debt/Other: {formatCurrency(summary?.capitalGainsSchedule ? (parseFloat(summary.capitalGainsSchedule.stcgSec50AA.gains) + parseFloat(summary.capitalGainsSchedule.stcgOtherSlab.gains)).toFixed(2) : summary?.otherStcgGross)}</span>
           </div>
@@ -503,7 +503,7 @@ export const TaxReportView: React.FC = () => {
           <div className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
             {formatCurrency(summary?.equityLtcgGross)}
           </div>
-          <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
+          <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span>Exemption Used: {formatCurrency(summary?.equityLtcgExemptionApplied)}</span>
             <span className="text-violet-600 dark:text-violet-400" title="Section 112A annual exemption limit">
               Cap: {formatCurrency(summary?.equityLtcgExemptionLimit)}
@@ -522,7 +522,7 @@ export const TaxReportView: React.FC = () => {
           <div className="text-2xl sm:text-3xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
             {formatCurrency(summary?.totalTaxableLtcg)}
           </div>
-          <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
+          <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span>Equity Taxable: {formatCurrency(summary?.equityLtcgTaxable)}</span>
             <span>Other LTCG: {formatCurrency(summary?.otherLtcgGross)}</span>
           </div>
@@ -532,7 +532,7 @@ export const TaxReportView: React.FC = () => {
       {/* 3b. Statutory Capital Gains Schedule & Expense Audit (Income Tax Act, 1961) */}
       <Card variant="default" padding="md" radius="2xl" className="space-y-4">
         <div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
             <span>Statutory Capital Gains Schedule</span>
             <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
               (Income Tax Act, 1961 • Post-July 23, 2024 Regime)
@@ -543,7 +543,7 @@ export const TaxReportView: React.FC = () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
           {/* Section 111A */}
           <Card variant="subtle" padding="none" radius="xl" className="p-3.5 flex flex-col justify-between">
             <div>
@@ -677,7 +677,7 @@ export const TaxReportView: React.FC = () => {
       <Card variant="default" padding="md" radius="2xl" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
               <span>Capital Gains Summary</span>
               <Badge variant="blue" size="sm">Tax-Relevant Gains</Badge>
             </h2>
@@ -685,7 +685,7 @@ export const TaxReportView: React.FC = () => {
               Statutory capital gain bases for tax computation under Income Tax Act, 1961 provisions.
             </p>
           </div>
-          <div className="text-right">
+          <div className="text-left sm:text-right">
             <span className="text-xs text-slate-500 dark:text-slate-400 block">Total Tax-Relevant Gains</span>
             <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400 font-mono">
               {formatCurrency(summary?.capitalGainsSummary?.totalTaxRelevantGains || summary?.taxRelevantGainsSummary?.totalTaxRelevantGains || '0')}
@@ -758,13 +758,13 @@ export const TaxReportView: React.FC = () => {
         {/* Statutory Rate Benchmark */}
         <div className="bg-amber-50 dark:bg-[#0F1118] dark:bg-gradient-to-r dark:from-amber-500/10 dark:to-transparent border border-amber-200 dark:border-amber-500/25 rounded-[4px] p-4 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">Statutory Rate Benchmark</span>
               <span className="inline-flex items-center px-2 py-0.5 rounded-[4px] text-[10px] font-semibold bg-amber-100 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30">
                 NOT FINAL TAX LIABILITY
               </span>
             </div>
-            <div className="text-right">
+            <div className="text-left sm:text-right">
               <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-2">Indicative Benchmark:</span>
               <span className="text-base font-bold text-amber-700 dark:text-amber-300 font-mono">
                 {formatCurrency(summary?.statutoryRateBenchmark?.totalBenchmark || '0')}
@@ -796,7 +796,7 @@ export const TaxReportView: React.FC = () => {
       <Card variant="default" padding="md" radius="2xl">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
               <span>Advance Tax Installment Breakdown</span>
               <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
                 (Section 208 / 211, Income Tax Act)
@@ -808,7 +808,7 @@ export const TaxReportView: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           {/* Q1 */}
           <Card variant="subtle" padding="none" radius="xl" className="p-3.5">
             <div className="flex items-center justify-between text-xs mb-1.5">
@@ -887,19 +887,19 @@ export const TaxReportView: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Search */}
-            <div className="relative">
+            <div className="relative w-full sm:w-auto">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Search symbol or name..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="bg-slate-50 dark:bg-[#0F1118] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white placeholder-slate-400 text-xs rounded-[4px] pl-8 pr-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500/40 w-44 sm:w-56"
+                className="bg-slate-50 dark:bg-[#0F1118] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white placeholder-slate-400 text-xs rounded-[4px] pl-8 pr-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500/40 w-full sm:w-56"
               />
             </div>
 
             {/* Classification Filters */}
-            <div className="flex items-center bg-slate-100 dark:bg-[#0F1118] rounded-[4px] p-1 border border-slate-200 dark:border-white/10 text-xs">
+            <div className="flex flex-wrap items-center bg-slate-100 dark:bg-[#0F1118] rounded-[4px] p-1 border border-slate-200 dark:border-white/10 text-xs">
               <button
                 type="button"
                 onClick={() => setClassificationFilter('ALL')}
@@ -966,7 +966,7 @@ export const TaxReportView: React.FC = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
+            <table className="w-full min-w-[960px] text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
               <thead className="bg-[#F9FAFC] dark:bg-[#141724]/80 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/[0.08]">
                 <tr>
                   <th className="px-4 py-3.5">Instrument</th>

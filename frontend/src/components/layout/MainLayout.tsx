@@ -49,7 +49,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
         {/* Scrollable View Area */}
         <main
           id="main-scroll-container"
-          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 bg-white dark:bg-[#07080D]/60 dark:bg-obsidian-gradient"
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8 bg-white dark:bg-[#07080D]/60 dark:bg-obsidian-gradient"
         >
           <div className="max-w-7xl mx-auto">{children}</div>
         </main>

@@ -313,7 +313,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
 
           {/* Tabs & Navigation */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/90 dark:border-white/[0.08] pb-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onChangeTab('sips')}
@@ -398,7 +398,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                   }
                 />
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                   {filteredSips.map((sip) => {
                     const isDue = dueSips.some((d) => d.id === sip.id);
                     const badgeMeta = getSipStatusBadgeMeta(sip.status, isDue);
@@ -523,7 +523,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                         </div>
 
                         {/* Actions */}
-                        <div className="pt-3 border-t border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2">
+                        <div className="pt-3 border-t border-slate-200/80 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
                           {allowed.isTerminal ? (
                             <span className="text-[11px] text-slate-500 dark:text-slate-400 italic">
                               {sip.status === 'COMPLETED'
@@ -532,7 +532,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                             </span>
                           ) : (
                             <>
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 {allowed.canPause && (
                                   <button
                                     type="button"
@@ -662,8 +662,8 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                           )}
                         </div>
 
-                        <div className="flex items-center gap-4 shrink-0">
-                          <div className="text-right">
+                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 sm:gap-4 shrink-0">
+                          <div className="text-left sm:text-right">
                             <span className="text-xs text-slate-500 dark:text-slate-400 block">
                               Amount:
                             </span>
@@ -708,7 +708,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                 </div>
               ) : (
                 <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
+                <table className="w-full min-w-[780px] text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
                   <thead className="border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-[#F9FAFC] dark:bg-black/30">
                     <tr>
                       <th className="py-3.5 px-4">Execution Date</th>

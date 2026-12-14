@@ -345,8 +345,8 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
         </div>
 
         {/* Search & Category Filter */}
-        <div className="flex items-center gap-2.5">
-          <div className="relative flex-1 sm:w-64">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div className="relative w-full sm:w-64">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -360,7 +360,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="bg-[#F9FAFC] dark:bg-[#0F1118] border border-slate-200/85 dark:border-white/[0.08] rounded-[4px] px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500 transition-all cursor-pointer"
+            className="w-full sm:w-auto bg-[#F9FAFC] dark:bg-[#0F1118] border border-slate-200/85 dark:border-white/[0.08] rounded-[4px] px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500 transition-all cursor-pointer"
           >
             <option value="ALL">All Categories</option>
             <option value="EDUCATION">Education</option>
@@ -376,7 +376,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
 
       {/* 4. Goals Cards Grid */}
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {[1, 2, 3].map((i) => (
             <Card key={i} variant="skeleton" padding="md" radius="2xl" className="h-64" />
           ))}
@@ -405,7 +405,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
           </div>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filteredGoals.map((goal) => {
             const isCompleted = goal.status === 'COMPLETED' || goal.isTargetAchieved;
             const isPaused = goal.status === 'PAUSED';

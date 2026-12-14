@@ -375,7 +375,7 @@ export const InvestmentsOverview: React.FC<InvestmentsOverviewProps> = ({
       </div>
 
       {/* Secondary Income & Total Gain Performance Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         {/* Dividend Income */}
         <Card variant="default" padding="sm" radius="2xl" className="space-y-1">
           <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center justify-between">
@@ -547,22 +547,22 @@ export const InvestmentsOverview: React.FC<InvestmentsOverviewProps> = ({
                       <div
                       key={holding.id}
                       onClick={() => onNavigate('investments-holdings')}
-                      className="p-3 rounded-[4px] bg-slate-50 hover:bg-slate-100/80 border border-slate-200 dark:bg-white/[0.02] dark:hover:bg-white/[0.04] dark:border-white/[0.05] flex items-center justify-between cursor-pointer transition-colors"
+                      className="p-3 rounded-[4px] bg-slate-50 hover:bg-slate-100/80 border border-slate-200 dark:bg-white/[0.02] dark:hover:bg-white/[0.04] dark:border-white/[0.05] flex items-center justify-between gap-3 cursor-pointer transition-colors"
                     >
-                      <div>
-                        <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                          {holding.instrumentName}
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 min-w-0">
+                          <span className="truncate">{holding.instrumentName}</span>
                           {holding.symbol && (
                             <Badge variant="slate" size="sm">
                               {holding.symbol}
                             </Badge>
                           )}
                         </div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                           {holding.quantity} units • {holding.accountName}
                         </div>
                       </div>
-                      <div className="text-right">
+                      <div className="text-right shrink-0">
                         <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100">
                           {formatCurrency(holding.currentValue)}
                         </div>
@@ -610,23 +610,23 @@ export const InvestmentsOverview: React.FC<InvestmentsOverviewProps> = ({
                   return (
                     <div
                       key={tx.id}
-                      className="p-3 rounded-[4px] bg-slate-50 border border-slate-200 dark:bg-white/[0.02] dark:border-white/[0.05] flex items-center justify-between"
+                      className="p-3 rounded-[4px] bg-slate-50 border border-slate-200 dark:bg-white/[0.02] dark:border-white/[0.05] flex items-center justify-between gap-3"
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <Badge variant={typeMeta.badgeVariant} size="sm">
                           {typeMeta.label}
                         </Badge>
-                        <div>
-                          <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                             {tx.instrumentName || 'General Account Fee'}
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
                             {formatDate(tx.transactionDate)} • {tx.accountName}
                           </div>
                         </div>
                       </div>
 
-                      <div className="text-right">
+                      <div className="text-right shrink-0">
                         <div
                           className={`text-xs font-mono font-semibold ${
                             valueDisplay.isUnitDisplay

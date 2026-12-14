@@ -204,7 +204,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
             radius="2xl"
             className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3"
           >
-            <div className="relative flex-1 min-w-[200px]">
+            <div className="relative flex-1 min-w-0">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -216,13 +216,13 @@ export const InvestmentTransactionsLedgerContent: React.FC<
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
               {/* Type Filter — all 13 canonical persisted transaction types */}
               <select
                 aria-label="Filter by transaction type"
                 value={state.selectedType}
                 onChange={(e) => onTypeFilterChange(e.target.value)}
-                className="px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer"
+                className="w-full sm:w-auto px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer"
               >
                 <option value="ALL">All Transaction Types</option>
                 {INVESTMENT_TRANSACTION_TYPES.map((txType) => (
@@ -237,7 +237,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                 aria-label="Filter by investment account"
                 value={state.selectedAccountId}
                 onChange={(e) => onAccountFilterChange(e.target.value)}
-                className="px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer"
+                className="w-full sm:w-auto px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer"
               >
                 <option value="ALL">All Accounts</option>
                 {accounts.map((a) => (
@@ -252,7 +252,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                 aria-label="Filter by instrument"
                 value={state.selectedInstrumentId}
                 onChange={(e) => onInstrumentFilterChange(e.target.value)}
-                className="px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer max-w-[220px]"
+                className="w-full sm:w-auto sm:max-w-[220px] px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer"
               >
                 <option value="ALL">All Instruments</option>
                 {instruments.map((inst) => (
@@ -271,7 +271,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                   variant="ghost"
                   size="sm"
                   onClick={onClearFilters}
-                  className="text-xs"
+                  className="text-xs w-full sm:w-auto"
                 >
                   Clear Filters
                 </Button>
@@ -332,7 +332,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
           ) : (
             <Card variant="default" padding="none" radius="2xl" className="overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+                <table className="w-full min-w-[860px] text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                       <th className="py-3.5 px-4">Date</th>
@@ -472,7 +472,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
 
               {/* Server-Side Pagination Footer */}
               <div className="p-4 border-t border-slate-200 dark:border-white/[0.06] bg-slate-50 dark:bg-[#07080D]/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:gap-3">
                   <span>
                     Showing {rangeStart} to {rangeEnd} of {state.total} transactions
                   </span>

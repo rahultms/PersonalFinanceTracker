@@ -264,7 +264,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Account Filter */}
-            <div className="w-44">
+            <div className="w-full sm:w-44">
               <select
                 id="analytics-account-select"
                 value={selectedAccountId}
@@ -281,7 +281,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
             </div>
 
             {/* Period Selector Chips */}
-            <div className="flex items-center bg-[#2E1694]/35 p-1 rounded-[4px] border border-white/15 backdrop-blur-sm">
+            <div className="flex flex-wrap items-center max-w-full bg-[#2E1694]/35 p-1 rounded-[4px] border border-white/15 backdrop-blur-sm">
               {PERIOD_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
@@ -315,7 +315,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
       />
 
       {/* 2. Top Metric Cards Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         {/* Portfolio Value */}
         <Card variant="default" padding="md" radius="2xl" className="relative overflow-hidden">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
@@ -711,7 +711,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
             </div>
 
             {/* Sub-tab switcher */}
-            <div className="flex items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-[4px] border border-slate-200/90 dark:border-white/[0.08]">
+            <div className="flex flex-wrap items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-[4px] border border-slate-200/90 dark:border-white/[0.08]">
               <button
                 onClick={() => setAllocationTab('type')}
                 className={`px-3 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
@@ -852,7 +852,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
 
           <div className="flex flex-wrap items-center gap-2">
             {/* View filter */}
-            <div className="flex items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-[4px] border border-slate-200/90 dark:border-white/[0.08]">
+            <div className="flex flex-wrap items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-[4px] border border-slate-200/90 dark:border-white/[0.08]">
               <button
                 onClick={() => setPerformerTab('top')}
                 className={`px-3 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
@@ -886,7 +886,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
             </div>
 
             {/* Sort toggle */}
-            <div className="flex items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-[4px] border border-slate-200/90 dark:border-white/[0.08]">
+            <div className="flex flex-wrap items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-[4px] border border-slate-200/90 dark:border-white/[0.08]">
               <button
                 onClick={() => setPerformerSort('return')}
                 className={`px-2.5 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
@@ -918,7 +918,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[840px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   <th className="py-3.5 px-4">Instrument</th>

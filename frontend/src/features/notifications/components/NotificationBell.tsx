@@ -199,7 +199,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       {isOpen && (
         <div
           ref={panelRef}
-          className="absolute right-0 mt-2 w-[calc(100vw-32px)] sm:w-96 max-w-sm z-50"
+          className="fixed inset-x-4 top-[68px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 sm:max-w-sm z-50"
         >
           <Card
             variant="elevated"

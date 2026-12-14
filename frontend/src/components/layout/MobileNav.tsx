@@ -35,7 +35,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   ].includes(currentView);
 
   return (
-    <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 border-t border-slate-200 dark:bg-[#07080D]/95 dark:border-white/[0.08] backdrop-blur-xl px-2 flex items-center justify-around">
+    <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 border-t border-slate-200 dark:bg-[#07080D]/95 dark:border-white/[0.08] backdrop-blur-xl px-1.5 flex items-center justify-around gap-0.5">
       {items.map((item) => {
         const Icon = item.icon;
         const isActive = currentView === item.id;
@@ -45,12 +45,12 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             type="button"
             onClick={() => onSelectView(item.id as NavView)}
             className={cn(
-              'flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-[4px] transition-all cursor-pointer min-w-[56px]',
+              'flex-1 min-w-0 flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-[4px] transition-all cursor-pointer',
               isActive ? 'text-violet-600 dark:text-violet-400 font-semibold' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
             )}
           >
-            <Icon className="w-5 h-5" />
-            <span className="text-[10px] font-medium tracking-tight">{item.label}</span>
+            <Icon className="w-5 h-5 shrink-0" />
+            <span className="text-[10px] font-medium tracking-tight truncate max-w-full">{item.label}</span>
           </button>
         );
       })}
@@ -59,12 +59,12 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         type="button"
         onClick={onOpenMoreMenu}
         className={cn(
-          'flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-[4px] transition-all cursor-pointer min-w-[56px]',
+          'flex-1 min-w-0 flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-[4px] transition-all cursor-pointer',
           isMoreActive ? 'text-violet-600 dark:text-violet-400 font-semibold' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
         )}
       >
-        <MoreHorizontal className="w-5 h-5" />
-        <span className="text-[10px] font-medium tracking-tight">More</span>
+        <MoreHorizontal className="w-5 h-5 shrink-0" />
+        <span className="text-[10px] font-medium tracking-tight truncate max-w-full">More</span>
       </button>
     </nav>
   );
