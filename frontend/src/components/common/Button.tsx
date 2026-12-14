@@ -59,9 +59,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       glass:
         'bg-white/90 hover:bg-slate-100/90 text-slate-800 border border-slate-200 shadow-sm backdrop-blur-md dark:bg-[#0F1118]/80 dark:hover:bg-[#161924]/90 dark:text-white dark:border-white/[0.1] hover:border-violet-500/40',
       heroPrimary:
-        'bg-white hover:bg-white/95 text-[#5B3BFF] font-semibold shadow-sm border border-white/80 focus:ring-white',
+        'bg-white hover:bg-[#F7F6FF] text-[#5B3BFF] font-semibold shadow-sm border border-white focus:ring-white',
       heroGlass:
-        'bg-[#0F1118]/30 hover:bg-[#0F1118]/45 text-white font-medium border border-white/20 backdrop-blur-sm focus:ring-white/60',
+        'bg-[#2E1694]/35 hover:bg-[#2E1694]/50 text-white font-semibold border border-white/15 backdrop-blur-sm focus:ring-white/60',
     };
 
     const hasChildren = children !== undefined && children !== null && children !== false;

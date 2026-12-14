@@ -305,7 +305,7 @@ export const TaxReportView: React.FC = () => {
                 aria-label="Select Tax Financial Year"
                 value={selectedYear}
                 onChange={(e) => setSelectedYear(e.target.value)}
-                className="appearance-none bg-[#0F1118]/35 hover:bg-[#0F1118]/50 border border-white/20 text-white text-xs sm:text-sm font-semibold rounded-[4px] pl-9 pr-8 py-2 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-white/40 cursor-pointer transition-all"
+                className="appearance-none bg-[#2E1694]/40 hover:bg-[#2E1694]/55 border border-white/15 text-white text-xs sm:text-sm font-semibold rounded-[4px] pl-9 pr-8 py-2 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-white/40 cursor-pointer transition-all"
               >
                 {financialYears.length > 0 ? (
                   financialYears.map((fy) => (
@@ -330,7 +330,7 @@ export const TaxReportView: React.FC = () => {
               id="recalculate-tax-btn"
               onClick={handleRecalculate}
               disabled={isRecalculating || isLoading}
-              className="inline-flex flex-row items-center justify-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-[4px] bg-[#0F1118]/30 hover:bg-[#0F1118]/45 border border-white/20 backdrop-blur-sm text-xs sm:text-sm font-medium text-white transition-all cursor-pointer disabled:opacity-50"
+              className="inline-flex flex-row items-center justify-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-[4px] bg-[#2E1694]/35 hover:bg-[#2E1694]/50 border border-white/15 backdrop-blur-sm text-xs sm:text-sm font-semibold text-white transition-all cursor-pointer disabled:opacity-50"
               title="Recalculate cost-basis matching from raw transaction ledger"
             >
               <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isRecalculating ? 'animate-spin text-white' : ''}`} />
@@ -355,7 +355,7 @@ export const TaxReportView: React.FC = () => {
                 id="export-tax-json-btn"
                 onClick={() => handleExport('json')}
                 disabled={isExporting || isLoading}
-                className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-[4px] bg-[#0F1118]/30 hover:bg-[#0F1118]/45 border border-white/20 backdrop-blur-sm text-xs sm:text-sm font-semibold text-white transition-all cursor-pointer disabled:opacity-50"
+                className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-[4px] bg-[#2E1694]/35 hover:bg-[#2E1694]/50 border border-white/15 backdrop-blur-sm text-xs sm:text-sm font-semibold text-white transition-all cursor-pointer disabled:opacity-50"
                 title="Export Full Tax Report as JSON"
               >
                 <FileText className="w-3.5 h-3.5 shrink-0" />

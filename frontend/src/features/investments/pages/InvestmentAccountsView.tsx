@@ -166,7 +166,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
         subtitle="Brokerages, mutual fund portals, and depository hubs holding your assets."
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-xs font-medium text-white/90 bg-[#0F1118]/30 border border-white/20 px-3 py-2 rounded-[4px] backdrop-blur-sm cursor-pointer select-none">
+            <label className="flex items-center gap-2 text-xs font-medium text-white/95 bg-[#2E1694]/35 border border-white/15 px-3 py-2 rounded-[4px] backdrop-blur-sm cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={showArchived}

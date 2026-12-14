@@ -269,7 +269,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
                 id="analytics-account-select"
                 value={selectedAccountId}
                 onChange={(e) => setSelectedAccountId(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-[4px] bg-[#0F1118]/35 text-white border border-white/20 text-xs font-medium focus:outline-none focus:border-white/50 cursor-pointer backdrop-blur-sm"
+                className="w-full px-3 py-1.5 rounded-[4px] bg-[#2E1694]/40 text-white border border-white/15 text-xs font-medium focus:outline-none focus:border-white/50 cursor-pointer backdrop-blur-sm"
               >
                 <option value="ALL" className="text-slate-900 bg-white">All Accounts</option>
                 {accounts.map((acc) => (
@@ -281,7 +281,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
             </div>
 
             {/* Period Selector Chips */}
-            <div className="flex items-center bg-[#0F1118]/30 p-1 rounded-[4px] border border-white/20 backdrop-blur-sm">
+            <div className="flex items-center bg-[#2E1694]/35 p-1 rounded-[4px] border border-white/15 backdrop-blur-sm">
               {PERIOD_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}

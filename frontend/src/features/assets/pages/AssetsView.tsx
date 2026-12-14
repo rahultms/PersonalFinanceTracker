@@ -158,7 +158,7 @@ export const AssetsView: React.FC = () => {
         badge={
           totalActiveCost > 0 ? (
             <span
-              className={`text-xs font-semibold font-mono px-2.5 py-1 rounded-[4px] border border-white/15 bg-[#0F1118]/30 backdrop-blur-sm ${
+              className={`text-xs font-semibold font-mono px-2.5 py-1 rounded-[4px] border border-white/15 bg-[#2E1694]/40 backdrop-blur-sm ${
                 totalAppreciation >= 0 ? 'text-emerald-200' : 'text-rose-200'
               }`}
             >
@@ -222,7 +222,7 @@ export const AssetsView: React.FC = () => {
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
-            className="bg-slate-50 dark:bg-[#07080D] text-slate-800 dark:text-slate-200 text-xs font-medium px-3 py-1.5 rounded-[4px] border border-slate-200 dark:border-white/[0.08] focus:outline-none focus:border-violet-500 cursor-pointer"
+            className="bg-white dark:bg-[#07080D] text-slate-900 dark:text-slate-200 text-xs font-semibold px-3 py-1.5 rounded-[4px] border border-slate-200 dark:border-white/[0.08] focus:outline-none focus:border-violet-500 cursor-pointer"
           >
             <option value="ALL">All Categories</option>
             <option value="PROPERTY">Real Estate</option>
@@ -275,12 +275,12 @@ export const AssetsView: React.FC = () => {
                 <div>
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 border border-violet-200/70 dark:border-violet-500/20 flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-[4px] bg-[#ECE9FE] text-[#5B3BFF] dark:bg-violet-500/15 dark:text-violet-400 flex items-center justify-center shrink-0">
                         {getAssetIcon(effectiveType)}
                       </div>
                       <div>
                         <div className="flex items-center gap-1.5">
-                          <h4 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight">{asset.name}</h4>
+                          <h4 className="text-sm font-bold text-slate-950 dark:text-white tracking-tight">{asset.name}</h4>
                           {!asset.isActive && (
                             <span className="text-[10px] bg-slate-200 dark:bg-white/[0.08] text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded-[4px]">
                               Archived

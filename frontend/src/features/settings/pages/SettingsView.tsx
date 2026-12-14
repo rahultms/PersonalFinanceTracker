@@ -51,7 +51,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ defaultTab = 'genera
         title="Settings & Data Management"
         subtitle="Manage user profile, display currencies, system architecture, and full data backups."
         actions={
-          <div className="flex items-center gap-1 p-1 rounded-[4px] bg-[#0F1118]/35 border border-white/20 backdrop-blur-sm">
+          <div className="flex items-center gap-1 p-1 rounded-[4px] bg-[#2E1694]/35 border border-white/15 backdrop-blur-sm">
             <button
               type="button"
               onClick={() => setActiveTab('general')}

@@ -159,7 +159,7 @@ export const CategoriesView: React.FC = () => {
               {incomeCategories.map((c) => (
                 <div
                   key={c.id}
-                  className="flex items-center justify-between p-3 rounded-[4px] bg-slate-50 dark:bg-[#07080D] border border-slate-200 dark:border-white/[0.06] hover:border-slate-300 dark:hover:border-white/[0.12] transition-colors"
+                  className="flex items-center justify-between p-3 rounded-[4px] bg-white dark:bg-[#07080D] border border-slate-200/80 dark:border-white/[0.06] hover:border-slate-300 dark:hover:border-white/[0.12] transition-colors"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
@@ -212,7 +212,7 @@ export const CategoriesView: React.FC = () => {
               {expenseCategories.map((c) => (
                 <div
                   key={c.id}
-                  className="flex items-center justify-between p-3 rounded-[4px] bg-slate-50 dark:bg-[#07080D] border border-slate-200 dark:border-white/[0.06] hover:border-slate-300 dark:hover:border-white/[0.12] transition-colors"
+                  className="flex items-center justify-between p-3 rounded-[4px] bg-white dark:bg-[#07080D] border border-slate-200/80 dark:border-white/[0.06] hover:border-slate-300 dark:hover:border-white/[0.12] transition-colors"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
@@ -271,7 +271,7 @@ export const CategoriesView: React.FC = () => {
               {archivedCategories.map((c) => (
                 <div
                   key={c.id}
-                  className="flex items-center justify-between p-3 rounded-[4px] bg-slate-50 dark:bg-[#07080D] border border-slate-200 dark:border-white/[0.06] opacity-80 hover:opacity-100 transition-opacity"
+                  className="flex items-center justify-between p-3 rounded-[4px] bg-white dark:bg-[#07080D] border border-slate-200/80 dark:border-white/[0.06] opacity-80 hover:opacity-100 transition-opacity"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span

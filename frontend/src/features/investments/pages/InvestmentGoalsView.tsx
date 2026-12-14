@@ -181,7 +181,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
         kicker="Milestone Wealth Planning"
         title="Investment Goals"
         badge={
-          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#0F1118]/30 text-white border border-white/20 backdrop-blur-sm">
+          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#2E1694]/40 text-white border border-white/15 backdrop-blur-sm">
             Phase 1
           </span>
         }

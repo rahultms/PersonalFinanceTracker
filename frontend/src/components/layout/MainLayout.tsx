@@ -28,7 +28,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   children,
 }) => {
   return (
-    <div className="h-[100dvh] max-h-[100dvh] w-full bg-[#F8FAFC] dark:bg-[#07080D] text-slate-900 dark:text-slate-100 flex overflow-hidden">
+    <div className="h-[100dvh] max-h-[100dvh] w-full bg-white dark:bg-[#07080D] text-slate-900 dark:text-slate-100 flex overflow-hidden">
       {/* Sidebar Navigation */}
       <Sidebar
         currentView={currentView}
@@ -49,7 +49,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
         {/* Scrollable View Area */}
         <main
           id="main-scroll-container"
-          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 bg-[#F8FAFC] dark:bg-[#07080D]/60 dark:bg-obsidian-gradient"
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 bg-white dark:bg-[#07080D]/60 dark:bg-obsidian-gradient"
         >
           <div className="max-w-7xl mx-auto">{children}</div>
         </main>

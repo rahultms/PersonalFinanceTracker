@@ -219,7 +219,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
           title="Import & Export Financial Data"
           subtitle="Safely backup your full wealth ledger or import records with pre-commit validation, duplicate detection, and atomic rollback."
           actions={
-            <div className="flex items-center gap-2 text-xs text-emerald-200 bg-[#0F1118]/35 border border-white/20 backdrop-blur-sm px-3 py-1.5 rounded-[4px] font-semibold">
+            <div className="flex items-center gap-2 text-xs text-emerald-200 bg-[#2E1694]/40 border border-white/15 backdrop-blur-sm px-3 py-1.5 rounded-[4px] font-semibold">
               <ShieldCheck className="w-4 h-4" />
               <span>ACID Rollback Protected</span>
             </div>

@@ -43,7 +43,7 @@ export const PageHeroBanner: React.FC<PageHeroBannerProps> = ({
         <svg
           viewBox="0 0 1000 180"
           preserveAspectRatio="none"
-          className="absolute inset-0 w-full h-full opacity-75"
+          className="absolute inset-0 w-full h-full opacity-55"
           xmlns="http://www.w3.org/2000/svg"
         >
           <defs>
@@ -53,11 +53,11 @@ export const PageHeroBanner: React.FC<PageHeroBannerProps> = ({
             </linearGradient>
             <linearGradient id="pageHeroWaveStroke" x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.04" />
-              <stop offset="45%" stopColor="#C4B5FD" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#6EE7B7" stopOpacity="0.48" />
+              <stop offset="45%" stopColor="#C4B5FD" stopOpacity="0.25" />
+              <stop offset="100%" stopColor="#6EE7B7" stopOpacity="0.42" />
             </linearGradient>
           </defs>
-          <g stroke="rgba(255,255,255,0.06)" strokeWidth="0.85">
+          <g stroke="rgba(255,255,255,0.05)" strokeWidth="0.85">
             <line x1="0" y1="45" x2="1000" y2="45" />
             <line x1="0" y1="90" x2="1000" y2="90" />
             <line x1="0" y1="135" x2="1000" y2="135" />
@@ -70,11 +70,11 @@ export const PageHeroBanner: React.FC<PageHeroBannerProps> = ({
             d="M -10,162 C 180,152 340,136 520,116 C 690,96 845,62 1010,30"
             fill="none"
             stroke="url(#pageHeroWaveStroke)"
-            strokeWidth="1.6"
+            strokeWidth="1.5"
             strokeLinecap="round"
           />
         </svg>
-        <div className="absolute inset-0 bg-gradient-to-r from-[#3F1FD6]/55 via-[#4F2EEA]/15 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#4B26E5]/25 via-transparent to-transparent" />
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-white/30 via-white/15 to-transparent" />
       </div>
 

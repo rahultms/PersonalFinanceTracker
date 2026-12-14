@@ -95,7 +95,7 @@ export const LiabilitiesView: React.FC = () => {
   const getLoanIcon = (type: LiabilityType | string) => {
     switch (type) {
       case 'HOME_LOAN':
-        return <Home className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />;
+        return <Home className="w-5 h-5 text-[#5B3BFF] dark:text-violet-400" />;
       case 'CAR_LOAN':
         return <Car className="w-5 h-5 text-sky-600 dark:text-sky-400" />;
       case 'PERSONAL_LOAN':
@@ -153,7 +153,7 @@ export const LiabilitiesView: React.FC = () => {
         isMetric
         badge={
           totalMonthlyEmi > 0 ? (
-            <span className="text-xs text-white/85 bg-[#0F1118]/30 px-2.5 py-1 rounded-[4px] border border-white/15 backdrop-blur-sm">
+            <span className="text-xs text-white/90 bg-[#2E1694]/40 px-2.5 py-1 rounded-[4px] border border-white/15 backdrop-blur-sm">
               Monthly EMI Outflow:{' '}
               <strong className="text-white font-mono font-semibold">
                 {formatCurrency(totalMonthlyEmi.toFixed(2), currency)}
@@ -216,7 +216,7 @@ export const LiabilitiesView: React.FC = () => {
           <select
             value={selectedType}
             onChange={(e) => setSelectedType(e.target.value)}
-            className="bg-slate-50 dark:bg-[#07080D] text-slate-800 dark:text-slate-200 text-xs font-medium px-3 py-1.5 rounded-[4px] border border-slate-200 dark:border-white/[0.08] focus:outline-none focus:border-violet-500 cursor-pointer"
+            className="bg-white dark:bg-[#07080D] text-slate-900 dark:text-slate-200 text-xs font-semibold px-3 py-1.5 rounded-[4px] border border-slate-200 dark:border-white/[0.08] focus:outline-none focus:border-violet-500 cursor-pointer"
           >
             <option value="ALL">All Types</option>
             <option value="HOME_LOAN">Home Loans</option>
@@ -269,12 +269,12 @@ export const LiabilitiesView: React.FC = () => {
                 <div>
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 border border-violet-200/70 dark:border-violet-500/20 flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-[4px] bg-[#ECE9FE] text-[#5B3BFF] dark:bg-violet-500/15 dark:text-violet-400 flex items-center justify-center shrink-0">
                         {getLoanIcon(loan.type)}
                       </div>
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <h4 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight">{loan.name}</h4>
+                          <h4 className="text-sm font-bold text-slate-950 dark:text-white tracking-tight">{loan.name}</h4>
                           {!loan.isActive && (
                             <span className="text-[10px] bg-slate-200 dark:bg-white/[0.08] text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded-[4px]">
                               Archived
@@ -303,16 +303,16 @@ export const LiabilitiesView: React.FC = () => {
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-0.5">
                       Outstanding Balance
                     </span>
-                    <p className="text-xl font-bold font-mono text-rose-600 dark:text-rose-400">
+                    <p className="text-xl font-bold font-mono text-[#DC2626] dark:text-rose-400">
                       {formatCurrency(loan.outstandingAmount, currency)}
                     </p>
                     {principal !== null && (
                       <div className="mt-2 space-y-1">
                         <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                          <span>Principal: {formatCurrency(loan.principalAmount || '0', currency)}</span>
-                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">{paidPercentage}% Repaid</span>
+                          <span className="font-mono">Principal: {formatCurrency(loan.principalAmount || '0', currency)}</span>
+                          <span className="text-[#059669] dark:text-emerald-400 font-semibold">{paidPercentage}% Repaid</span>
                         </div>
-                        <div className="w-full h-1.5 bg-slate-200 dark:bg-white/[0.08] rounded-full overflow-hidden">
+                        <div className="w-full h-1.5 bg-slate-200/90 dark:bg-white/[0.08] rounded-full overflow-hidden">
                           <div
                             className="h-full bg-emerald-500 rounded-full transition-all"
                             style={{ width: `${paidPercentage}%` }}
@@ -327,7 +327,7 @@ export const LiabilitiesView: React.FC = () => {
                     {loan.emiAmount && (
                       <div className="flex items-center justify-between">
                         <span>Monthly EMI:</span>
-                        <span className="font-mono font-medium text-slate-800 dark:text-slate-200">
+                        <span className="font-mono font-bold text-slate-950 dark:text-slate-100">
                           {formatCurrency(loan.emiAmount, currency)}
                         </span>
                       </div>
