@@ -166,22 +166,23 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
         subtitle="Brokerages, mutual fund portals, and depository hubs holding your assets."
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-white bg-[#2E1694]/40 hover:bg-[#2E1694]/55 border border-white/15 px-3.5 py-2 rounded-[4px] backdrop-blur-sm cursor-pointer select-none transition-colors whitespace-nowrap">
-              <input
-                type="checkbox"
-                checked={showArchived}
-                onChange={(e) => setShowArchived(e.target.checked)}
-                className="sr-only peer"
-              />
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showArchived}
+              aria-label="Show Archived investment accounts"
+              onClick={() => setShowArchived((prev) => !prev)}
+              className="inline-flex items-center gap-2.5 text-xs font-semibold text-white bg-[#2E1694]/40 hover:bg-[#2E1694]/55 border border-white/15 px-3.5 py-2 rounded-[4px] backdrop-blur-sm cursor-pointer select-none transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            >
               <Archive className="w-3.5 h-3.5 text-white/85 shrink-0" />
               <span>Show Archived</span>
-              <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-[3px] bg-white/15 text-[11px] font-bold font-mono tabular-nums text-white/95 leading-none">
+              <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-[3px] bg-white/15 text-[11px] font-bold font-mono-num text-white/95 leading-none">
                 {archivedCount}
               </span>
               <span
                 aria-hidden="true"
-                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 peer-focus-visible:ring-2 peer-focus-visible:ring-white/80 ${
-                  showArchived ? 'bg-emerald-400/90' : 'bg-white/25'
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                  showArchived ? 'bg-[#34D399]' : 'bg-white/25'
                 }`}
               >
                 <span
@@ -190,7 +191,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                   }`}
                 />
               </span>
-            </label>
+            </button>
             <Button
               variant="heroPrimary"
               size="sm"
@@ -235,7 +236,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                         <Building2 className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="font-bold text-slate-950 dark:text-white text-base leading-snug tracking-tight truncate">
+                        <h3 className="font-display font-bold text-slate-950 dark:text-white text-base leading-snug tracking-tight truncate">
                           {acc.name}
                         </h3>
                         <div className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
@@ -259,7 +260,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
 
                   {/* Demat / Client ID tag if present */}
                   {acc.accountIdentifier && (
-                    <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-600 dark:text-slate-400 bg-white dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/[0.06] rounded-[4px] px-2.5 py-0.5 mt-4 w-fit">
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono-num text-slate-600 dark:text-slate-400 bg-white dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/[0.06] rounded-[4px] px-2.5 py-0.5 mt-4 w-fit">
                       <span>
                         ID:{' '}
                         {unmaskedAccountIds.has(acc.id)
@@ -288,7 +289,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                       <span className="text-[10px] uppercase font-bold tracking-[0.06em] text-slate-500 dark:text-slate-400 block mb-1.5">
                         Current Value
                       </span>
-                      <span className="font-mono tabular-nums font-extrabold text-slate-950 dark:text-white text-lg tracking-tight block">
+                      <span className="font-mono-num font-extrabold text-slate-950 dark:text-white text-lg tracking-tight block">
                         {formatCurrency(currentVal, acc.currency)}
                       </span>
                     </div>
@@ -297,7 +298,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                       <span className="text-[10px] uppercase font-bold tracking-[0.06em] text-slate-500 dark:text-slate-400 block mb-1.5">
                         Positions
                       </span>
-                      <span className="font-medium tabular-nums text-slate-700 dark:text-slate-200 text-[13px] flex items-center gap-1.5 mt-1">
+                      <span className="font-medium font-mono-num text-slate-700 dark:text-slate-200 text-[13px] flex items-center gap-1.5 mt-1">
                         <Layers className="w-4 h-4 text-[#0284C7] dark:text-cyan-400 shrink-0" />
                         {acc.holdingsCount || 0} holding{(acc.holdingsCount || 0) !== 1 ? 's' : ''}
                       </span>

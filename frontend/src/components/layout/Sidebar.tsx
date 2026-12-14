@@ -125,7 +125,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         id="desktop-sidebar"
         style={{ height: '100dvh', maxHeight: '100dvh' }}
         className={cn(
-          'fixed lg:relative top-0 bottom-0 left-0 lg:inset-auto z-50 w-64 min-h-screen h-[100dvh] max-h-[100dvh] shrink-0 bg-[#F7F6FE] border-r border-slate-200/80 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col overflow-hidden transition-transform duration-300 ease-in-out',
+          'fixed lg:relative top-0 bottom-0 left-0 lg:inset-auto z-50 w-[244px] min-h-screen h-[100dvh] max-h-[100dvh] shrink-0 bg-[#F7F6FE] border-r border-slate-200/80 dark:bg-[#0A0C13] dark:border-white/[0.07] flex flex-col overflow-hidden transition-transform duration-300 ease-in-out',
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
@@ -134,7 +134,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           className="absolute inset-0 z-0 pointer-events-none select-none overflow-hidden sidebar-grid-bg"
           aria-hidden="true"
         >
-          <div className="absolute inset-x-0 -top-full h-[200%] w-full pointer-events-none sidebar-shimmer-wave" />
+          <div className="absolute inset-x-0 -top-full h-[200%] w-full pointer-events-none sidebar-shimmer sidebar-shimmer-wave" />
         </div>
 
         {/* Foreground Content Wrapper (relative z-10 above grid & shimmer wave) */}
@@ -156,7 +156,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </svg>
               </div>
               <div className="min-w-0">
-                <span className="font-extrabold tracking-tight text-slate-950 dark:text-white text-[15px] leading-tight block truncate">FinTracker</span>
+                <span className="font-display font-extrabold tracking-tight text-slate-950 dark:text-white text-[15px] leading-tight block truncate">FinTracker</span>
                 <span className="block text-[10px] uppercase tracking-[0.09em] text-[#5B3BFF] dark:text-violet-400 font-bold mt-0.5">
                   Wealth OS
                 </span>

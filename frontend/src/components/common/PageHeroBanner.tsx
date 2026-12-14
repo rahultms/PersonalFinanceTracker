@@ -73,6 +73,26 @@ export const PageHeroBanner: React.FC<PageHeroBannerProps> = ({
             strokeWidth="1.5"
             strokeLinecap="round"
           />
+          <g className="hero-orbit-ring" opacity="0.5">
+            <circle
+              cx="855"
+              cy="90"
+              r="66"
+              fill="none"
+              stroke="rgba(255,255,255,0.16)"
+              strokeWidth="1"
+              strokeDasharray="4 6"
+            />
+            <circle
+              cx="855"
+              cy="90"
+              r="46"
+              fill="none"
+              stroke="rgba(196,181,253,0.14)"
+              strokeWidth="0.9"
+            />
+            <circle cx="921" cy="90" r="2.2" fill="#E9D5FF" opacity="0.7" />
+          </g>
         </svg>
         <div className="absolute inset-0 bg-gradient-to-r from-[#4B26E5]/25 via-transparent to-transparent" />
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-white/30 via-white/15 to-transparent" />
@@ -91,8 +111,8 @@ export const PageHeroBanner: React.FC<PageHeroBannerProps> = ({
             <h1
               className={cn(
                 isMetric
-                  ? 'text-3xl sm:text-4xl font-extrabold font-mono tabular-nums tracking-tight text-white leading-tight'
-                  : 'text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-tight'
+                  ? 'text-3xl sm:text-4xl font-extrabold font-mono-num tracking-tight text-white leading-tight'
+                  : 'text-2xl sm:text-3xl font-extrabold font-display tracking-tight text-white leading-tight'
               )}
             >
               {title}

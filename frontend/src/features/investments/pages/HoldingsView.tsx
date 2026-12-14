@@ -37,7 +37,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState<string>('ALL');
   const [selectedAccountId, setSelectedAccountId] = useState<string>('ALL');
-  const [sortBy, setSortBy] = useState<'value' | 'pnl' | 'name' | 'return'>('value');
+  const [sortBy, setSortBy] = useState<'value' | 'value_asc' | 'pnl' | 'name' | 'return'>('value');
 
   // Selected Holding for Details Modal
   const [selectedHolding, setSelectedHolding] = useState<InvestmentHolding | null>(null);
@@ -129,6 +129,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
         const retB = invB > 0 ? (pnlB / invB) * 100 : 0;
 
         if (sortBy === 'value') return valB - valA;
+        if (sortBy === 'value_asc') return valA - valB;
         if (sortBy === 'pnl') return pnlB - pnlA;
         if (sortBy === 'return') return retB - retA;
         if (sortBy === 'name') return a.instrumentName.localeCompare(b.instrumentName);
@@ -289,6 +290,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                 className="px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer"
               >
                 <option value="value">Sort: Value (High to Low)</option>
+                <option value="value_asc">Sort: Value (Low to High)</option>
                 <option value="pnl">Sort: Total P&L</option>
                 <option value="return">Sort: Return %</option>
                 <option value="name">Sort: Name (A-Z)</option>
@@ -333,11 +335,11 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                           {/* Instrument Name, Symbol & Type */}
                           <td className="py-4 px-4">
                             <div className="flex items-center gap-2">
-                              <div className="font-bold text-slate-950 dark:text-white group-hover:text-[#5B3BFF] dark:group-hover:text-violet-300 transition-colors">
+                              <div className="font-display font-bold text-slate-950 dark:text-white group-hover:text-[#5B3BFF] dark:group-hover:text-violet-300 transition-colors">
                                 {holding.instrumentName}
                               </div>
                               {holding.symbol && (
-                                <span className="font-mono text-[10px] font-semibold text-slate-600 dark:text-slate-300 bg-[#F4F5F8] dark:bg-white/[0.05] px-1.5 py-0.5 rounded-[4px] border border-slate-200/70 dark:border-white/[0.08]">
+                                <span className="font-mono-num text-[10px] font-semibold text-slate-600 dark:text-slate-300 bg-[#F4F5F8] dark:bg-white/[0.05] px-1.5 py-0.5 rounded-[4px] border border-slate-200/70 dark:border-white/[0.08]">
                                   {holding.symbol}
                                 </span>
                               )}
@@ -350,7 +352,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                                 {holding.instrumentType.replace('_', ' ')}
                               </Badge>
                               {holding.realizedPnl && parseFloat(holding.realizedPnl) !== 0 && (
-                                <span className="text-[10px] font-mono text-slate-600 dark:text-slate-400 bg-[#F4F5F8] dark:bg-white/[0.03] px-1.5 py-0.5 rounded-[4px] border border-slate-200/70 dark:border-white/[0.05]">
+                                <span className="text-[10px] font-mono-num text-slate-600 dark:text-slate-400 bg-[#F4F5F8] dark:bg-white/[0.03] px-1.5 py-0.5 rounded-[4px] border border-slate-200/70 dark:border-white/[0.05]">
                                   Realized: {parseFloat(holding.realizedPnl) > 0 ? '+' : ''}{formatCurrency(holding.realizedPnl, holding.currency)}
                                 </span>
                               )}
@@ -363,27 +365,27 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                           </td>
 
                           {/* Quantity */}
-                          <td className="py-4 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-200 font-medium">
+                          <td className="py-4 px-3 text-right font-mono-num text-slate-900 dark:text-slate-200 font-medium">
                             {holding.quantity}
                           </td>
 
                           {/* Average Cost */}
-                          <td className="py-4 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-300">
+                          <td className="py-4 px-3 text-right font-mono-num text-slate-800 dark:text-slate-300">
                             {formatUnitPrice(holding.averageCost, holding.currency)}
                           </td>
 
                           {/* Total Invested */}
-                          <td className="py-4 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-300">
+                          <td className="py-4 px-3 text-right font-mono-num text-slate-800 dark:text-slate-300">
                             {formatCurrency(holding.investedAmount, holding.currency)}
                           </td>
 
                           {/* Current Market Price */}
-                          <td className="py-4 px-3 text-right font-mono tabular-nums text-slate-950 dark:text-slate-100 font-bold">
+                          <td className="py-4 px-3 text-right font-mono-num text-slate-950 dark:text-slate-100 font-bold">
                             {parseFloat(holding.currentPrice || '0') > 0 ? (
                               <div className="flex flex-col items-end gap-1">
                                 <span>{formatUnitPrice(holding.currentPrice, holding.currency)}</span>
                                 {holding.priceSource && (
-                                  <span className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded-[4px] tracking-wide uppercase text-slate-500 dark:text-slate-400 bg-[#F4F5F8] dark:bg-white/[0.05]">
+                                  <span className="text-[9px] font-mono-num font-semibold px-1.5 py-0.5 rounded-[4px] tracking-wide uppercase text-slate-500 dark:text-slate-400 bg-[#F4F5F8] dark:bg-white/[0.05]">
                                     {holding.priceSource === 'FREE_STOCK_PROVIDER' ? 'Free Feed' : holding.priceSource}
                                   </span>
                                 )}
@@ -394,14 +396,14 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                           </td>
 
                           {/* Current Value */}
-                          <td className="py-4 px-3 text-right font-mono tabular-nums font-bold text-slate-950 dark:text-white">
+                          <td className="py-4 px-3 text-right font-mono-num font-bold text-slate-950 dark:text-white">
                             {formatCurrency(holding.currentValue, holding.currency)}
                           </td>
 
                           {/* P&L & Return % */}
                           <td className="py-4 px-4 text-right">
                             <div
-                              className={`font-mono tabular-nums font-bold flex items-center justify-end gap-1 ${
+                              className={`font-mono-num font-bold flex items-center justify-end gap-1 ${
                                 isProfit ? 'text-[#059669] dark:text-emerald-400' : 'text-[#DC2626] dark:text-rose-400'
                               }`}
                             >
@@ -414,7 +416,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                               {formatCurrency(unrealizedPnlVal, holding.currency)}
                             </div>
                             <div
-                              className={`text-[10px] font-mono tabular-nums font-semibold mt-0.5 ${
+                              className={`text-[10px] font-mono-num font-semibold mt-0.5 ${
                                 isProfit ? 'text-[#059669] dark:text-emerald-400/90' : 'text-[#DC2626] dark:text-rose-400/90'
                               }`}
                             >

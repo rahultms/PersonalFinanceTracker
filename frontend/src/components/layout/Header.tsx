@@ -90,7 +90,7 @@ export const Header: React.FC<HeaderProps> = ({
           <Menu className="w-5 h-5" />
         </button>
         <div className="flex items-center gap-3 min-w-0">
-          <h1 className="text-[17px] sm:text-[18px] font-bold tracking-tight text-slate-900 dark:text-white capitalize truncate">
+          <h1 className="font-display text-[17px] sm:text-[18px] font-bold tracking-tight text-slate-900 dark:text-white capitalize truncate">
             {currentViewTitle}
           </h1>
           <span

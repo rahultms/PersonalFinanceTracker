@@ -245,7 +245,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
               </div>
             </div>
             <div className="mt-2">
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-950 dark:text-white tracking-tight">
+              <div className="text-2xl font-extrabold font-mono-num text-slate-950 dark:text-white tracking-tight">
                 {formatCurrency(parseFloat(summary.totalTargetAmount))}
               </div>
               <div className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 flex items-center gap-1">
@@ -267,10 +267,10 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
               </div>
             </div>
             <div className="mt-2">
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-[#059669] dark:text-emerald-400 tracking-tight">
+              <div className="text-2xl font-extrabold font-mono-num text-[#059669] dark:text-emerald-400 tracking-tight">
                 {formatCurrency(parseFloat(summary.totalCurrentAmount))}
               </div>
-              <div className="text-xs font-semibold text-[#059669] dark:text-emerald-400 mt-1.5">
+              <div className="text-xs font-semibold font-mono-num text-[#059669] dark:text-emerald-400 mt-1.5">
                 {summary.overallProgressPercentage}% overall progress
               </div>
             </div>
@@ -287,7 +287,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
               </div>
             </div>
             <div className="mt-2">
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-950 dark:text-white tracking-tight">
+              <div className="text-2xl font-extrabold font-mono-num text-slate-950 dark:text-white tracking-tight">
                 {formatCurrency(parseFloat(summary.totalRemainingAmount))}
               </div>
               <div className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
@@ -307,7 +307,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
               </div>
             </div>
             <div className="mt-2">
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-[#C2410C] dark:text-amber-400 tracking-tight">
+              <div className="text-2xl font-extrabold font-mono-num text-[#D97706] dark:text-amber-400 tracking-tight">
                 {formatCurrency(parseFloat(summary.totalMonthlyRequiredContribution))}
               </div>
               <div className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
@@ -438,7 +438,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                         {getGoalTypeIcon(goal.goalType)}
                       </div>
                       <div>
-                        <h4 className="font-bold text-slate-950 dark:text-white text-base leading-snug group-hover:text-[#5B3BFF] dark:group-hover:text-violet-300 transition-colors">
+                        <h4 className="font-display font-bold text-slate-950 dark:text-white text-base leading-snug group-hover:text-[#5B3BFF] dark:group-hover:text-violet-300 transition-colors">
                           {goal.name}
                         </h4>
                         <div className="flex items-center gap-1.5 mt-1">
@@ -499,7 +499,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                         <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold block">
                           Current Saved
                         </span>
-                        <span className="text-lg font-extrabold font-mono tabular-nums text-[#059669] dark:text-emerald-400">
+                        <span className="text-lg font-extrabold font-mono-num text-[#059669] dark:text-emerald-400">
                           {formatCurrency(parseFloat(goal.currentAmount))}
                         </span>
                       </div>
@@ -507,14 +507,14 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                         <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold block">
                           Target
                         </span>
-                        <span className="text-sm font-bold font-mono tabular-nums text-slate-950 dark:text-slate-100">
+                        <span className="text-sm font-bold font-mono-num text-slate-950 dark:text-slate-100">
                           {formatCurrency(parseFloat(goal.targetAmount))}
                         </span>
                       </div>
                     </div>
 
-                    {/* Visual Progress Bar */}
-                    <div className="w-full h-1.5 bg-slate-200/90 dark:bg-white/[0.08] rounded-full overflow-hidden">
+                    {/* Visual Progress Bar (2px) */}
+                    <div className="w-full h-[2px] bg-slate-200/90 dark:bg-white/[0.1] rounded-full overflow-hidden">
                       <div
                         className={cn(
                           'h-full rounded-full transition-all duration-500',
@@ -527,10 +527,10 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                     </div>
 
                     <div className="flex justify-between items-center text-xs text-slate-500 dark:text-slate-400 pt-0.5">
-                      <span className="font-semibold text-[#5B3BFF] dark:text-violet-400">
+                      <span className="font-semibold font-mono-num text-[#5B3BFF] dark:text-violet-400">
                         {goal.progressPercentage}% Completed
                       </span>
-                      <span className="font-mono text-slate-600 dark:text-slate-400">
+                      <span className="font-mono-num text-slate-600 dark:text-slate-400">
                         {isCompleted
                           ? 'Target reached'
                           : `${formatCurrency(parseFloat(goal.remainingAmount))} to go`}
@@ -561,7 +561,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                     {!isCompleted && parseFloat(goal.monthlyContributionEstimate) > 0 && (
                       <div className="flex items-center justify-between bg-white dark:bg-[#07080D]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-[4px] px-3.5 py-2.5">
                         <span className="text-slate-600 dark:text-slate-400 text-xs">Est. Monthly SIP:</span>
-                        <span className="text-[#5B3BFF] dark:text-violet-400 font-mono font-bold text-xs">
+                        <span className="text-[#5B3BFF] dark:text-violet-400 font-mono-num font-bold text-xs">
                           {formatCurrency(parseFloat(goal.monthlyContributionEstimate))} / mo
                         </span>
                       </div>
