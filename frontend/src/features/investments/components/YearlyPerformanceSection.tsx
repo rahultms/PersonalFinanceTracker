@@ -363,21 +363,21 @@ export const YearlyPerformanceSection: React.FC<YearlyPerformanceSectionProps> =
               icon={Calendar}
             />
           ) : (
-            <div className="border border-slate-200 dark:border-white/[0.08] rounded-xl overflow-hidden bg-white dark:bg-white/[0.01]">
+            <div className="border border-slate-200/80 dark:border-white/[0.08] rounded-[4px] overflow-hidden bg-white dark:bg-[#0F1118]">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-white/[0.02] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                      <th className="py-3 px-4">Asset Class & Category</th>
-                      <th className="py-3 px-4 text-right">Ending Cost Basis</th>
-                      <th className="py-3 px-4 text-right">Year-End Value</th>
-                      <th className="py-3 px-4 text-right">Profit / Loss</th>
-                      <th className="py-3 px-4 text-right">Return %</th>
-                      <th className="py-3 px-4 text-center">Status</th>
-                      <th className="py-3 px-4 text-center w-12">Details</th>
+                    <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                      <th className="py-3.5 px-4">Asset Class & Category</th>
+                      <th className="py-3.5 px-4 text-right">Ending Cost Basis</th>
+                      <th className="py-3.5 px-4 text-right">Year-End Value</th>
+                      <th className="py-3.5 px-4 text-right">Profit / Loss</th>
+                      <th className="py-3.5 px-4 text-right">Return %</th>
+                      <th className="py-3.5 px-4 text-center">Status</th>
+                      <th className="py-3.5 px-4 text-center w-12">Details</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-white/[0.05]">
+                  <tbody className="bg-white dark:bg-[#0F1118] divide-y divide-slate-100 dark:divide-white/[0.05]">
                     {data?.categories.map((cat: YearlyCategoryPerformance) => {
                       const rowKey = `${cat.assetClass}___${cat.category}`;
                       const isExpanded = !!expandedRows[rowKey];
@@ -387,7 +387,7 @@ export const YearlyPerformanceSection: React.FC<YearlyPerformanceSectionProps> =
                         <React.Fragment key={rowKey}>
                           <tr
                             onClick={() => toggleRow(rowKey)}
-                            className="hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors cursor-pointer group"
+                            className="hover:bg-[#F9FAFC] dark:hover:bg-white/[0.03] transition-colors cursor-pointer group"
                           >
                             <td className="py-3.5 px-4">
                               <div className="flex items-center gap-2">
@@ -641,20 +641,20 @@ export const YearlyPerformanceSection: React.FC<YearlyPerformanceSectionProps> =
               </div>
 
               {/* Multi-Year Table */}
-              <div className="border border-slate-200 dark:border-white/[0.08] rounded-xl overflow-hidden bg-white dark:bg-white/[0.01]">
+              <div className="border border-slate-200/80 dark:border-white/[0.08] rounded-[4px] overflow-hidden bg-white dark:bg-[#0F1118]">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-white/[0.02] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                        <th className="py-3 px-4">Year</th>
-                        <th className="py-3 px-4 text-right">Ending Cost Basis</th>
-                        <th className="py-3 px-4 text-right">Year-End Value</th>
-                        <th className="py-3 px-4 text-right">Profit / Loss</th>
-                        <th className="py-3 px-4 text-right">Annual Return</th>
-                        <th className="py-3 px-4 text-center">Action</th>
+                      <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                        <th className="py-3.5 px-4">Year</th>
+                        <th className="py-3.5 px-4 text-right">Ending Cost Basis</th>
+                        <th className="py-3.5 px-4 text-right">Year-End Value</th>
+                        <th className="py-3.5 px-4 text-right">Profit / Loss</th>
+                        <th className="py-3.5 px-4 text-right">Annual Return</th>
+                        <th className="py-3.5 px-4 text-center">Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-white/[0.05]">
+                    <tbody className="bg-white dark:bg-[#0F1118] divide-y divide-slate-100 dark:divide-white/[0.05]">
                       {data.multiYearComparison.map((item: MultiYearComparisonItem) => {
                         const pnlNum = item.totalProfitLoss !== null ? parseFloat(item.totalProfitLoss) : null;
                         const isCurrentSelected = item.year === selectedYear;
@@ -662,8 +662,8 @@ export const YearlyPerformanceSection: React.FC<YearlyPerformanceSectionProps> =
                         return (
                           <tr
                             key={item.year}
-                            className={`hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors ${
-                              isCurrentSelected ? 'bg-indigo-50 dark:bg-indigo-500/10' : ''
+                            className={`hover:bg-[#F9FAFC] dark:hover:bg-white/[0.03] transition-colors ${
+                              isCurrentSelected ? 'bg-[#ECE9FE]/40 dark:bg-indigo-500/10' : ''
                             }`}
                           >
                             <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">

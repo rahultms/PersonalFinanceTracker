@@ -249,7 +249,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                 placeholder="Search by company or ticker symbol..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 bg-white dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500/50"
+                className="w-full pl-9 pr-3 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500/60"
               />
             </div>
 
@@ -258,7 +258,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
               <select
                 value={selectedType}
                 onChange={(e) => setSelectedType(e.target.value)}
-                className="px-3 py-1.5 bg-white dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                className="px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer"
               >
                 <option value="ALL">All Asset Types</option>
                 {availableTypes.map((t) => (
@@ -272,7 +272,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
               <select
                 value={selectedAccountId}
                 onChange={(e) => setSelectedAccountId(e.target.value)}
-                className="px-3 py-1.5 bg-white dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                className="px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer"
               >
                 <option value="ALL">All Accounts</option>
                 {accounts.map((a) => (
@@ -286,7 +286,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
-                className="px-3 py-1.5 bg-white dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                className="px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer"
               >
                 <option value="value">Sort: Value (High to Low)</option>
                 <option value="pnl">Sort: Total P&L</option>
@@ -306,18 +306,18 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200/90 dark:border-white/[0.08] bg-slate-50 dark:bg-black/30 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                      <th className="py-3 px-4">Instrument</th>
-                      <th className="py-3 px-3">Account</th>
-                      <th className="py-3 px-3 text-right">Quantity</th>
-                      <th className="py-3 px-3 text-right">Avg Cost</th>
-                      <th className="py-3 px-3 text-right">Invested</th>
-                      <th className="py-3 px-3 text-right">Market Price</th>
-                      <th className="py-3 px-3 text-right">Current Value</th>
-                      <th className="py-3 px-4 text-right">P&L (% Return)</th>
+                    <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <th className="py-3.5 px-4">Instrument</th>
+                      <th className="py-3.5 px-3">Account</th>
+                      <th className="py-3.5 px-3 text-right">Quantity</th>
+                      <th className="py-3.5 px-3 text-right">Avg Cost</th>
+                      <th className="py-3.5 px-3 text-right">Invested</th>
+                      <th className="py-3.5 px-3 text-right">Market Price</th>
+                      <th className="py-3.5 px-3 text-right">Current Value</th>
+                      <th className="py-3.5 px-4 text-right">P&L (% Return)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-white/[0.04] text-xs">
+                  <tbody className="bg-white dark:bg-[#0F1118] divide-y divide-slate-100 dark:divide-white/[0.05] text-xs">
                     {filteredAndSortedHoldings.map((holding) => {
                       const unrealizedPnlVal = parseFloat(holding.unrealizedPnl || holding.unrealizedGainLoss || '0');
                       const rawReturnPct = holding.unrealizedReturnPercentage ?? holding.unrealizedGainLossPercentage ?? 0;
@@ -328,21 +328,21 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                         <tr
                           key={holding.id}
                           onClick={() => handleHoldingClick(holding)}
-                          className="hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors cursor-pointer group"
+                          className="hover:bg-[#F9FAFC] dark:hover:bg-white/[0.03] transition-colors cursor-pointer group"
                         >
                           {/* Instrument Name, Symbol & Type */}
-                          <td className="py-3.5 px-4">
+                          <td className="py-4 px-4">
                             <div className="flex items-center gap-2">
-                              <div className="font-semibold text-slate-900 dark:text-white group-hover:text-violet-600 dark:group-hover:text-violet-300 transition-colors">
+                              <div className="font-bold text-slate-950 dark:text-white group-hover:text-[#5B3BFF] dark:group-hover:text-violet-300 transition-colors">
                                 {holding.instrumentName}
                               </div>
                               {holding.symbol && (
-                                <span className="font-mono text-[10px] text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.04] px-1.5 py-0.5 rounded border border-slate-200/90 dark:border-white/[0.08]">
+                                <span className="font-mono text-[10px] font-semibold text-slate-600 dark:text-slate-300 bg-[#F4F5F8] dark:bg-white/[0.05] px-1.5 py-0.5 rounded-[4px] border border-slate-200/70 dark:border-white/[0.08]">
                                   {holding.symbol}
                                 </span>
                               )}
                             </div>
-                            <div className="mt-1 flex items-center gap-1.5">
+                            <div className="mt-1.5 flex items-center gap-1.5">
                               <Badge
                                 variant={getInstrumentBadgeVariant(holding.instrumentType) as any}
                                 size="sm"
@@ -350,7 +350,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                                 {holding.instrumentType.replace('_', ' ')}
                               </Badge>
                               {holding.realizedPnl && parseFloat(holding.realizedPnl) !== 0 && (
-                                <span className="text-[10px] font-mono text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.03] px-1.5 py-0.5 rounded border border-slate-200 dark:border-white/[0.05]">
+                                <span className="text-[10px] font-mono text-slate-600 dark:text-slate-400 bg-[#F4F5F8] dark:bg-white/[0.03] px-1.5 py-0.5 rounded-[4px] border border-slate-200/70 dark:border-white/[0.05]">
                                   Realized: {parseFloat(holding.realizedPnl) > 0 ? '+' : ''}{formatCurrency(holding.realizedPnl, holding.currency)}
                                 </span>
                               )}
@@ -358,57 +358,51 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                           </td>
 
                           {/* Account */}
-                          <td className="py-3.5 px-3 text-slate-700 dark:text-slate-300 font-medium whitespace-nowrap">
+                          <td className="py-4 px-3 text-slate-800 dark:text-slate-300 font-medium whitespace-nowrap">
                             {holding.accountName}
                           </td>
 
                           {/* Quantity */}
-                          <td className="py-3.5 px-3 text-right font-mono text-slate-800 dark:text-slate-200 font-medium">
+                          <td className="py-4 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-200 font-medium">
                             {holding.quantity}
                           </td>
 
                           {/* Average Cost */}
-                          <td className="py-3.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
+                          <td className="py-4 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-300">
                             {formatUnitPrice(holding.averageCost, holding.currency)}
                           </td>
 
                           {/* Total Invested */}
-                          <td className="py-3.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
+                          <td className="py-4 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-300">
                             {formatCurrency(holding.investedAmount, holding.currency)}
                           </td>
 
                           {/* Current Market Price */}
-                          <td className="py-3.5 px-3 text-right font-mono text-slate-800 dark:text-slate-200 font-medium">
+                          <td className="py-4 px-3 text-right font-mono tabular-nums text-slate-950 dark:text-slate-100 font-bold">
                             {parseFloat(holding.currentPrice || '0') > 0 ? (
-                              <div className="flex flex-col items-end gap-0.5">
+                              <div className="flex flex-col items-end gap-1">
                                 <span>{formatUnitPrice(holding.currentPrice, holding.currency)}</span>
                                 {holding.priceSource && (
-                                  <span className={`text-[9px] px-1 py-0.2 rounded font-sans tracking-wide uppercase ${
-                                    holding.priceSource === 'AMFI'
-                                      ? 'text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-500/20'
-                                      : holding.priceSource === 'FREE_STOCK_PROVIDER'
-                                      ? 'text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/40 border border-cyan-200 dark:border-cyan-500/20'
-                                      : 'text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.04] border border-slate-200/90 dark:border-white/[0.08]'
-                                  }`}>
+                                  <span className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded-[4px] tracking-wide uppercase text-slate-500 dark:text-slate-400 bg-[#F4F5F8] dark:bg-white/[0.05]">
                                     {holding.priceSource === 'FREE_STOCK_PROVIDER' ? 'Free Feed' : holding.priceSource}
                                   </span>
                                 )}
                               </div>
                             ) : (
-                              <span className="text-slate-400 dark:text-slate-500 italic text-[11px]">Price unavailable</span>
+                              <span className="text-slate-400 dark:text-slate-500 italic text-[11px] font-normal">Price unavailable</span>
                             )}
                           </td>
 
                           {/* Current Value */}
-                          <td className="py-3.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">
+                          <td className="py-4 px-3 text-right font-mono tabular-nums font-bold text-slate-950 dark:text-white">
                             {formatCurrency(holding.currentValue, holding.currency)}
                           </td>
 
                           {/* P&L & Return % */}
-                          <td className="py-3.5 px-4 text-right">
+                          <td className="py-4 px-4 text-right">
                             <div
-                              className={`font-mono font-semibold flex items-center justify-end gap-1 ${
-                                isProfit ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                              className={`font-mono tabular-nums font-bold flex items-center justify-end gap-1 ${
+                                isProfit ? 'text-[#059669] dark:text-emerald-400' : 'text-[#DC2626] dark:text-rose-400'
                               }`}
                             >
                               {isProfit ? (
@@ -420,8 +414,8 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                               {formatCurrency(unrealizedPnlVal, holding.currency)}
                             </div>
                             <div
-                              className={`text-[10px] font-mono font-medium ${
-                                isProfit ? 'text-emerald-600/80 dark:text-emerald-400/80' : 'text-rose-600/80 dark:text-rose-400/80'
+                              className={`text-[10px] font-mono tabular-nums font-semibold mt-0.5 ${
+                                isProfit ? 'text-[#059669] dark:text-emerald-400/90' : 'text-[#DC2626] dark:text-rose-400/90'
                               }`}
                             >
                               {isProfit ? '+' : ''}
@@ -438,11 +432,11 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
           )}
 
           {/* Market Data Provider Notice */}
-          <Card variant="subtle" padding="none" radius="xl" className="p-3.5 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
+          <Card variant="default" padding="none" radius="xl" className="px-4 py-3 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+            <div className="flex items-center gap-2.5">
+              <span className="w-2 h-2 rounded-full bg-[#059669] dark:bg-emerald-400 shrink-0" />
               <span>
-                Mutual fund NAVs are refreshed from <strong className="text-slate-900 dark:text-slate-200">AMFI</strong> via ISIN; stock & ETF feeds use public free data providers. Paid/licensed real-time feeds are omitted.
+                Mutual fund NAVs are refreshed from <strong className="text-slate-950 dark:text-slate-100">AMFI</strong> via ISIN; stock & ETF feeds use public free data providers. Paid/licensed real-time feeds are omitted.
               </span>
             </div>
           </Card>

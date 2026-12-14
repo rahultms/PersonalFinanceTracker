@@ -697,32 +697,35 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
 
           {/* Tab 3: Execution History Log */}
           {activeTab === 'history' && (
-            <Card variant="default" padding="sm" radius="2xl" className="overflow-x-auto">
+            <Card variant="default" padding="none" radius="2xl" className="overflow-hidden">
               {executions.length === 0 ? (
-                <EmptyState
-                  icon={<History className="w-6 h-6 text-slate-400" />}
-                  title="No Executions Yet"
-                  description="Executed SIP transactions and failure logs will appear here."
-                />
+                <div className="p-4">
+                  <EmptyState
+                    icon={<History className="w-6 h-6 text-slate-400" />}
+                    title="No Executions Yet"
+                    description="Executed SIP transactions and failure logs will appear here."
+                  />
+                </div>
               ) : (
-                <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
-                  <thead className="border-b border-slate-200 dark:border-white/[0.08] text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-white/[0.02]">
+                <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
+                  <thead className="border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-[#F9FAFC] dark:bg-black/30">
                     <tr>
-                      <th className="py-3 px-4">Execution Date</th>
-                      <th className="py-3 px-4">Due Date</th>
-                      <th className="py-3 px-4">Instrument / Fund</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4 text-right">Amount</th>
-                      <th className="py-3 px-4 text-right">NAV / Price</th>
-                      <th className="py-3 px-4 text-right">Units Allocated</th>
-                      <th className="py-3 px-4">Notes / Failure Reason</th>
+                      <th className="py-3.5 px-4">Execution Date</th>
+                      <th className="py-3.5 px-4">Due Date</th>
+                      <th className="py-3.5 px-4">Instrument / Fund</th>
+                      <th className="py-3.5 px-4">Status</th>
+                      <th className="py-3.5 px-4 text-right">Amount</th>
+                      <th className="py-3.5 px-4 text-right">NAV / Price</th>
+                      <th className="py-3.5 px-4 text-right">Units Allocated</th>
+                      <th className="py-3.5 px-4">Notes / Failure Reason</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-white/[0.04]">
+                  <tbody className="bg-white dark:bg-[#0F1118] divide-y divide-slate-100 dark:divide-white/[0.05]">
                     {executions.map((ex) => (
                       <tr
                         key={ex.id}
-                        className="hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors"
+                        className="hover:bg-[#F9FAFC] dark:hover:bg-white/[0.03] transition-colors"
                       >
                         <td className="py-3.5 px-4 font-mono text-slate-800 dark:text-slate-200">
                           {formatDate(ex.executionDate)}
@@ -771,6 +774,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                     ))}
                   </tbody>
                 </table>
+                </div>
               )}
             </Card>
           )}

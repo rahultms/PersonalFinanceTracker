@@ -212,7 +212,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                 placeholder="Search instrument, symbol, or notes..."
                 value={state.searchInput}
                 onChange={(e) => onSearchInputChange(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500/50"
+                className="w-full pl-9 pr-3 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500/60"
               />
             </div>
 
@@ -222,7 +222,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                 aria-label="Filter by transaction type"
                 value={state.selectedType}
                 onChange={(e) => onTypeFilterChange(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                className="px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer"
               >
                 <option value="ALL">All Transaction Types</option>
                 {INVESTMENT_TRANSACTION_TYPES.map((txType) => (
@@ -237,7 +237,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                 aria-label="Filter by investment account"
                 value={state.selectedAccountId}
                 onChange={(e) => onAccountFilterChange(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                className="px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer"
               >
                 <option value="ALL">All Accounts</option>
                 {accounts.map((a) => (
@@ -252,7 +252,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                 aria-label="Filter by instrument"
                 value={state.selectedInstrumentId}
                 onChange={(e) => onInstrumentFilterChange(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer max-w-[220px]"
+                className="px-3.5 py-2 bg-white dark:bg-black/40 border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] text-xs font-semibold text-slate-900 dark:text-slate-200 focus:outline-none focus:border-violet-500/60 cursor-pointer max-w-[220px]"
               >
                 <option value="ALL">All Instruments</option>
                 {instruments.map((inst) => (
@@ -334,18 +334,18 @@ export const InvestmentTransactionsLedgerContent: React.FC<
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200/90 dark:border-white/[0.08] bg-slate-50 dark:bg-black/30 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                      <th className="py-3 px-4">Date</th>
-                      <th className="py-3 px-3">Type</th>
-                      <th className="py-3 px-3">Instrument</th>
-                      <th className="py-3 px-3">Account</th>
-                      <th className="py-3 px-3 text-right">Units / Price</th>
-                      <th className="py-3 px-3 text-right">Fees & Taxes</th>
-                      <th className="py-3 px-4 text-right">Net Settlement</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
+                    <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <th className="py-3.5 px-4">Date</th>
+                      <th className="py-3.5 px-3">Type</th>
+                      <th className="py-3.5 px-3">Instrument</th>
+                      <th className="py-3.5 px-3">Account</th>
+                      <th className="py-3.5 px-3 text-right">Units / Price</th>
+                      <th className="py-3.5 px-3 text-right">Fees & Taxes</th>
+                      <th className="py-3.5 px-4 text-right">Net Settlement</th>
+                      <th className="py-3.5 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-white/[0.04] text-xs">
+                  <tbody className="bg-white dark:bg-[#0F1118] divide-y divide-slate-100 dark:divide-white/[0.05] text-xs">
                     {state.items.map((tx) => {
                       const totalFees = parseFloat(tx.fees || '0') + parseFloat(tx.taxes || '0');
                       const hasUnits = tx.quantity && Math.abs(parseFloat(tx.quantity)) > 0;
@@ -355,7 +355,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                       return (
                         <tr
                           key={tx.id}
-                          className="hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors"
+                          className="hover:bg-[#F9FAFC] dark:hover:bg-white/[0.03] transition-colors"
                         >
                           {/* Date */}
                           <td className="py-3.5 px-4 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">

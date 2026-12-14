@@ -205,20 +205,20 @@ export const InsurancePaymentsSection: React.FC<InsurancePaymentsSectionProps> =
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200/80 dark:border-white/[0.07] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  <th className="py-3 px-5">Policy</th>
-                  <th className="py-3 px-4">Payment Date</th>
-                  <th className="py-3 px-4 text-right">Amount</th>
-                  <th className="py-3 px-4">Method</th>
-                  <th className="py-3 px-4">Reference</th>
-                  <th className="py-3 px-5">Billing Period</th>
+                <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <th className="py-3.5 px-5">Policy</th>
+                  <th className="py-3.5 px-4">Payment Date</th>
+                  <th className="py-3.5 px-4 text-right">Amount</th>
+                  <th className="py-3.5 px-4">Method</th>
+                  <th className="py-3.5 px-4">Reference</th>
+                  <th className="py-3.5 px-5">Billing Period</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06] text-sm">
+              <tbody className="bg-white dark:bg-[#0F1118] divide-y divide-slate-100 dark:divide-white/[0.05] text-sm">
                 {items.map((pay) => (
                   <tr
                     key={pay.id}
-                    className="hover:bg-slate-50/70 dark:hover:bg-white/[0.02] transition-colors"
+                    className="hover:bg-[#F9FAFC] dark:hover:bg-white/[0.03] transition-colors"
                   >
                     <td className="py-3.5 px-5 align-top">
                       <button

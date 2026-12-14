@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { InvestmentAccount } from '../../../types/index.ts';
 import { Button } from '../../../components/common/Button.tsx';
-import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
 import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
@@ -115,6 +114,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
     }
   };
 
+  const archivedCount = accounts.filter((a) => !a.isActive).length;
   const filteredAccounts = accounts.filter((a) => (showArchived ? true : a.isActive));
 
   const getAccountTypeLabel = (type: string) => {
@@ -166,14 +166,30 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
         subtitle="Brokerages, mutual fund portals, and depository hubs holding your assets."
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-xs font-medium text-white/95 bg-[#2E1694]/35 border border-white/15 px-3 py-2 rounded-[4px] backdrop-blur-sm cursor-pointer select-none">
+            <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-white bg-[#2E1694]/40 hover:bg-[#2E1694]/55 border border-white/15 px-3.5 py-2 rounded-[4px] backdrop-blur-sm cursor-pointer select-none transition-colors whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={showArchived}
                 onChange={(e) => setShowArchived(e.target.checked)}
-                className="rounded bg-white/10 border-white/30 text-[#5B3BFF] focus:ring-0 w-3.5 h-3.5"
+                className="sr-only peer"
               />
-              Show Archived
+              <Archive className="w-3.5 h-3.5 text-white/85 shrink-0" />
+              <span>Show Archived</span>
+              <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-[3px] bg-white/15 text-[11px] font-bold font-mono tabular-nums text-white/95 leading-none">
+                {archivedCount}
+              </span>
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 peer-focus-visible:ring-2 peer-focus-visible:ring-white/80 ${
+                  showArchived ? 'bg-emerald-400/90' : 'bg-white/25'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                    showArchived ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                  }`}
+                />
+              </span>
             </label>
             <Button
               variant="heroPrimary"
@@ -198,47 +214,52 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
           onAction={handleOpenCreate}
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredAccounts.map((acc) => {
             const currentVal = parseFloat(acc.currentValue || '0');
-            const invVal = parseFloat(acc.investedAmount || '0');
-            const pnl = currentVal - invVal;
-            const isProfit = pnl >= 0;
 
             return (
               <Card
                 key={acc.id}
                 variant={acc.isActive ? 'interactive' : 'default'}
                 disabled={!acc.isActive}
-                padding="md"
+                padding="lg"
                 radius="2xl"
                 className="flex flex-col justify-between"
               >
                 <div>
-                  {/* Card Header: Platform badge & Status */}
-                  <div className="flex items-start justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-10 h-10 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 border border-violet-200/70 dark:border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400 shrink-0">
+                  {/* Card Header: Platform icon, name & Status */}
+                  <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70 dark:border-white/[0.06]">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-11 h-11 rounded-[4px] bg-[#ECE8FF] dark:bg-violet-500/15 flex items-center justify-center text-[#5B3BFF] dark:text-violet-400 shrink-0">
                         <Building2 className="w-5 h-5" />
                       </div>
-                      <div>
-                        <h3 className="font-semibold text-slate-900 dark:text-white text-base leading-snug">{acc.name}</h3>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
-                          <span>{acc.platform || 'Direct Depository'}</span>
-                          <span>•</span>
-                          <span>{getAccountTypeLabel(acc.accountType)}</span>
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-slate-950 dark:text-white text-base leading-snug tracking-tight truncate">
+                          {acc.name}
+                        </h3>
+                        <div className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
+                          <span className="truncate">{acc.platform || 'Direct Depository'}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{getAccountTypeLabel(acc.accountType)}</span>
                         </div>
                       </div>
                     </div>
 
-                    <Badge variant={acc.isActive ? 'emerald' : 'slate'} size="sm">
+                    <span
+                      className={`inline-flex items-center px-2.5 py-1 rounded-[4px] text-[11px] font-bold leading-none whitespace-nowrap shrink-0 ${
+                        acc.isActive
+                          ? 'bg-[#E6F8EF] text-[#059669] dark:bg-emerald-500/15 dark:text-emerald-400'
+                          : 'bg-slate-200/80 text-slate-600 dark:bg-white/[0.08] dark:text-slate-300'
+                      }`}
+                    >
                       {acc.isActive ? 'Active' : 'Archived'}
-                    </Badge>
+                    </span>
                   </div>
 
                   {/* Demat / Client ID tag if present */}
                   {acc.accountIdentifier && (
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] border border-slate-200 dark:border-white/[0.05] rounded-[4px] px-2 py-0.5 mb-3 w-fit">
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-600 dark:text-slate-400 bg-white dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/[0.06] rounded-[4px] px-2.5 py-0.5 mt-4 w-fit">
                       <span>
                         ID:{' '}
                         {unmaskedAccountIds.has(acc.id)
@@ -262,22 +283,22 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                   )}
 
                   {/* Financial Stats */}
-                  <div className="grid grid-cols-2 gap-3 py-3 border-y border-slate-200/90 dark:border-white/[0.08] my-3">
+                  <div className="grid grid-cols-2 gap-4 pt-4 pb-6">
                     <div>
-                      <span className="text-[10px] uppercase font-semibold text-slate-500 dark:text-slate-400 block">
+                      <span className="text-[10px] uppercase font-bold tracking-[0.06em] text-slate-500 dark:text-slate-400 block mb-1.5">
                         Current Value
                       </span>
-                      <span className="font-mono font-bold text-slate-900 dark:text-white text-base">
+                      <span className="font-mono tabular-nums font-extrabold text-slate-950 dark:text-white text-lg tracking-tight block">
                         {formatCurrency(currentVal, acc.currency)}
                       </span>
                     </div>
 
                     <div>
-                      <span className="text-[10px] uppercase font-semibold text-slate-500 dark:text-slate-400 block">
+                      <span className="text-[10px] uppercase font-bold tracking-[0.06em] text-slate-500 dark:text-slate-400 block mb-1.5">
                         Positions
                       </span>
-                      <span className="font-mono font-medium text-slate-700 dark:text-slate-200 text-sm flex items-center gap-1.5 mt-0.5">
-                        <Layers className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                      <span className="font-medium tabular-nums text-slate-700 dark:text-slate-200 text-[13px] flex items-center gap-1.5 mt-1">
+                        <Layers className="w-4 h-4 text-[#0284C7] dark:text-cyan-400 shrink-0" />
                         {acc.holdingsCount || 0} holding{(acc.holdingsCount || 0) !== 1 ? 's' : ''}
                       </span>
                     </div>
@@ -285,12 +306,12 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                 </div>
 
                 {/* Card Actions */}
-                <div className="flex items-center justify-between pt-2">
-                  <div className="flex items-center gap-1">
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-3">
                     <button
                       type="button"
                       onClick={() => handleOpenEdit(acc)}
-                      className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-2 py-1.5 rounded-[4px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer text-xs"
+                      className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-1.5 py-1 -ml-1.5 rounded-[4px] text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/[0.06] transition-colors cursor-pointer text-xs font-semibold"
                     >
                       <Edit2 className="w-3.5 h-3.5 shrink-0" />
                       <span>Edit</span>
@@ -299,7 +320,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleRequestArchive(acc)}
-                        className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-2 py-1.5 rounded-[4px] text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer text-xs"
+                        className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-1.5 py-1 rounded-[4px] text-slate-700 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer text-xs font-semibold"
                         title="Archive account"
                       >
                         <Archive className="w-3.5 h-3.5 shrink-0" />
@@ -309,7 +330,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleReactivate(acc)}
-                        className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-2 py-1.5 rounded-[4px] text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors cursor-pointer text-xs"
+                        className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-1.5 py-1 rounded-[4px] text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors cursor-pointer text-xs font-semibold"
                       >
                         <span>Reactivate</span>
                       </button>
@@ -317,14 +338,14 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                   </div>
 
                   {acc.isActive && onOpenNewTransaction && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
+                    <button
+                      type="button"
                       onClick={() => onOpenNewTransaction(acc.id)}
-                      className="text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-500/10 text-xs py-1"
+                      className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-1 -mr-2 rounded-[4px] text-xs font-bold text-[#5B3BFF] dark:text-violet-400 hover:text-[#4C2EE5] dark:hover:text-violet-300 hover:bg-[#ECE8FF]/70 dark:hover:bg-violet-500/10 transition-colors cursor-pointer"
                     >
-                      + Trade
-                    </Button>
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span>Trade</span>
+                    </button>
                   )}
                 </div>
               </Card>

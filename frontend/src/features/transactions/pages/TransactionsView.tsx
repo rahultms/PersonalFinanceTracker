@@ -538,7 +538,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             {/* Desktop Table View */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-sm text-slate-700 dark:text-slate-300">
-                <thead className="bg-slate-50 dark:bg-[#07080D]/80 text-slate-600 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider border-b border-slate-200 dark:border-white/[0.06]">
+                <thead className="bg-[#F9FAFC] dark:bg-[#07080D]/80 text-slate-500 dark:text-slate-400 text-[11px] font-bold uppercase tracking-wider border-b border-slate-200/80 dark:border-white/[0.06]">
                   <tr>
                     <th className="py-3.5 px-4 sm:px-6">Date</th>
                     <th className="py-3.5 px-4">Description</th>
@@ -548,7 +548,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                     <th className="py-3.5 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-white/[0.04]">
+                <tbody className="bg-white dark:bg-[#0F1118] divide-y divide-slate-100 dark:divide-white/[0.05]">
                   {transactions.map((tx) => {
                     const isIncome = tx.type === 'INCOME';
                     const isTransfer = tx.type === 'TRANSFER';
@@ -557,7 +557,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                     return (
                       <tr
                         key={tx.id}
-                        className="hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition-colors group"
+                        className="hover:bg-[#F9FAFC] dark:hover:bg-white/[0.03] transition-colors group"
                       >
                         {/* Date */}
                         <td className="py-4 px-4 sm:px-6 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400 font-mono">
@@ -568,12 +568,12 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         <td className="py-4 px-4 max-w-sm">
                           <div className="flex items-center gap-2.5">
                             <div
-                              className={`w-7 h-7 rounded-[4px] flex items-center justify-center shrink-0 border ${
+                              className={`w-7 h-7 rounded-[4px] flex items-center justify-center shrink-0 ${
                                 isIncome
-                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                  ? 'bg-[#D1FAE5] text-[#059669] dark:bg-emerald-500/15 dark:text-emerald-400'
                                   : isTransfer
-                                  ? 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/20'
-                                  : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                                  ? 'bg-[#E0F2FE] text-[#2563EB] dark:bg-sky-500/15 dark:text-sky-400'
+                                  : 'bg-[#FEE2E2] text-[#DC2626] dark:bg-rose-500/15 dark:text-rose-400'
                               }`}
                             >
                               {isIncome ? (
@@ -586,7 +586,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                             </div>
                             <div className="truncate">
                               <div className="flex items-center gap-2">
-                                <span className="font-medium text-slate-900 dark:text-slate-100 block truncate">
+                                <span className="font-semibold text-slate-950 dark:text-slate-100 block truncate">
                                   {tx.description}
                                 </span>
                                 {isInvestmentLinked && (

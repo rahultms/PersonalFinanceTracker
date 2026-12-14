@@ -752,16 +752,16 @@ export const InsuranceView: React.FC = () => {
                 <div className="hidden xl:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-white/[0.08] bg-slate-50/80 dark:bg-white/[0.02] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        <th className="py-3 px-4">Policy &amp; Provider</th>
-                        <th className="py-3 px-4">Type &amp; Members</th>
-                        <th className="py-3 px-4 text-right">Coverage &amp; Premium</th>
-                        <th className="py-3 px-4">Term Dates</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
+                      <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        <th className="py-3.5 px-4">Policy &amp; Provider</th>
+                        <th className="py-3.5 px-4">Type &amp; Members</th>
+                        <th className="py-3.5 px-4 text-right">Coverage &amp; Premium</th>
+                        <th className="py-3.5 px-4">Term Dates</th>
+                        <th className="py-3.5 px-4">Status</th>
+                        <th className="py-3.5 px-4 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200/80 dark:divide-white/[0.06] text-sm">
+                    <tbody className="bg-white dark:bg-[#0F1118] divide-y divide-slate-100 dark:divide-white/[0.05] text-sm">
                       {policyItems.map((policy) => {
                         const effBadge = getEffectiveStatusBadge(policy.effectiveStatus);
                         const isArchived = policy.status === 'ARCHIVED' || !policy.isActive;
@@ -771,7 +771,7 @@ export const InsuranceView: React.FC = () => {
                         return (
                           <tr
                             key={policy.id}
-                            className="hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors"
+                            className="hover:bg-[#F9FAFC] dark:hover:bg-white/[0.03] transition-colors"
                           >
                             <td className="py-3.5 px-4 align-top">
                               <div className="flex items-start gap-2">

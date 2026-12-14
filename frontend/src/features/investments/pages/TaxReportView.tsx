@@ -966,23 +966,23 @@ export const TaxReportView: React.FC = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
-              <thead className="bg-slate-50 dark:bg-[#141724]/80 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200/90 dark:border-white/[0.08]">
+            <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
+              <thead className="bg-[#F9FAFC] dark:bg-[#141724]/80 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/[0.08]">
                 <tr>
-                  <th className="px-4 py-3 font-semibold">Instrument</th>
-                  <th className="px-4 py-3 font-semibold">Classification</th>
-                  <th className="px-4 py-3 font-semibold text-right">Matched Qty</th>
-                  <th className="px-4 py-3 font-semibold">Acquisition</th>
-                  <th className="px-4 py-3 font-semibold">Disposal</th>
-                  <th className="px-4 py-3 font-semibold">Holding Period</th>
-                  <th className="px-4 py-3 font-semibold text-right">Cost Basis</th>
-                  <th className="px-4 py-3 font-semibold text-right">Proceeds</th>
-                  <th className="px-4 py-3 font-semibold text-right">Deductible Fees</th>
-                  <th className="px-4 py-3 font-semibold text-right">Realized Gain</th>
-                  <th className="px-4 py-3 font-semibold">Applicable Rule / Status</th>
+                  <th className="px-4 py-3.5">Instrument</th>
+                  <th className="px-4 py-3.5">Classification</th>
+                  <th className="px-4 py-3.5 text-right">Matched Qty</th>
+                  <th className="px-4 py-3.5">Acquisition</th>
+                  <th className="px-4 py-3.5">Disposal</th>
+                  <th className="px-4 py-3.5">Holding Period</th>
+                  <th className="px-4 py-3.5 text-right">Cost Basis</th>
+                  <th className="px-4 py-3.5 text-right">Proceeds</th>
+                  <th className="px-4 py-3.5 text-right">Deductible Fees</th>
+                  <th className="px-4 py-3.5 text-right">Realized Gain</th>
+                  <th className="px-4 py-3.5">Applicable Rule / Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-white/[0.04]">
+              <tbody className="bg-white dark:bg-[#0F1118] divide-y divide-slate-100 dark:divide-white/[0.05]">
                 {filteredLots.map((lot) => {
                   const isUnresolvedAcq = lot.resolutionStatus === 'UNRESOLVED_ACQUISITION';
                   const isUnresolvedClass = lot.resolutionStatus === 'UNRESOLVED_TAX_CLASSIFICATION';
@@ -992,7 +992,7 @@ export const TaxReportView: React.FC = () => {
                   return (
                     <tr
                       key={lot.id}
-                      className={`hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors ${
+                      className={`hover:bg-[#F9FAFC] dark:hover:bg-white/[0.03] transition-colors ${
                         isUnresolvedAcq ? 'bg-rose-500/[0.04]' : isUnresolvedClass ? 'bg-amber-500/[0.04]' : ''
                       }`}
                     >

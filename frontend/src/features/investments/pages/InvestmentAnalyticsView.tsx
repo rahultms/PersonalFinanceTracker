@@ -920,18 +920,18 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-white/[0.08] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  <th className="py-3 px-4">Instrument</th>
-                  <th className="py-3 px-4">Type / Account</th>
-                  <th className="py-3 px-4 text-right">Invested Cost</th>
-                  <th className="py-3 px-4 text-right">Current Value</th>
-                  <th className="py-3 px-4 text-right">Unrealized P&L</th>
-                  <th className="py-3 px-4 text-right">Total Gain</th>
-                  <th className="py-3 px-4 text-right">Return %</th>
-                  <th className="py-3 px-4 text-right">Weight</th>
+                <tr className="border-b border-slate-200/80 dark:border-white/[0.08] bg-[#F9FAFC] dark:bg-black/30 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <th className="py-3.5 px-4">Instrument</th>
+                  <th className="py-3.5 px-4">Type / Account</th>
+                  <th className="py-3.5 px-4 text-right">Invested Cost</th>
+                  <th className="py-3.5 px-4 text-right">Current Value</th>
+                  <th className="py-3.5 px-4 text-right">Unrealized P&L</th>
+                  <th className="py-3.5 px-4 text-right">Total Gain</th>
+                  <th className="py-3.5 px-4 text-right">Return %</th>
+                  <th className="py-3.5 px-4 text-right">Weight</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.04] text-xs">
+              <tbody className="bg-white dark:bg-[#0F1118] divide-y divide-slate-100 dark:divide-white/[0.05] text-xs">
                 {displayedPerformers.map((item) => {
                   const unrlPnlNum = parseFloat(item.unrealizedPnl);
                   const totalGainNum = parseFloat(item.totalGain);
@@ -939,7 +939,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
                   const isUnrlProf = unrlPnlNum >= 0;
 
                   return (
-                    <tr key={item.id} className="hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition-colors">
+                    <tr key={item.id} className="hover:bg-[#F9FAFC] dark:hover:bg-white/[0.03] transition-colors">
                       <td className="py-3 px-4">
                         <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                           {item.name}
