@@ -189,6 +189,14 @@ export const AuthScreen: React.FC = () => {
         className="absolute inset-0 z-0 pointer-events-none bg-gradient-to-br from-[#F6F6FE] via-[#F4F5FC] to-[#ECEAFF]/85 dark:from-[#07080D] dark:via-[#080A12] dark:to-[#100D22]"
       />
 
+      {/* Fine 20px square grid pattern + continuous vertical shimmer wave matching Sidebar */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 z-0 pointer-events-none select-none overflow-hidden sidebar-grid-bg"
+      >
+        <div className="absolute inset-x-0 -top-full h-[200%] w-full pointer-events-none sidebar-shimmer-wave" />
+      </div>
+
       {/* Sweeping financial growth curve background decoration */}
       <div
         aria-hidden="true"
