@@ -7,6 +7,7 @@ import { useToast } from '../../../components/common/Toast.tsx';
 import { Button } from '../../../components/common/Button.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { LiabilityModal } from '../components/LiabilityModal.tsx';
@@ -146,39 +147,42 @@ export const LiabilitiesView: React.FC = () => {
   return (
     <div className="space-y-6 text-left pb-12">
       {/* Banner */}
-      <Card variant="default" padding="none" radius="3xl" className="flex flex-col md:flex-row md:items-center justify-between gap-6 p-6 sm:p-8 relative overflow-hidden">
-        <div className="space-y-1">
-          <span className="text-xs font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-            Total Outstanding Liabilities & Debt
-          </span>
-          <div className="flex items-baseline gap-3">
-            <h2 className="text-3xl sm:text-4xl font-bold text-rose-600 dark:text-rose-400 font-mono mt-1">
-              {formatCurrency(totalOutstanding.toFixed(2), currency)}
-            </h2>
-            {totalMonthlyEmi > 0 && (
-              <span className="text-xs text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-[#151824] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/[0.08]">
-                Monthly EMI Outflow: <strong className="text-slate-900 dark:text-white font-mono">{formatCurrency(totalMonthlyEmi.toFixed(2), currency)}</strong>
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {activeLiabilities.length} active loan accounts deducting from dynamic Net Worth
-          </p>
-        </div>
-
-        <Button onClick={handleAddNew} leftIcon={<Plus className="w-4 h-4" />}>
-          Add Liability
-        </Button>
-      </Card>
+      <PageHeroBanner
+        kicker="Total Outstanding Liabilities & Debt"
+        title={formatCurrency(totalOutstanding.toFixed(2), currency)}
+        isMetric
+        badge={
+          totalMonthlyEmi > 0 ? (
+            <span className="text-xs text-white/85 bg-[#0F1118]/30 px-2.5 py-1 rounded-[4px] border border-white/15 backdrop-blur-sm">
+              Monthly EMI Outflow:{' '}
+              <strong className="text-white font-mono font-semibold">
+                {formatCurrency(totalMonthlyEmi.toFixed(2), currency)}
+              </strong>
+            </span>
+          ) : undefined
+        }
+        subtitle={`${activeLiabilities.length} active loan account${activeLiabilities.length === 1 ? '' : 's'} deducting from dynamic Net Worth`}
+        actions={
+          <Button
+            variant="heroPrimary"
+            size="sm"
+            onClick={handleAddNew}
+            leftIcon={<Plus className="w-4 h-4" />}
+            className="min-h-[40px] sm:min-h-[36px] px-4"
+          >
+            Add Liability
+          </Button>
+        }
+      />
 
       {/* Filter and Tab Controls */}
       <Card variant="default" padding="none" radius="2xl" className="flex flex-wrap items-center justify-between gap-3 p-3">
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setSelectedFilter('ACTIVE')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-xl transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
               selectedFilter === 'ACTIVE'
-                ? 'bg-violet-600 text-white shadow-sm'
+                ? 'bg-[#5B3BFF] text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.05]'
             }`}
           >
@@ -186,9 +190,9 @@ export const LiabilitiesView: React.FC = () => {
           </button>
           <button
             onClick={() => setSelectedFilter('ALL')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-xl transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
               selectedFilter === 'ALL'
-                ? 'bg-violet-600 text-white shadow-sm'
+                ? 'bg-[#5B3BFF] text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.05]'
             }`}
           >
@@ -196,9 +200,9 @@ export const LiabilitiesView: React.FC = () => {
           </button>
           <button
             onClick={() => setSelectedFilter('INACTIVE')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-xl transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
               selectedFilter === 'INACTIVE'
-                ? 'bg-violet-600 text-white shadow-sm'
+                ? 'bg-[#5B3BFF] text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.05]'
             }`}
           >
@@ -212,7 +216,7 @@ export const LiabilitiesView: React.FC = () => {
           <select
             value={selectedType}
             onChange={(e) => setSelectedType(e.target.value)}
-            className="bg-slate-50 dark:bg-[#07080D] text-slate-800 dark:text-slate-200 text-xs px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.08] focus:outline-none focus:border-violet-500 cursor-pointer"
+            className="bg-slate-50 dark:bg-[#07080D] text-slate-800 dark:text-slate-200 text-xs font-medium px-3 py-1.5 rounded-[4px] border border-slate-200 dark:border-white/[0.08] focus:outline-none focus:border-violet-500 cursor-pointer"
           >
             <option value="ALL">All Types</option>
             <option value="HOME_LOAN">Home Loans</option>
@@ -265,19 +269,19 @@ export const LiabilitiesView: React.FC = () => {
                 <div>
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-slate-50 dark:bg-[#07080D] border border-slate-200 dark:border-white/[0.06] flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 border border-violet-200/70 dark:border-violet-500/20 flex items-center justify-center shrink-0">
                         {getLoanIcon(loan.type)}
                       </div>
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <h4 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight">{loan.name}</h4>
                           {!loan.isActive && (
-                            <span className="text-[10px] bg-slate-200 dark:bg-white/[0.08] text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded">
+                            <span className="text-[10px] bg-slate-200 dark:bg-white/[0.08] text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded-[4px]">
                               Archived
                             </span>
                           )}
                           {loan.type === 'CREDIT_CARD' && (
-                            <span className="text-[10px] bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/40 px-1.5 py-0.5 rounded">
+                            <span className="text-[10px] bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/40 px-1.5 py-0.5 rounded-[4px]">
                               Legacy Record
                             </span>
                           )}
@@ -365,7 +369,7 @@ export const LiabilitiesView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleEdit(loan)}
-                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-[4px] text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                       title="Edit Liability"
                       aria-label={`Edit liability ${loan.name}`}
                     >
@@ -375,7 +379,7 @@ export const LiabilitiesView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setLiabilityToArchive(loan)}
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-amber-500/80 hover:text-amber-600 hover:bg-amber-500/10 dark:text-amber-400/80 dark:hover:text-amber-400 transition-colors cursor-pointer"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-[4px] text-amber-500/80 hover:text-amber-600 hover:bg-amber-500/10 dark:text-amber-400/80 dark:hover:text-amber-400 transition-colors cursor-pointer"
                         title="Archive Liability"
                         aria-label={`Archive liability ${loan.name}`}
                       >

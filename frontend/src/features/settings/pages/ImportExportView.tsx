@@ -21,6 +21,7 @@ import { useToast } from '../../../components/common/Toast.tsx';
 import { Button } from '../../../components/common/Button.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import {
   ImportPreviewResult,
   ImportCommitResult,
@@ -29,9 +30,13 @@ import {
 
 interface ImportExportViewProps {
   onSuccessRefresh?: () => void;
+  embedded?: boolean;
 }
 
-export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRefresh }) => {
+export const ImportExportView: React.FC<ImportExportViewProps> = ({
+  onSuccessRefresh,
+  embedded = false,
+}) => {
   const { success, error: toastError, info } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -208,30 +213,44 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
   return (
     <div className="space-y-8 text-left max-w-5xl pb-16">
       {/* Header Banner */}
-      <Card variant="default" padding="lg" radius="3xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <span className="text-xs font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-400">
-              Data Portability & Disaster Recovery
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight mt-1">
-              Import & Export Financial Data
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Safely backup your full wealth ledger or import records with pre-commit validation, duplicate detection, and atomic rollback.
-            </p>
+      {!embedded ? (
+        <PageHeroBanner
+          kicker="Data Portability & Disaster Recovery"
+          title="Import & Export Financial Data"
+          subtitle="Safely backup your full wealth ledger or import records with pre-commit validation, duplicate detection, and atomic rollback."
+          actions={
+            <div className="flex items-center gap-2 text-xs text-emerald-200 bg-[#0F1118]/35 border border-white/20 backdrop-blur-sm px-3 py-1.5 rounded-[4px] font-semibold">
+              <ShieldCheck className="w-4 h-4" />
+              <span>ACID Rollback Protected</span>
+            </div>
+          }
+        />
+      ) : (
+        <Card variant="default" padding="md" radius="2xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
+                Data Portability & Disaster Recovery
+              </span>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight mt-0.5">
+                Import & Export Financial Data
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Safely backup your full wealth ledger or import records with pre-commit validation, duplicate detection, and atomic rollback.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 px-3 py-1.5 rounded-[4px] self-start font-medium shrink-0">
+              <ShieldCheck className="w-4 h-4" />
+              <span>ACID Rollback Protected</span>
+            </div>
           </div>
-          <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 px-3 py-1.5 rounded-[4px] self-start font-medium">
-            <ShieldCheck className="w-4 h-4" />
-            <span>ACID Rollback Protected</span>
-          </div>
-        </div>
-      </Card>
+        </Card>
+      )}
 
       {/* Export Section */}
       <Card variant="default" padding="lg" radius="3xl" className="space-y-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-cyan-50 dark:bg-cyan-500/10 border border-cyan-200 dark:border-cyan-500/20 flex items-center justify-center text-cyan-600 dark:text-cyan-400">
+          <div className="w-10 h-10 rounded-[4px] bg-cyan-50 dark:bg-cyan-500/10 border border-cyan-200 dark:border-cyan-500/20 flex items-center justify-center text-cyan-600 dark:text-cyan-400">
             <Download className="w-5 h-5" />
           </div>
           <div>
@@ -315,7 +334,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
       {/* Import Section */}
       <Card variant="default" padding="lg" radius="3xl" className="space-y-6">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400">
+          <div className="w-10 h-10 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400">
             <Upload className="w-5 h-5" />
           </div>
           <div>
@@ -331,7 +350,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-colors ${
+            className={`border-2 border-dashed rounded-[4px] p-8 text-center cursor-pointer transition-colors ${
               isDragging
                 ? 'border-violet-500 bg-violet-50 dark:bg-violet-500/10'
                 : 'border-slate-300 dark:border-white/[0.12] hover:border-violet-400/50 bg-slate-50 dark:bg-[#07080D]/40'
@@ -363,7 +382,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
             {/* File Info Bar */}
             <Card variant="subtle" padding="sm" radius="2xl" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400">
+                <div className="w-9 h-9 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400">
                   {selectedFile.name.endsWith('.json') ? (
                     <FileJson className="w-5 h-5" />
                   ) : (
@@ -399,25 +418,25 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
 
             {/* Commit Success State */}
             {commitResult && (
-              <div className="p-6 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 space-y-4">
+              <div className="p-6 rounded-[4px] bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 space-y-4">
                 <div className="flex items-center gap-3 text-emerald-600 dark:text-emerald-400 font-semibold text-base">
                   <CheckCircle2 className="w-6 h-6" />
                   <span>{commitResult.message}</span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-white dark:bg-[#07080D]/80 border border-emerald-200 dark:border-emerald-500/20">
+                  <div className="p-3 rounded-[4px] bg-white dark:bg-[#07080D]/80 border border-emerald-200 dark:border-emerald-500/20">
                     <p className="text-slate-500 dark:text-slate-400">Accounts Created</p>
                     <p className="text-lg font-bold text-slate-900 dark:text-white mt-1">{commitResult.summary.accounts}</p>
                   </div>
-                  <div className="p-3 rounded-xl bg-white dark:bg-[#07080D]/80 border border-emerald-200 dark:border-emerald-500/20">
+                  <div className="p-3 rounded-[4px] bg-white dark:bg-[#07080D]/80 border border-emerald-200 dark:border-emerald-500/20">
                     <p className="text-slate-500 dark:text-slate-400">Transactions Added</p>
                     <p className="text-lg font-bold text-slate-900 dark:text-white mt-1">{commitResult.summary.transactions}</p>
                   </div>
-                  <div className="p-3 rounded-xl bg-white dark:bg-[#07080D]/80 border border-emerald-200 dark:border-emerald-500/20">
+                  <div className="p-3 rounded-[4px] bg-white dark:bg-[#07080D]/80 border border-emerald-200 dark:border-emerald-500/20">
                     <p className="text-slate-500 dark:text-slate-400">Investment Accounts</p>
                     <p className="text-lg font-bold text-slate-900 dark:text-white mt-1">{commitResult.summary.investmentAccounts}</p>
                   </div>
-                  <div className="p-3 rounded-xl bg-white dark:bg-[#07080D]/80 border border-emerald-200 dark:border-emerald-500/20">
+                  <div className="p-3 rounded-[4px] bg-white dark:bg-[#07080D]/80 border border-emerald-200 dark:border-emerald-500/20">
                     <p className="text-slate-500 dark:text-slate-400">Investment Trades</p>
                     <p className="text-lg font-bold text-slate-900 dark:text-white mt-1">
                       {commitResult.summary.investmentTransactions}
@@ -496,7 +515,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
                     {Object.entries(previewData.entityCounts).map(([entity, stats]) => (
                       <div
                         key={entity}
-                        className="px-3 py-1.5 rounded-xl bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/[0.08] text-xs flex items-center gap-2 shadow-xs"
+                        className="px-3 py-1.5 rounded-[4px] bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/[0.08] text-xs flex items-center gap-2 shadow-xs"
                       >
                         <span className="text-slate-700 dark:text-slate-300 font-medium capitalize">{entity}</span>
                         <span className="text-emerald-600 dark:text-emerald-400 font-semibold">+{stats.toCreate}</span>
@@ -513,7 +532,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
 
                 {/* Issues Log (if any) */}
                 {previewData.issues.length > 0 && (
-                  <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-500/30 space-y-2">
+                  <div className="p-4 rounded-[4px] bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-500/30 space-y-2">
                     <div className="flex items-center gap-2 text-xs font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wider">
                       <AlertTriangle className="w-4 h-4" />
                       <span>Validation Issues Detected ({previewData.issues.length})</span>
@@ -522,7 +541,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
                       {previewData.issues.map((issue, idx) => (
                         <div
                           key={idx}
-                          className="p-2 rounded-xl bg-white dark:bg-[#07080D]/80 border border-rose-200 dark:border-rose-500/20 flex items-start gap-2 shadow-xs"
+                          className="p-2 rounded-[4px] bg-white dark:bg-[#07080D]/80 border border-rose-200 dark:border-rose-500/20 flex items-start gap-2 shadow-xs"
                         >
                           {issue.level === 'ERROR' ? (
                             <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
@@ -547,12 +566,12 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
                     <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
                       Record Inspection ({filteredPreviewItems?.length || 0})
                     </div>
-                    <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#07080D] p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] text-xs">
+                    <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#07080D] p-1 rounded-[4px] border border-slate-200 dark:border-white/[0.08] text-xs">
                       <button
                         onClick={() => setActiveItemFilter('ALL')}
-                        className={`px-2.5 py-1 rounded-lg transition-colors ${
+                        className={`px-2.5 py-1 rounded-[4px] transition-colors ${
                           activeItemFilter === 'ALL'
-                            ? 'bg-violet-600 text-white font-medium shadow-xs'
+                            ? 'bg-[#5B3BFF] text-white font-medium shadow-xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
@@ -560,7 +579,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
                       </button>
                       <button
                         onClick={() => setActiveItemFilter('CREATE')}
-                        className={`px-2.5 py-1 rounded-lg transition-colors ${
+                        className={`px-2.5 py-1 rounded-[4px] transition-colors ${
                           activeItemFilter === 'CREATE'
                             ? 'bg-emerald-600 text-white font-medium shadow-xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -570,7 +589,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
                       </button>
                       <button
                         onClick={() => setActiveItemFilter('SKIP')}
-                        className={`px-2.5 py-1 rounded-lg transition-colors ${
+                        className={`px-2.5 py-1 rounded-[4px] transition-colors ${
                           activeItemFilter === 'SKIP'
                             ? 'bg-amber-600 text-white font-medium shadow-xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -581,12 +600,12 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({ onSuccessRef
                     </div>
                   </div>
 
-                  <div className="max-h-72 overflow-y-auto border border-slate-200 dark:border-white/[0.08] rounded-2xl bg-slate-50 dark:bg-[#07080D]/60 divide-y divide-slate-200 dark:divide-white/[0.06]">
+                  <div className="max-h-72 overflow-y-auto border border-slate-200 dark:border-white/[0.08] rounded-[4px] bg-slate-50 dark:bg-[#07080D]/60 divide-y divide-slate-200 dark:divide-white/[0.06]">
                     {filteredPreviewItems?.slice(0, 100).map((item, idx) => (
                       <div key={idx} className="p-3 flex items-center justify-between text-xs hover:bg-white dark:hover:bg-white/[0.02]">
                         <div className="flex items-center gap-3">
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold ${
                               item.action === 'CREATE'
                                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-400'
                                 : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-400'

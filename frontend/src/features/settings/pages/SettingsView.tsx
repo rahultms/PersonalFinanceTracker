@@ -5,6 +5,7 @@ import { Button } from '../../../components/common/Button.tsx';
 import { Input } from '../../../components/common/Input.tsx';
 import { Select } from '../../../components/common/Select.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import {
   User,
   Database,
@@ -45,29 +46,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ defaultTab = 'genera
   return (
     <div className="space-y-6 text-left pb-12 max-w-5xl">
       {/* Banner with Tabs */}
-      <Card variant="default" padding="lg" radius="3xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <span className="text-xs font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-400">
-              System Configuration & Data
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight mt-1">
-              Settings & Data Management
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Manage user profile, display currencies, system architecture, and full data backups
-            </p>
-          </div>
-
-          {/* Tab Navigation */}
-          <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-[#07080D] border border-slate-200 dark:border-white/[0.08] self-start">
+      <PageHeroBanner
+        kicker="System Configuration & Data"
+        title="Settings & Data Management"
+        subtitle="Manage user profile, display currencies, system architecture, and full data backups."
+        actions={
+          <div className="flex items-center gap-1 p-1 rounded-[4px] bg-[#0F1118]/35 border border-white/20 backdrop-blur-sm">
             <button
               type="button"
               onClick={() => setActiveTab('general')}
-              className={`inline-flex flex-row items-center justify-center gap-2 whitespace-nowrap px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              className={`inline-flex flex-row items-center justify-center gap-2 whitespace-nowrap px-3.5 py-1.5 rounded-[4px] text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === 'general'
-                  ? 'bg-violet-600 text-white shadow-md'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white text-[#5B3BFF] shadow-sm'
+                  : 'text-white/85 hover:text-white hover:bg-white/10'
               }`}
             >
               <Sliders className="w-3.5 h-3.5 shrink-0" />
@@ -76,27 +67,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ defaultTab = 'genera
             <button
               type="button"
               onClick={() => setActiveTab('import-export')}
-              className={`inline-flex flex-row items-center justify-center gap-2 whitespace-nowrap px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              className={`inline-flex flex-row items-center justify-center gap-2 whitespace-nowrap px-3.5 py-1.5 rounded-[4px] text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === 'import-export'
-                  ? 'bg-violet-600 text-white shadow-md'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white text-[#5B3BFF] shadow-sm'
+                  : 'text-white/85 hover:text-white hover:bg-white/10'
               }`}
             >
               <ArrowDownUp className="w-3.5 h-3.5 shrink-0" />
               <span>Import & Export</span>
             </button>
           </div>
-        </div>
-      </Card>
+        }
+      />
 
       {activeTab === 'import-export' ? (
-        <ImportExportView onSuccessRefresh={onRefresh} />
+        <ImportExportView onSuccessRefresh={onRefresh} embedded />
       ) : (
         <div className="space-y-6">
           {/* User Preferences Card */}
           <Card variant="default" padding="lg" radius="3xl">
             <div className="flex items-center gap-3 mb-6">
-              <div className="w-10 h-10 rounded-2xl bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400">
+              <div className="w-10 h-10 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400">
                 <User className="w-5 h-5" />
               </div>
               <div>
@@ -158,7 +149,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ defaultTab = 'genera
           {/* Database & Architecture Specification Card */}
           <Card variant="default" padding="lg" radius="3xl">
             <div className="flex items-center gap-3 mb-6">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+              <div className="w-10 h-10 rounded-[4px] bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
                 <Database className="w-5 h-5" />
               </div>
               <div>

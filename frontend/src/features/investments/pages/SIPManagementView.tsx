@@ -3,6 +3,7 @@ import { SIPPlan } from '../../../types/index.ts';
 import { Button } from '../../../components/common/Button.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
@@ -111,57 +112,50 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Header & Metrics Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Calendar className="w-6 h-6 text-violet-600 dark:text-violet-400" />
-            SIP Management & Schedules
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Systematic investment plans, automated recurring orders, and due installment executions
-          </p>
-        </div>
+      <PageHeroBanner
+        kicker="Automated Systematic Investing"
+        title="SIP Management & Schedules"
+        subtitle="Systematic investment plans, automated recurring orders, and due installment executions."
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            {onNavigate && (
+              <Button
+                id="btn-goto-portfolio"
+                data-testid="btn-goto-portfolio"
+                onClick={() => onNavigate('portfolio')}
+                variant="heroGlass"
+                size="sm"
+                leftIcon={<TrendingUp className="w-3.5 h-3.5" />}
+              >
+                Portfolio
+              </Button>
+            )}
 
-        <div className="flex flex-wrap items-center gap-3">
-          {onNavigate && (
             <Button
-              id="btn-goto-portfolio"
-              data-testid="btn-goto-portfolio"
-              onClick={() => onNavigate('portfolio')}
-              variant="outline"
+              onClick={onRefresh}
+              variant="heroGlass"
               size="sm"
-              leftIcon={<TrendingUp className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />}
-              className="border-slate-200 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.05]"
+              disabled={isLoading || isRefreshing}
+              leftIcon={
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isLoading || isRefreshing ? 'animate-spin' : ''}`}
+                />
+              }
             >
-              Portfolio
+              Refresh
             </Button>
-          )}
 
-          <Button
-            onClick={onRefresh}
-            variant="outline"
-            size="sm"
-            disabled={isLoading || isRefreshing}
-            leftIcon={
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${isLoading || isRefreshing ? 'animate-spin' : ''}`}
-              />
-            }
-            className="border-slate-200 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.05]"
-          >
-            Refresh
-          </Button>
-
-          <Button
-            onClick={onOpenCreateModal}
-            size="sm"
-            leftIcon={<Plus className="w-4 h-4" />}
-            className="bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/20"
-          >
-            New SIP Plan
-          </Button>
-        </div>
-      </div>
+            <Button
+              onClick={onOpenCreateModal}
+              variant="heroPrimary"
+              size="sm"
+              leftIcon={<Plus className="w-4 h-4" />}
+            >
+              New SIP Plan
+            </Button>
+          </div>
+        }
+      />
 
       {/* Initial Loading State — never flash zero KPIs or EmptyState */}
       {isLoading && !hasLoadedOnce ? (
@@ -201,14 +195,14 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
           {/* KPI Stats Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <Card variant="default" padding="sm" radius="2xl" className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-[4px] bg-violet-500/10 border border-violet-500/20 flex items-center justify-center shrink-0">
                 <Play className="w-5 h-5 text-violet-600 dark:text-violet-400" />
               </div>
               <div>
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Active SIP Plans
                 </p>
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                <h3 className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
                   {activeSips.length}
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">{sips.length} total registered</p>
@@ -216,14 +210,14 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
             </Card>
 
             <Card variant="default" padding="sm" radius="2xl" className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-[4px] bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center shrink-0">
                 <TrendingUp className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
               </div>
               <div>
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Monthly Commitment
                 </p>
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                <h3 className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
                   {formatCurrency(monthlyTotal)}
                 </h3>
                 <p className="text-[11px] text-cyan-600 dark:text-cyan-400/80 mt-0.5">
@@ -234,7 +228,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
 
             <Card variant="default" padding="sm" radius="2xl" className="flex items-center gap-4">
               <div
-                className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${
+                className={`w-11 h-11 rounded-[4px] flex items-center justify-center shrink-0 ${
                   dueSips.length > 0
                     ? 'bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400'
                     : 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
@@ -246,7 +240,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Due for Execution
                 </p>
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                <h3 className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
                   {dueSips.length}
                 </h3>
                 <p
@@ -262,14 +256,14 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
             </Card>
 
             <Card variant="default" padding="sm" radius="2xl" className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-[4px] bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center shrink-0">
                 <History className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
               </div>
               <div>
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Executed Transactions
                 </p>
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                <h3 className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
                   {executionsTotal}
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">Historical orders</p>
@@ -279,9 +273,9 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
 
           {/* Due SIPs Alert Banner */}
           {dueSips.length > 0 && (
-            <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 dark:bg-[#0F1118] dark:bg-gradient-to-r dark:from-amber-500/15 dark:via-orange-500/10 dark:to-transparent border border-amber-300 dark:border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-md shadow-amber-500/5">
+            <div className="p-4 sm:p-5 rounded-[4px] bg-amber-50 dark:bg-[#0F1118] dark:bg-gradient-to-r dark:from-amber-500/15 dark:via-orange-500/10 dark:to-transparent border border-amber-300 dark:border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-md shadow-amber-500/5">
               <div className="flex items-start gap-3.5">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0">
+                <div className="w-10 h-10 rounded-[4px] bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0">
                   <AlertTriangle className="w-5 h-5" />
                 </div>
                 <div>
@@ -322,9 +316,9 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeTab('sips')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-[4px] text-xs font-semibold transition-colors cursor-pointer ${
                   activeTab === 'sips'
-                    ? 'bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-600/20 dark:text-violet-300 dark:border-violet-500/30'
+                    ? 'bg-violet-50 text-[#5B3BFF] border border-violet-200 dark:bg-violet-600/20 dark:text-violet-300 dark:border-violet-500/30'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.04]'
                 }`}
               >
@@ -334,7 +328,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeTab('due')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3.5 py-1.5 rounded-[4px] text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
                   activeTab === 'due'
                     ? 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.04]'
@@ -351,9 +345,9 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeTab('history')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-[4px] text-xs font-semibold transition-colors cursor-pointer ${
                   activeTab === 'history'
-                    ? 'bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-600/20 dark:text-violet-300 dark:border-violet-500/30'
+                    ? 'bg-violet-50 text-[#5B3BFF] border border-violet-200 dark:bg-violet-600/20 dark:text-violet-300 dark:border-violet-500/30'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.04]'
                 }`}
               >
@@ -368,7 +362,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                   aria-label="Filter SIP plans by status"
                   value={statusFilter}
                   onChange={(e) => onChangeStatusFilter(e.target.value)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#121622] border border-slate-200 dark:border-white/[0.08] text-xs text-slate-800 dark:text-white focus:outline-none"
+                  className="px-2.5 py-1 rounded-[4px] bg-slate-50 dark:bg-[#141724] border border-slate-200 dark:border-white/[0.08] text-xs font-medium text-slate-800 dark:text-white focus:outline-none focus:border-violet-500 cursor-pointer"
                 >
                   <option value="ALL">All Status</option>
                   <option value="ACTIVE">Active Only</option>
@@ -543,7 +537,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                                     type="button"
                                     disabled={isSipBusy}
                                     onClick={() => onToggleStatus(sip, 'PAUSED')}
-                                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 dark:text-slate-400 hover:text-amber-600 dark:hover:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                    className="inline-flex items-center justify-center w-8 h-8 rounded-[4px] text-slate-500 dark:text-slate-400 hover:text-amber-600 dark:hover:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                                     title="Pause SIP"
                                     aria-label={`Pause SIP for ${sip.instrumentName}`}
                                   >
@@ -556,7 +550,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                                     type="button"
                                     disabled={isSipBusy}
                                     onClick={() => onToggleStatus(sip, 'ACTIVE')}
-                                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                    className="inline-flex items-center justify-center w-8 h-8 rounded-[4px] text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                                     title="Resume SIP"
                                     aria-label={`Resume SIP for ${sip.instrumentName}`}
                                   >
@@ -569,7 +563,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                                     type="button"
                                     disabled={isSipBusy}
                                     onClick={() => onOpenEditModal(sip)}
-                                    className="inline-flex items-center justify-center px-2.5 py-1 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                                    className="inline-flex items-center justify-center px-2.5 py-1 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-40 disabled:cursor-not-allowed rounded-[4px] transition-colors cursor-pointer whitespace-nowrap"
                                   >
                                     Edit
                                   </button>
@@ -580,7 +574,7 @@ export const SIPManagementContent: React.FC<SIPManagementContentProps> = ({
                                     type="button"
                                     disabled={isSipBusy}
                                     onClick={() => onRequestCancel(sip)}
-                                    className="inline-flex items-center justify-center gap-1 px-2 py-1 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                                    className="inline-flex items-center justify-center gap-1 px-2 py-1 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 disabled:opacity-40 disabled:cursor-not-allowed rounded-[4px] transition-colors cursor-pointer whitespace-nowrap"
                                     title="Cancel SIP permanently"
                                     aria-label={`Cancel SIP for ${sip.instrumentName}`}
                                   >

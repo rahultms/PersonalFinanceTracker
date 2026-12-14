@@ -9,6 +9,7 @@ import { api } from '../../../services/api.ts';
 import { formatCurrency, cn } from '../../../utils/formatters.ts';
 import { Button } from '../../../components/common/Button.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { GoalModal } from '../components/GoalModal.tsx';
@@ -176,46 +177,40 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
   return (
     <div className="space-y-6 pb-12">
       {/* 1. Header & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-              <Target className="w-6 h-6 text-violet-600 dark:text-violet-400" />
-              Investment Goals
-            </h1>
-            <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-violet-500/10 text-violet-600 dark:text-violet-300 border border-violet-500/20">
-              Phase 1
-            </span>
-          </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Track milestones, automate required monthly contributions, and link targets to investment accounts
-          </p>
-        </div>
+      <PageHeroBanner
+        kicker="Milestone Wealth Planning"
+        title="Investment Goals"
+        badge={
+          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#0F1118]/30 text-white border border-white/20 backdrop-blur-sm">
+            Phase 1
+          </span>
+        }
+        subtitle="Track milestones, automate required monthly contributions, and link targets to investment accounts."
+        actions={
+          <>
+            <Button
+              variant="heroGlass"
+              size="icon"
+              onClick={loadData}
+              disabled={isLoading}
+              title="Refresh goals"
+              aria-label="Refresh goals"
+            >
+              <RefreshCw className={cn('w-4 h-4', isLoading && 'animate-spin')} />
+            </Button>
 
-        <div className="flex items-center gap-2.5">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={loadData}
-            disabled={isLoading}
-            className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-            title="Refresh goals"
-            aria-label="Refresh goals"
-          >
-            <RefreshCw className={cn('w-4 h-4', isLoading && 'animate-spin')} />
-          </Button>
-
-          <Button
-            id="create-goal-button"
-            variant="primary"
-            onClick={handleCreateNew}
-            leftIcon={<Plus className="w-4 h-4" />}
-            className="shadow-lg shadow-violet-600/20"
-          >
-            New Goal
-          </Button>
-        </div>
-      </div>
+            <Button
+              id="create-goal-button"
+              variant="heroPrimary"
+              size="sm"
+              onClick={handleCreateNew}
+              leftIcon={<Plus className="w-4 h-4" />}
+            >
+              New Goal
+            </Button>
+          </>
+        }
+      />
 
       {/* 2. Top Summary KPI Cards */}
       {summary && (
@@ -226,7 +221,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Total Portfolio Targets
               </span>
-              <div className="w-8 h-8 rounded-xl bg-violet-500/10 flex items-center justify-center text-violet-600 dark:text-violet-400 border border-violet-500/20">
+              <div className="w-8 h-8 rounded-[4px] bg-violet-500/10 flex items-center justify-center text-violet-600 dark:text-violet-400 border border-violet-500/20">
                 <Target className="w-4 h-4" />
               </div>
             </div>
@@ -248,7 +243,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Total Saved / Invested
               </span>
-              <div className="w-8 h-8 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+              <div className="w-8 h-8 rounded-[4px] bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                 <TrendingUp className="w-4 h-4" />
               </div>
             </div>
@@ -269,7 +264,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Remaining Gap
               </span>
-              <div className="w-8 h-8 rounded-xl bg-sky-500/10 flex items-center justify-center text-sky-600 dark:text-sky-400 border border-sky-500/20">
+              <div className="w-8 h-8 rounded-[4px] bg-sky-500/10 flex items-center justify-center text-sky-600 dark:text-sky-400 border border-sky-500/20">
                 <Clock className="w-4 h-4" />
               </div>
             </div>
@@ -289,7 +284,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Est. Monthly Required
               </span>
-              <div className="w-8 h-8 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600 dark:text-amber-400 border border-amber-500/20">
+              <div className="w-8 h-8 rounded-[4px] bg-amber-500/10 flex items-center justify-center text-amber-600 dark:text-amber-400 border border-amber-500/20">
                 <Calendar className="w-4 h-4" />
               </div>
             </div>
@@ -308,7 +303,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
       {/* 3. Filter & Search Controls */}
       <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
         {/* Status Tabs */}
-        <div className="flex flex-wrap gap-1 bg-slate-100 dark:bg-[#0F1118] p-1 rounded-xl border border-slate-200/90 dark:border-white/[0.08]">
+        <div className="flex flex-wrap gap-1 bg-slate-100 dark:bg-[#0F1118] p-1 rounded-[4px] border border-slate-200/90 dark:border-white/[0.08]">
           {[
             { id: 'ALL', label: 'All Goals' },
             { id: 'ACTIVE', label: 'Active' },
@@ -320,9 +315,9 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
               key={tab.id}
               onClick={() => setStatusFilter(tab.id)}
               className={cn(
-                'px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer',
+                'px-3 py-1.5 rounded-[4px] text-xs font-medium transition-all cursor-pointer',
                 statusFilter === tab.id
-                  ? 'bg-violet-600 text-white shadow-sm'
+                  ? 'bg-[#5B3BFF] text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/[0.04]'
               )}
             >
@@ -340,14 +335,14 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
               placeholder="Search goals..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white dark:bg-[#0F1118] border border-slate-200/90 dark:border-white/[0.08] rounded-xl pl-9 pr-3.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500/30 transition-all shadow-xs"
+              className="w-full bg-white dark:bg-[#0F1118] border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] pl-9 pr-3.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500/30 transition-all shadow-xs"
             />
           </div>
 
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="bg-white dark:bg-[#0F1118] border border-slate-200/90 dark:border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-slate-800 dark:text-slate-300 focus:outline-none focus:border-violet-500 transition-all cursor-pointer shadow-xs"
+            className="bg-white dark:bg-[#0F1118] border border-slate-200/90 dark:border-white/[0.08] rounded-[4px] px-3 py-1.5 text-xs text-slate-800 dark:text-slate-300 focus:outline-none focus:border-violet-500 transition-all cursor-pointer shadow-xs"
           >
             <option value="ALL">All Categories</option>
             <option value="EDUCATION">Education</option>
@@ -371,7 +366,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
       ) : filteredGoals.length === 0 ? (
         /* Empty State */
         <Card variant="default" padding="none" radius="2xl" className="p-10 text-center flex flex-col items-center justify-center max-w-xl mx-auto">
-          <div className="w-14 h-14 rounded-2xl bg-violet-500/10 flex items-center justify-center text-violet-600 dark:text-violet-400 border border-violet-500/20 mb-4">
+          <div className="w-14 h-14 rounded-[4px] bg-violet-500/10 flex items-center justify-center text-violet-600 dark:text-violet-400 border border-violet-500/20 mb-4">
             <Target className="w-7 h-7" />
           </div>
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">No Investment Goals Found</h3>
@@ -416,7 +411,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                   {/* Card Header */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-[4px] bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center shrink-0">
                         {getGoalTypeIcon(goal.goalType)}
                       </div>
                       <div>
@@ -424,14 +419,14 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                           {goal.name}
                         </h4>
                         <div className="flex items-center gap-2 mt-1">
-                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.04] text-slate-700 dark:text-slate-300 border border-slate-200/90 dark:border-white/[0.08]">
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-[4px] bg-slate-100 dark:bg-white/[0.04] text-slate-700 dark:text-slate-300 border border-slate-200/90 dark:border-white/[0.08]">
                             {getGoalTypeLabel(goal.goalType)}
                           </span>
 
                           {goal.priority && (
                             <span
                               className={cn(
-                                'text-[10px] font-medium px-1.5 py-0.5 rounded',
+                                'text-[10px] font-medium px-1.5 py-0.5 rounded-[4px]',
                                 goal.priority === 'HIGH'
                                   ? 'bg-rose-500/10 text-rose-600 dark:text-rose-300 border border-rose-500/20'
                                   : goal.priority === 'MEDIUM'
@@ -541,7 +536,7 @@ export const InvestmentGoalsView: React.FC<InvestmentGoalsViewProps> = ({ onNavi
                     </div>
 
                     {!isCompleted && parseFloat(goal.monthlyContributionEstimate) > 0 && (
-                      <div className="flex items-center justify-between bg-violet-50 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-500/15 rounded-xl px-2.5 py-1.5">
+                      <div className="flex items-center justify-between bg-violet-50 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-500/15 rounded-[4px] px-2.5 py-1.5">
                         <span className="text-slate-600 dark:text-slate-400 text-[11px]">Est. Monthly SIP:</span>
                         <span className="text-violet-700 dark:text-violet-300 font-semibold text-xs">
                           {formatCurrency(parseFloat(goal.monthlyContributionEstimate))} / mo

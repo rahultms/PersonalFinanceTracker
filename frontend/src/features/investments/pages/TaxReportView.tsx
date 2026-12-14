@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { api } from '../../../services/api.ts';
@@ -291,101 +292,90 @@ export const TaxReportView: React.FC = () => {
   return (
     <div className="space-y-6 pb-12">
       {/* 1. Header & Navigation Controls */}
-      <Card variant="default" padding="none" radius="2xl" className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 sm:p-6">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400">
-              <Receipt className="w-5 h-5" />
+      <PageHeroBanner
+        kicker="Capital Gains & Statutory Compliance"
+        title="Capital Gains & Tax Schedule"
+        subtitle="Deterministic FIFO cost-basis matching aligned with the Finance (No. 2) Act, 2024."
+        actions={
+          <>
+            {/* Financial Year Selector */}
+            <div className="relative">
+              <select
+                id="tax-year-select"
+                aria-label="Select Tax Financial Year"
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(e.target.value)}
+                className="appearance-none bg-[#0F1118]/35 hover:bg-[#0F1118]/50 border border-white/20 text-white text-xs sm:text-sm font-semibold rounded-[4px] pl-9 pr-8 py-2 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-white/40 cursor-pointer transition-all"
+              >
+                {financialYears.length > 0 ? (
+                  financialYears.map((fy) => (
+                    <option key={fy} value={fy} className="bg-white dark:bg-[#0F1118] text-slate-800 dark:text-white">
+                      {fy}
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="FY 2024-25" className="bg-white dark:bg-[#0F1118] text-slate-800 dark:text-white">FY 2024-25</option>
+                    <option value="FY 2023-24" className="bg-white dark:bg-[#0F1118] text-slate-800 dark:text-white">FY 2023-24</option>
+                    <option value="FY 2025-26" className="bg-white dark:bg-[#0F1118] text-slate-800 dark:text-white">FY 2025-26</option>
+                  </>
+                )}
+              </select>
+              <Calendar className="w-4 h-4 text-white/80 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-                Capital Gains & Tax Schedule
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                Deterministic FIFO cost-basis matching aligned with the Finance (No. 2) Act, 2024
-              </p>
-            </div>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 sm:self-center">
-          {/* Financial Year Selector */}
-          <div className="relative">
-            <select
-              id="tax-year-select"
-              aria-label="Select Tax Financial Year"
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(e.target.value)}
-              className="appearance-none bg-slate-50 dark:bg-[#0F1118] border border-slate-200 dark:border-white/10 hover:border-violet-500/40 text-slate-800 dark:text-white text-xs sm:text-sm font-semibold rounded-xl pl-9 pr-8 py-2 focus:outline-none focus:ring-2 focus:ring-violet-500/30 cursor-pointer transition-all shadow-xs"
-            >
-              {financialYears.length > 0 ? (
-                financialYears.map((fy) => (
-                  <option key={fy} value={fy} className="bg-white dark:bg-[#0F1118] text-slate-800 dark:text-white">
-                    {fy}
-                  </option>
-                ))
-              ) : (
-                <>
-                  <option value="FY 2024-25">FY 2024-25</option>
-                  <option value="FY 2023-24">FY 2023-24</option>
-                  <option value="FY 2025-26">FY 2025-26</option>
-                </>
-              )}
-            </select>
-            <Calendar className="w-4 h-4 text-violet-600 dark:text-violet-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-
-          {/* Recalculate Button */}
-          <button
-            type="button"
-            id="recalculate-tax-btn"
-            onClick={handleRecalculate}
-            disabled={isRecalculating || isLoading}
-            className="inline-flex flex-row items-center justify-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] active:bg-slate-300 dark:active:bg-white/[0.12] border border-slate-200 dark:border-white/10 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 transition-all cursor-pointer disabled:opacity-50"
-            title="Recalculate cost-basis matching from raw transaction ledger"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isRecalculating ? 'animate-spin text-violet-600 dark:text-violet-400' : ''}`} />
-            <span>{isRecalculating ? 'Recomputing...' : 'Recalculate'}</span>
-          </button>
-
-          {/* Export Actions */}
-          <div className="flex items-center gap-1.5">
+            {/* Recalculate Button */}
             <button
               type="button"
-              id="export-tax-csv-btn"
-              onClick={() => handleExport('csv')}
-              disabled={isExporting || isLoading}
-              className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 dark:bg-violet-600/20 dark:hover:bg-violet-600/30 border border-violet-200 dark:border-violet-500/30 text-xs sm:text-sm font-semibold text-violet-700 dark:text-violet-300 transition-all cursor-pointer disabled:opacity-50"
-              title="Export Schedule of Capital Gains as CSV"
+              id="recalculate-tax-btn"
+              onClick={handleRecalculate}
+              disabled={isRecalculating || isLoading}
+              className="inline-flex flex-row items-center justify-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-[4px] bg-[#0F1118]/30 hover:bg-[#0F1118]/45 border border-white/20 backdrop-blur-sm text-xs sm:text-sm font-medium text-white transition-all cursor-pointer disabled:opacity-50"
+              title="Recalculate cost-basis matching from raw transaction ledger"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
-              <span>CSV</span>
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isRecalculating ? 'animate-spin text-white' : ''}`} />
+              <span>{isRecalculating ? 'Recomputing...' : 'Recalculate'}</span>
             </button>
-            <button
-              type="button"
-              id="export-tax-json-btn"
-              onClick={() => handleExport('json')}
-              disabled={isExporting || isLoading}
-              className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 transition-all cursor-pointer disabled:opacity-50"
-              title="Export Full Tax Report as JSON"
-            >
-              <FileText className="w-3.5 h-3.5 shrink-0" />
-              <span>JSON</span>
-            </button>
-          </div>
-        </div>
-      </Card>
+
+            {/* Export Actions */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                id="export-tax-csv-btn"
+                onClick={() => handleExport('csv')}
+                disabled={isExporting || isLoading}
+                className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-[4px] bg-white hover:bg-white/95 border border-white/80 shadow-sm text-xs sm:text-sm font-semibold text-[#5B3BFF] transition-all cursor-pointer disabled:opacity-50"
+                title="Export Schedule of Capital Gains as CSV"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                id="export-tax-json-btn"
+                onClick={() => handleExport('json')}
+                disabled={isExporting || isLoading}
+                className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-[4px] bg-[#0F1118]/30 hover:bg-[#0F1118]/45 border border-white/20 backdrop-blur-sm text-xs sm:text-sm font-semibold text-white transition-all cursor-pointer disabled:opacity-50"
+                title="Export Full Tax Report as JSON"
+              >
+                <FileText className="w-3.5 h-3.5 shrink-0" />
+                <span>JSON</span>
+              </button>
+            </div>
+          </>
+        }
+      />
 
       {/* 2. Mandatory Regulatory Disclaimer Banner */}
       <div
         id="mandatory-tax-disclaimer-banner"
-        className="rounded-xl border border-amber-300 dark:border-amber-500/30 bg-amber-50 dark:bg-[#0F1118] dark:bg-gradient-to-r dark:from-amber-500/15 dark:via-amber-500/5 dark:to-transparent p-4 flex items-start gap-3 text-amber-900 dark:text-amber-200/90 text-xs sm:text-sm shadow-sm"
+        className="rounded-[4px] border border-amber-300 dark:border-amber-500/30 bg-amber-50 dark:bg-[#0F1118] dark:bg-gradient-to-r dark:from-amber-500/15 dark:via-amber-500/5 dark:to-transparent p-4 flex items-start gap-3 text-amber-900 dark:text-amber-200/90 text-xs sm:text-sm shadow-sm"
       >
         <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
         <div className="space-y-1">
           <div className="font-semibold text-amber-950 dark:text-amber-300 flex items-center gap-2">
             <span>Mandatory Statutory Disclaimer</span>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-200/60 dark:bg-amber-400/10 border border-amber-300 dark:border-amber-400/20 text-amber-900 dark:text-amber-300">
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded-[4px] bg-amber-200/60 dark:bg-amber-400/10 border border-amber-300 dark:border-amber-400/20 text-amber-900 dark:text-amber-300">
               Finance (No. 2) Act, 2024
             </span>
           </div>
@@ -400,7 +390,7 @@ export const TaxReportView: React.FC = () => {
       {summary?.unresolvedAcquisitions && summary.unresolvedAcquisitions.count > 0 && (
         <div
           id="unresolved-acquisitions-alert"
-          className="rounded-xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-[#0F1118] dark:bg-gradient-to-r dark:from-rose-500/15 dark:via-rose-500/5 dark:to-transparent p-4 flex items-start gap-3 text-rose-900 dark:text-rose-200/90 text-xs sm:text-sm shadow-sm"
+          className="rounded-[4px] border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-[#0F1118] dark:bg-gradient-to-r dark:from-rose-500/15 dark:via-rose-500/5 dark:to-transparent p-4 flex items-start gap-3 text-rose-900 dark:text-rose-200/90 text-xs sm:text-sm shadow-sm"
         >
           <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
           <div className="space-y-1.5 flex-1">
@@ -434,7 +424,7 @@ export const TaxReportView: React.FC = () => {
       {summary?.unresolvedTaxClassifications && summary.unresolvedTaxClassifications.count > 0 && (
         <div
           id="unresolved-classifications-alert"
-          className="rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-[#0F1118] dark:bg-gradient-to-r dark:from-amber-500/15 dark:via-orange-500/10 dark:to-transparent p-4 flex items-start gap-3 text-amber-900 dark:text-amber-200/90 text-xs sm:text-sm shadow-sm"
+          className="rounded-[4px] border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-[#0F1118] dark:bg-gradient-to-r dark:from-amber-500/15 dark:via-orange-500/10 dark:to-transparent p-4 flex items-start gap-3 text-amber-900 dark:text-amber-200/90 text-xs sm:text-sm shadow-sm"
         >
           <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
           <div className="space-y-1.5 flex-1">
@@ -766,11 +756,11 @@ export const TaxReportView: React.FC = () => {
         </div>
 
         {/* Statutory Rate Benchmark */}
-        <div className="bg-amber-50 dark:bg-[#0F1118] dark:bg-gradient-to-r dark:from-amber-500/10 dark:to-transparent border border-amber-200 dark:border-amber-500/25 rounded-xl p-4 space-y-3">
+        <div className="bg-amber-50 dark:bg-[#0F1118] dark:bg-gradient-to-r dark:from-amber-500/10 dark:to-transparent border border-amber-200 dark:border-amber-500/25 rounded-[4px] p-4 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">Statutory Rate Benchmark</span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-100 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-[4px] text-[10px] font-semibold bg-amber-100 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30">
                 NOT FINAL TAX LIABILITY
               </span>
             </div>
@@ -782,13 +772,13 @@ export const TaxReportView: React.FC = () => {
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-600 dark:text-slate-300">
-            <div className="flex justify-between items-center bg-white dark:bg-[#07080D]/70 p-2 rounded-lg border border-slate-200 dark:border-white/[0.04] shadow-xs">
+            <div className="flex justify-between items-center bg-white dark:bg-[#07080D]/70 p-2 rounded-[4px] border border-slate-200 dark:border-white/[0.04] shadow-xs">
               <span>STCG Benchmark (20% on Sec 111A):</span>
               <span className="font-mono font-semibold text-slate-900 dark:text-white">
                 {formatCurrency(summary?.statutoryRateBenchmark?.stcgBenchmark || '0')}
               </span>
             </div>
-            <div className="flex justify-between items-center bg-white dark:bg-[#07080D]/70 p-2 rounded-lg border border-slate-200 dark:border-white/[0.04] shadow-xs">
+            <div className="flex justify-between items-center bg-white dark:bg-[#07080D]/70 p-2 rounded-[4px] border border-slate-200 dark:border-white/[0.04] shadow-xs">
               <span>LTCG Benchmark (12.5% on Taxable LTCG):</span>
               <span className="font-mono font-semibold text-slate-900 dark:text-white">
                 {formatCurrency(summary?.statutoryRateBenchmark?.ltcgBenchmark || '0')}
@@ -904,18 +894,18 @@ export const TaxReportView: React.FC = () => {
                 placeholder="Search symbol or name..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="bg-slate-50 dark:bg-[#0F1118] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white placeholder-slate-400 text-xs rounded-xl pl-8 pr-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500/40 w-44 sm:w-56"
+                className="bg-slate-50 dark:bg-[#0F1118] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white placeholder-slate-400 text-xs rounded-[4px] pl-8 pr-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500/40 w-44 sm:w-56"
               />
             </div>
 
             {/* Classification Filters */}
-            <div className="flex items-center bg-slate-100 dark:bg-[#0F1118] rounded-xl p-1 border border-slate-200 dark:border-white/10 text-xs">
+            <div className="flex items-center bg-slate-100 dark:bg-[#0F1118] rounded-[4px] p-1 border border-slate-200 dark:border-white/10 text-xs">
               <button
                 type="button"
                 onClick={() => setClassificationFilter('ALL')}
-                className={`px-2.5 py-1 rounded-lg font-medium transition-all ${
+                className={`px-2.5 py-1 rounded-[4px] font-medium transition-all ${
                   classificationFilter === 'ALL'
-                    ? 'bg-violet-600 text-white shadow-sm'
+                    ? 'bg-[#5B3BFF] text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
@@ -924,7 +914,7 @@ export const TaxReportView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setClassificationFilter('SHORT_TERM')}
-                className={`px-2.5 py-1 rounded-lg font-medium transition-all ${
+                className={`px-2.5 py-1 rounded-[4px] font-medium transition-all ${
                   classificationFilter === 'SHORT_TERM'
                     ? 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30 font-semibold'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -935,7 +925,7 @@ export const TaxReportView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setClassificationFilter('LONG_TERM')}
-                className={`px-2.5 py-1 rounded-lg font-medium transition-all ${
+                className={`px-2.5 py-1 rounded-[4px] font-medium transition-all ${
                   classificationFilter === 'LONG_TERM'
                     ? 'bg-violet-100 text-violet-800 border border-violet-300 dark:bg-violet-500/20 dark:text-violet-300 dark:border-violet-500/30 font-semibold'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -947,7 +937,7 @@ export const TaxReportView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setClassificationFilter('UNRESOLVED')}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition-all ${
+                  className={`px-2.5 py-1 rounded-[4px] font-medium transition-all ${
                     classificationFilter === 'UNRESOLVED'
                       ? 'bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/30 font-semibold'
                       : 'text-rose-600/80 dark:text-rose-400/80 hover:text-rose-700 dark:hover:text-rose-300'

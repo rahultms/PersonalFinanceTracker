@@ -3,6 +3,7 @@ import { InvestmentAccount } from '../../../types/index.ts';
 import { Button } from '../../../components/common/Button.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
@@ -159,33 +160,33 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Investment Accounts</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Brokerages, mutual fund portals, and depository hubs holding your assets
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(e) => setShowArchived(e.target.checked)}
-              className="rounded bg-slate-100 dark:bg-black/40 border-slate-300 dark:border-white/[0.1] text-violet-600 focus:ring-0 w-3.5 h-3.5"
-            />
-            Show Archived
-          </label>
-          <Button
-            onClick={handleOpenCreate}
-            leftIcon={<Plus className="w-4 h-4" />}
-            className="bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/20"
-          >
-            Add Investment Account
-          </Button>
-        </div>
-      </div>
+      <PageHeroBanner
+        kicker="Depository & Brokerage Hubs"
+        title="Investment Accounts"
+        subtitle="Brokerages, mutual fund portals, and depository hubs holding your assets."
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-xs font-medium text-white/90 bg-[#0F1118]/30 border border-white/20 px-3 py-2 rounded-[4px] backdrop-blur-sm cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(e) => setShowArchived(e.target.checked)}
+                className="rounded bg-white/10 border-white/30 text-[#5B3BFF] focus:ring-0 w-3.5 h-3.5"
+              />
+              Show Archived
+            </label>
+            <Button
+              variant="heroPrimary"
+              size="sm"
+              onClick={handleOpenCreate}
+              leftIcon={<Plus className="w-4 h-4" />}
+              className="px-4"
+            >
+              Add Investment Account
+            </Button>
+          </div>
+        }
+      />
 
       {/* Account Grid / Cards */}
       {filteredAccounts.length === 0 ? (
@@ -217,7 +218,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                   {/* Card Header: Platform badge & Status */}
                   <div className="flex items-start justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-10 h-10 rounded-xl bg-violet-600/10 border border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400 shrink-0">
+                      <div className="w-10 h-10 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 border border-violet-200/70 dark:border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400 shrink-0">
                         <Building2 className="w-5 h-5" />
                       </div>
                       <div>
@@ -237,7 +238,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
 
                   {/* Demat / Client ID tag if present */}
                   {acc.accountIdentifier && (
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] border border-slate-200 dark:border-white/[0.05] rounded-md px-2 py-0.5 mb-3 w-fit">
+                    <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] border border-slate-200 dark:border-white/[0.05] rounded-[4px] px-2 py-0.5 mb-3 w-fit">
                       <span>
                         ID:{' '}
                         {unmaskedAccountIds.has(acc.id)
@@ -289,7 +290,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleOpenEdit(acc)}
-                      className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-2 py-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer text-xs"
+                      className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-2 py-1.5 rounded-[4px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer text-xs"
                     >
                       <Edit2 className="w-3.5 h-3.5 shrink-0" />
                       <span>Edit</span>
@@ -298,7 +299,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleRequestArchive(acc)}
-                        className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-2 py-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer text-xs"
+                        className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-2 py-1.5 rounded-[4px] text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer text-xs"
                         title="Archive account"
                       >
                         <Archive className="w-3.5 h-3.5 shrink-0" />
@@ -308,7 +309,7 @@ export const InvestmentAccountsView: React.FC<InvestmentAccountsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleReactivate(acc)}
-                        className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-2 py-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors cursor-pointer text-xs"
+                        className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap px-2 py-1.5 rounded-[4px] text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors cursor-pointer text-xs"
                       >
                         <span>Reactivate</span>
                       </button>

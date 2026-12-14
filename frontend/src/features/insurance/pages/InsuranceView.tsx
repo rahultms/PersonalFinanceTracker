@@ -15,6 +15,7 @@ import { useAuth } from '../../../context/AuthContext.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { formatCurrency } from '../../../utils/formatters.ts';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { Button } from '../../../components/common/Button.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Input } from '../../../components/common/Input.tsx';
@@ -456,25 +457,14 @@ export const InsuranceView: React.FC = () => {
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header Banner */}
-      <Card variant="default" padding="md" radius="2xl">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5 text-violet-600 dark:text-violet-400" />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-                Insurance Policies
-              </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-                Track active coverage, policy term history, audited amendments, renewals, and premium payments.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
+      <PageHeroBanner
+        kicker="Protection & Risk Coverage"
+        title="Insurance Policies"
+        subtitle="Track active coverage, policy term history, audited amendments, renewals, and premium payments."
+        actions={
+          <>
             <Button
-              variant="secondary"
+              variant="heroGlass"
               size="sm"
               onClick={() => handleOpenRecordPayment(null)}
               disabled={!hasActiveEligiblePolicies}
@@ -483,19 +473,21 @@ export const InsuranceView: React.FC = () => {
               Record Payment
             </Button>
             <Button
-              variant="primary"
+              variant="heroPrimary"
               size="sm"
               onClick={handleOpenCreatePolicy}
               leftIcon={<Plus className="w-4 h-4" />}
             >
               Add Policy
             </Button>
-          </div>
-        </div>
+          </>
+        }
+      />
 
-        {/* Workspace Navigation Tabs */}
+      {/* Workspace Navigation Tabs */}
+      <Card variant="default" padding="none" radius="2xl" className="p-1.5">
         <div
-          className="mt-5 pt-4 border-t border-slate-200 dark:border-white/[0.08] flex flex-wrap items-center gap-2"
+          className="flex flex-wrap items-center gap-1.5"
           role="tablist"
           aria-label="Insurance sections"
         >
@@ -504,10 +496,10 @@ export const InsuranceView: React.FC = () => {
             role="tab"
             aria-selected={activeTab === 'overview'}
             onClick={() => setActiveTab('overview')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[4px] text-sm font-medium transition-colors cursor-pointer ${
               activeTab === 'overview'
-                ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/25'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.04] border border-transparent'
+                ? 'bg-[#5B3BFF] text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.04]'
             }`}
           >
             <LayoutGrid className="w-4 h-4" />
@@ -519,10 +511,10 @@ export const InsuranceView: React.FC = () => {
             role="tab"
             aria-selected={activeTab === 'renewals'}
             onClick={() => setActiveTab('renewals')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[4px] text-sm font-medium transition-colors cursor-pointer ${
               activeTab === 'renewals'
-                ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/25'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.04] border border-transparent'
+                ? 'bg-[#5B3BFF] text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.04]'
             }`}
           >
             <CalendarClock className="w-4 h-4" />
@@ -539,10 +531,10 @@ export const InsuranceView: React.FC = () => {
             role="tab"
             aria-selected={activeTab === 'payments'}
             onClick={() => setActiveTab('payments')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[4px] text-sm font-medium transition-colors cursor-pointer ${
               activeTab === 'payments'
-                ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/25'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.04] border border-transparent'
+                ? 'bg-[#5B3BFF] text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.04]'
             }`}
           >
             <Receipt className="w-4 h-4" />

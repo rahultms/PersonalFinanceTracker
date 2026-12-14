@@ -7,6 +7,7 @@ import { useToast } from '../../../components/common/Toast.tsx';
 import { Button } from '../../../components/common/Button.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { AssetModal } from '../components/AssetModal.tsx';
@@ -150,46 +151,44 @@ export const AssetsView: React.FC = () => {
   return (
     <div className="space-y-6 text-left pb-12">
       {/* Portfolio Banner */}
-      <Card variant="default" padding="none" radius="3xl" className="flex flex-col md:flex-row md:items-center justify-between gap-6 p-6 sm:p-8 relative overflow-hidden">
-        <div className="space-y-1">
-          <span className="text-xs font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-            Fixed & Physical Asset Portfolio
-          </span>
-          <div className="flex items-baseline gap-3">
-            <h2 className="text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white font-mono mt-1">
-              {formatCurrency(totalActiveValue.toFixed(2), currency)}
-            </h2>
-            {totalActiveCost > 0 && (
-              <span
-                className={`text-xs font-medium px-2 py-0.5 rounded-md ${
-                  totalAppreciation >= 0
-                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                    : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
-                }`}
-              >
-                {totalAppreciation >= 0 ? '+' : ''}
-                {formatCurrency(totalAppreciation.toFixed(2), currency)}
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {activeAssets.length} active holdings contributing to dynamic Net Worth calculation
-          </p>
-        </div>
-
-        <Button onClick={handleAddNew} leftIcon={<Plus className="w-4 h-4" />}>
-          Add Asset
-        </Button>
-      </Card>
+      <PageHeroBanner
+        kicker="Fixed & Physical Asset Portfolio"
+        title={formatCurrency(totalActiveValue.toFixed(2), currency)}
+        isMetric
+        badge={
+          totalActiveCost > 0 ? (
+            <span
+              className={`text-xs font-semibold font-mono px-2.5 py-1 rounded-[4px] border border-white/15 bg-[#0F1118]/30 backdrop-blur-sm ${
+                totalAppreciation >= 0 ? 'text-emerald-200' : 'text-rose-200'
+              }`}
+            >
+              {totalAppreciation >= 0 ? '+' : ''}
+              {formatCurrency(totalAppreciation.toFixed(2), currency)}
+            </span>
+          ) : undefined
+        }
+        subtitle={`${activeAssets.length} active holding${activeAssets.length === 1 ? '' : 's'} contributing to dynamic Net Worth calculation`}
+        actions={
+          <Button
+            variant="heroPrimary"
+            size="sm"
+            onClick={handleAddNew}
+            leftIcon={<Plus className="w-4 h-4" />}
+            className="min-h-[40px] sm:min-h-[36px] px-4"
+          >
+            Add Asset
+          </Button>
+        }
+      />
 
       {/* Filter and Tab Controls */}
       <Card variant="default" padding="none" radius="2xl" className="flex flex-wrap items-center justify-between gap-3 p-3">
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setSelectedFilter('ACTIVE')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-xl transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
               selectedFilter === 'ACTIVE'
-                ? 'bg-violet-600 text-white shadow-sm'
+                ? 'bg-[#5B3BFF] text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.05]'
             }`}
           >
@@ -197,9 +196,9 @@ export const AssetsView: React.FC = () => {
           </button>
           <button
             onClick={() => setSelectedFilter('ALL')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-xl transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
               selectedFilter === 'ALL'
-                ? 'bg-violet-600 text-white shadow-sm'
+                ? 'bg-[#5B3BFF] text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.05]'
             }`}
           >
@@ -207,9 +206,9 @@ export const AssetsView: React.FC = () => {
           </button>
           <button
             onClick={() => setSelectedFilter('INACTIVE')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-xl transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
               selectedFilter === 'INACTIVE'
-                ? 'bg-violet-600 text-white shadow-sm'
+                ? 'bg-[#5B3BFF] text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.05]'
             }`}
           >
@@ -223,7 +222,7 @@ export const AssetsView: React.FC = () => {
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
-            className="bg-slate-50 dark:bg-[#07080D] text-slate-800 dark:text-slate-200 text-xs px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.08] focus:outline-none focus:border-violet-500 cursor-pointer"
+            className="bg-slate-50 dark:bg-[#07080D] text-slate-800 dark:text-slate-200 text-xs font-medium px-3 py-1.5 rounded-[4px] border border-slate-200 dark:border-white/[0.08] focus:outline-none focus:border-violet-500 cursor-pointer"
           >
             <option value="ALL">All Categories</option>
             <option value="PROPERTY">Real Estate</option>
@@ -276,14 +275,14 @@ export const AssetsView: React.FC = () => {
                 <div>
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-slate-50 dark:bg-[#07080D] border border-slate-200 dark:border-white/[0.06] flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 border border-violet-200/70 dark:border-violet-500/20 flex items-center justify-center shrink-0">
                         {getAssetIcon(effectiveType)}
                       </div>
                       <div>
                         <div className="flex items-center gap-1.5">
                           <h4 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight">{asset.name}</h4>
                           {!asset.isActive && (
-                            <span className="text-[10px] bg-slate-200 dark:bg-white/[0.08] text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded">
+                            <span className="text-[10px] bg-slate-200 dark:bg-white/[0.08] text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded-[4px]">
                               Archived
                             </span>
                           )}
@@ -371,7 +370,7 @@ export const AssetsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleEdit(asset)}
-                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-[4px] text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                       title="Edit Asset"
                       aria-label={`Edit asset ${asset.name}`}
                     >
@@ -381,7 +380,7 @@ export const AssetsView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setAssetToArchive(asset)}
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-amber-500/80 hover:text-amber-600 hover:bg-amber-500/10 dark:text-amber-400/80 dark:hover:text-amber-400 transition-colors cursor-pointer"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-[4px] text-amber-500/80 hover:text-amber-600 hover:bg-amber-500/10 dark:text-amber-400/80 dark:hover:text-amber-400 transition-colors cursor-pointer"
                         title="Archive Asset"
                         aria-label={`Archive asset ${asset.name}`}
                       >

@@ -8,6 +8,7 @@ import {
 import { Button } from '../../../components/common/Button.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { api } from '../../../services/api.ts';
@@ -134,21 +135,22 @@ export const InvestmentsOverview: React.FC<InvestmentsOverviewProps> = ({
   if (!hasInvestments) {
     return (
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Investments Overview</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Multi-asset portfolio tracker, cost-basis accounting, and cash flow integration.
-            </p>
-          </div>
-          <Button
-            onClick={onOpenAccountModal}
-            leftIcon={<Plus className="w-4 h-4" />}
-            className="bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/20"
-          >
-            Add Investment Account
-          </Button>
-        </div>
+        <PageHeroBanner
+          kicker="Wealth & Securities Portfolio"
+          title="Investments Overview"
+          subtitle="Multi-asset portfolio tracker, cost-basis accounting, and cash flow integration."
+          actions={
+            <Button
+              variant="heroPrimary"
+              size="sm"
+              onClick={onOpenAccountModal}
+              leftIcon={<Plus className="w-4 h-4" />}
+              className="px-4"
+            >
+              Add Investment Account
+            </Button>
+          }
+        />
 
         <EmptyState
           icon={<TrendingUp className="w-7 h-7 text-violet-600 dark:text-violet-400" />}
@@ -181,78 +183,72 @@ export const InvestmentsOverview: React.FC<InvestmentsOverviewProps> = ({
   return (
     <div className="space-y-8">
       {/* Top Header & Quick Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Investments Overview</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Portfolio valuation across {summary.accountsCount} account{summary.accountsCount !== 1 ? 's' : ''} & {summary.holdingsCount} active holding{summary.holdingsCount !== 1 ? 's' : ''}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefreshPrices}
-            disabled={isRefreshingPrices || !summary || summary.holdingsCount === 0}
-            leftIcon={
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingPrices ? 'animate-spin text-violet-600 dark:text-violet-400' : 'text-slate-600 dark:text-slate-300'}`} />
-            }
-            className="border-slate-200 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.04]"
-          >
-            {isRefreshingPrices ? 'Refreshing Daily Prices...' : 'Refresh Daily Prices'}
-          </Button>
-          <Button
-            id="btn-goto-analytics"
-            data-testid="btn-goto-analytics"
-            variant="outline"
-            size="sm"
-            onClick={() => onNavigate('investments-analytics')}
-            leftIcon={<BarChart3 className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />}
-            className="border-violet-500/30 text-violet-700 dark:text-violet-300 hover:bg-violet-500/10 cursor-pointer"
-          >
-            Analytics
-          </Button>
-          <Button
-            id="btn-goto-sip-schedule"
-            data-testid="btn-goto-sip-schedule"
-            variant="outline"
-            size="sm"
-            onClick={() => onNavigate('investments-sips')}
-            leftIcon={<Calendar className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />}
-            className="border-slate-200 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.04]"
-          >
-            SIP Schedule
-          </Button>
-          <Button
-            id="btn-goto-goals"
-            data-testid="btn-goto-goals"
-            variant="outline"
-            size="sm"
-            onClick={() => onNavigate('goals')}
-            leftIcon={<Target className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />}
-            className="border-violet-500/30 text-violet-700 dark:text-violet-300 hover:bg-violet-500/10 cursor-pointer"
-          >
-            Goals
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onOpenAccountModal}
-            leftIcon={<Landmark className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />}
-            className="border-slate-200 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.04]"
-          >
-            Add Account
-          </Button>
-          <Button
-            size="sm"
-            onClick={onOpenTransactionModal}
-            leftIcon={<Plus className="w-3.5 h-3.5" />}
-            className="bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/20"
-          >
-            Record Trade / Cash
-          </Button>
-        </div>
-      </div>
+      <PageHeroBanner
+        kicker="Wealth & Securities Portfolio"
+        title="Investments Overview"
+        subtitle={`Portfolio valuation across ${summary.accountsCount} account${summary.accountsCount !== 1 ? 's' : ''} & ${summary.holdingsCount} active holding${summary.holdingsCount !== 1 ? 's' : ''}.`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="heroGlass"
+              size="sm"
+              onClick={handleRefreshPrices}
+              disabled={isRefreshingPrices || !summary || summary.holdingsCount === 0}
+              leftIcon={
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingPrices ? 'animate-spin' : ''}`} />
+              }
+            >
+              {isRefreshingPrices ? 'Refreshing...' : 'Refresh Prices'}
+            </Button>
+            <Button
+              id="btn-goto-analytics"
+              data-testid="btn-goto-analytics"
+              variant="heroGlass"
+              size="sm"
+              onClick={() => onNavigate('investments-analytics')}
+              leftIcon={<BarChart3 className="w-3.5 h-3.5" />}
+            >
+              Analytics
+            </Button>
+            <Button
+              id="btn-goto-sip-schedule"
+              data-testid="btn-goto-sip-schedule"
+              variant="heroGlass"
+              size="sm"
+              onClick={() => onNavigate('investments-sips')}
+              leftIcon={<Calendar className="w-3.5 h-3.5" />}
+            >
+              SIP Schedule
+            </Button>
+            <Button
+              id="btn-goto-goals"
+              data-testid="btn-goto-goals"
+              variant="heroGlass"
+              size="sm"
+              onClick={() => onNavigate('goals')}
+              leftIcon={<Target className="w-3.5 h-3.5" />}
+            >
+              Goals
+            </Button>
+            <Button
+              variant="heroGlass"
+              size="sm"
+              onClick={onOpenAccountModal}
+              leftIcon={<Landmark className="w-3.5 h-3.5" />}
+            >
+              Add Account
+            </Button>
+            <Button
+              variant="heroPrimary"
+              size="sm"
+              onClick={onOpenTransactionModal}
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+            >
+              Record Trade / Cash
+            </Button>
+          </div>
+        }
+      />
 
       {/* Primary Financial Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -548,10 +544,10 @@ export const InvestmentsOverview: React.FC<InvestmentsOverviewProps> = ({
                   const hPnl = parseFloat(holding.currentValue) - parseFloat(holding.investedAmount);
                   const isHpnlProfit = hPnl >= 0;
                   return (
-                    <div
+                      <div
                       key={holding.id}
                       onClick={() => onNavigate('investments-holdings')}
-                      className="p-3 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 dark:bg-white/[0.02] dark:hover:bg-white/[0.04] dark:border-white/[0.05] flex items-center justify-between cursor-pointer transition-colors"
+                      className="p-3 rounded-[4px] bg-slate-50 hover:bg-slate-100/80 border border-slate-200 dark:bg-white/[0.02] dark:hover:bg-white/[0.04] dark:border-white/[0.05] flex items-center justify-between cursor-pointer transition-colors"
                     >
                       <div>
                         <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -614,7 +610,7 @@ export const InvestmentsOverview: React.FC<InvestmentsOverviewProps> = ({
                   return (
                     <div
                       key={tx.id}
-                      className="p-3 rounded-xl bg-slate-50 border border-slate-200 dark:bg-white/[0.02] dark:border-white/[0.05] flex items-center justify-between"
+                      className="p-3 rounded-[4px] bg-slate-50 border border-slate-200 dark:bg-white/[0.02] dark:border-white/[0.05] flex items-center justify-between"
                     >
                       <div className="flex items-center gap-2.5">
                         <Badge variant={typeMeta.badgeVariant} size="sm">

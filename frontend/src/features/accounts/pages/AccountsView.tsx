@@ -7,6 +7,7 @@ import { useToast } from '../../../components/common/Toast.tsx';
 import { Button } from '../../../components/common/Button.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { AccountModal } from '../components/AccountModal.tsx';
@@ -120,27 +121,23 @@ export const AccountsView: React.FC = () => {
   return (
     <div className="space-y-6 text-left pb-12">
       {/* Header & Balance Banner */}
-      <Card variant="default" padding="lg" radius="3xl" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Total Liquid Balance
-          </span>
-          <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white font-mono mt-1">
-            {formatCurrency(totalBalance.toFixed(2), currency)}
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Across {accounts.filter((a) => a.isActive).length} active bank, cash, and digital accounts
-          </p>
-        </div>
-
-        <Button
-          onClick={handleAddNew}
-          leftIcon={<Plus className="w-4 h-4" />}
-          className="bg-violet-600 hover:bg-violet-500 text-white min-h-[44px] sm:min-h-[38px]"
-        >
-          Add Account
-        </Button>
-      </Card>
+      <PageHeroBanner
+        kicker="Total Liquid Balance"
+        title={formatCurrency(totalBalance.toFixed(2), currency)}
+        isMetric
+        subtitle={`Across ${accounts.filter((a) => a.isActive).length} active bank, cash, and digital accounts`}
+        actions={
+          <Button
+            variant="heroPrimary"
+            size="sm"
+            onClick={handleAddNew}
+            leftIcon={<Plus className="w-4 h-4" />}
+            className="min-h-[40px] sm:min-h-[36px] px-4"
+          >
+            Add Account
+          </Button>
+        }
+      />
 
       {/* Account Cards Grid */}
       {isLoading ? (
@@ -176,12 +173,12 @@ export const AccountsView: React.FC = () => {
                   {/* Card Header */}
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-slate-50 dark:bg-[#07080D] border border-slate-200 dark:border-white/[0.06] flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-[4px] bg-violet-50 dark:bg-violet-500/10 border border-violet-200/70 dark:border-violet-500/20 flex items-center justify-center shrink-0">
                         {getAccountIcon(acc.type)}
                       </div>
                       <div>
                         <h4 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight">{acc.name}</h4>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">{acc.institution || acc.type}</p>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{acc.institution || acc.type}</p>
                       </div>
                     </div>
 
@@ -198,7 +195,7 @@ export const AccountsView: React.FC = () => {
                       {acc.type === 'CREDIT_CARD' ? 'Outstanding Debt / Balance' : 'Current Available Balance'}
                     </span>
                     <p
-                      className={`text-xl font-bold font-mono ${
+                      className={`text-xl font-bold font-mono tabular-nums ${
                         isNegative ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-slate-100'
                       }`}
                     >
@@ -220,7 +217,7 @@ export const AccountsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleToggleActive(acc)}
-                    className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors cursor-pointer min-h-[36px] flex items-center"
+                    className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors cursor-pointer min-h-[36px] flex items-center font-medium"
                   >
                     {acc.isActive ? 'Deactivate' : 'Reactivate'}
                   </button>
@@ -229,7 +226,7 @@ export const AccountsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleReconcile(acc)}
-                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-[4px] text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                       title="Reconcile balance with transaction ledger"
                       aria-label={`Reconcile balance for ${acc.name}`}
                     >
@@ -238,7 +235,7 @@ export const AccountsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleEdit(acc)}
-                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-[4px] text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                       title="Edit Account"
                       aria-label={`Edit account ${acc.name}`}
                     >
@@ -247,7 +244,7 @@ export const AccountsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleRequestDelete(acc)}
-                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-rose-500/80 hover:text-rose-600 dark:text-rose-400/80 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-[4px] text-rose-500/80 hover:text-rose-600 dark:text-rose-400/80 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                       title="Delete Account"
                       aria-label={`Delete account ${acc.name}`}
                     >

@@ -5,6 +5,7 @@ import { Input } from '../../../components/common/Input.tsx';
 import { Select } from '../../../components/common/Select.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
 import { api } from '../../../services/api.ts';
@@ -199,36 +200,35 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
   return (
     <div className="space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Holdings</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Current asset quantities, weighted cost bases, and unrealized returns
-          </p>
-        </div>
+      <PageHeroBanner
+        kicker="Securities & Positions"
+        title="Holdings"
+        subtitle="Current asset quantities, weighted cost bases, and unrealized returns."
+        actions={
+          <>
+            <Button
+              variant="heroGlass"
+              size="sm"
+              onClick={handleRefreshPrices}
+              disabled={isRefreshingPrices || holdings.length === 0}
+              leftIcon={
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingPrices ? 'animate-spin text-white' : 'text-white/90'}`} />
+              }
+            >
+              {isRefreshingPrices ? 'Refreshing Daily Prices...' : 'Refresh Daily Prices'}
+            </Button>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            variant="outline"
-            onClick={handleRefreshPrices}
-            disabled={isRefreshingPrices || holdings.length === 0}
-            leftIcon={
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingPrices ? 'animate-spin text-violet-500' : 'text-slate-500 dark:text-slate-300'}`} />
-            }
-            className="border-slate-200 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.04]"
-          >
-            {isRefreshingPrices ? 'Refreshing Daily Prices...' : 'Refresh Daily Prices'}
-          </Button>
-
-          <Button
-            onClick={onOpenTradeModal}
-            leftIcon={<Plus className="w-4 h-4" />}
-            className="bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/20"
-          >
-            Add Investment / Buy
-          </Button>
-        </div>
-      </div>
+            <Button
+              variant="heroPrimary"
+              size="sm"
+              onClick={onOpenTradeModal}
+              leftIcon={<Plus className="w-4 h-4" />}
+            >
+              Add Investment / Buy
+            </Button>
+          </>
+        }
+      />
 
       {holdings.length === 0 ? (
         <EmptyState
@@ -249,7 +249,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
                 placeholder="Search by company or ticker symbol..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-xl text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500/50"
+                className="w-full pl-9 pr-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500/50"
               />
             </div>
 
@@ -258,7 +258,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
               <select
                 value={selectedType}
                 onChange={(e) => setSelectedType(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-xl text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
               >
                 <option value="ALL">All Asset Types</option>
                 {availableTypes.map((t) => (
@@ -272,7 +272,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
               <select
                 value={selectedAccountId}
                 onChange={(e) => setSelectedAccountId(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-xl text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
               >
                 <option value="ALL">All Accounts</option>
                 {accounts.map((a) => (
@@ -286,7 +286,7 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({ onOpenTradeModal }) 
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-xl text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
               >
                 <option value="value">Sort: Value (High to Low)</option>
                 <option value="pnl">Sort: Total P&L</option>

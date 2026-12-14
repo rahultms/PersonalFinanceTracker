@@ -3,7 +3,7 @@ import { cn } from '../../utils/formatters.ts';
 import { Loader2 } from 'lucide-react';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost' | 'glass';
+  variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost' | 'glass' | 'heroPrimary' | 'heroGlass';
   size?: 'sm' | 'md' | 'lg' | 'icon';
   iconOnly?: boolean;
   isLoading?: boolean;
@@ -58,6 +58,10 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/[0.06] focus:ring-violet-500 bg-transparent',
       glass:
         'bg-white/90 hover:bg-slate-100/90 text-slate-800 border border-slate-200 shadow-sm backdrop-blur-md dark:bg-[#0F1118]/80 dark:hover:bg-[#161924]/90 dark:text-white dark:border-white/[0.1] hover:border-violet-500/40',
+      heroPrimary:
+        'bg-white hover:bg-white/95 text-[#5B3BFF] font-semibold shadow-sm border border-white/80 focus:ring-white',
+      heroGlass:
+        'bg-[#0F1118]/30 hover:bg-[#0F1118]/45 text-white font-medium border border-white/20 backdrop-blur-sm focus:ring-white/60',
     };
 
     const hasChildren = children !== undefined && children !== null && children !== false;

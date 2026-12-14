@@ -7,6 +7,7 @@ import {
 import { Button } from '../../../components/common/Button.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
@@ -170,24 +171,21 @@ export const InvestmentTransactionsLedgerContent: React.FC<
   return (
     <div className="space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Investment Transactions
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Complete audit trail of buy/sell orders, dividend payouts, corporate actions, and platform fees
-          </p>
-        </div>
-
-        <Button
-          onClick={onOpenRecordModal}
-          leftIcon={<Plus className="w-4 h-4" />}
-          className="bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/20"
-        >
-          Record Transaction
-        </Button>
-      </div>
+      <PageHeroBanner
+        kicker="Investment Audit Trail"
+        title="Investment Transactions"
+        subtitle="Complete audit trail of buy/sell orders, dividend payouts, corporate actions, and platform fees."
+        actions={
+          <Button
+            variant="heroPrimary"
+            size="sm"
+            onClick={onOpenRecordModal}
+            leftIcon={<Plus className="w-4 h-4" />}
+          >
+            Record Transaction
+          </Button>
+        }
+      />
 
       {showEmptyLedger ? (
         <EmptyState
@@ -214,7 +212,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                 placeholder="Search instrument, symbol, or notes..."
                 value={state.searchInput}
                 onChange={(e) => onSearchInputChange(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-xl text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500/50"
+                className="w-full pl-9 pr-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500/50"
               />
             </div>
 
@@ -224,7 +222,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                 aria-label="Filter by transaction type"
                 value={state.selectedType}
                 onChange={(e) => onTypeFilterChange(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-xl text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
               >
                 <option value="ALL">All Transaction Types</option>
                 {INVESTMENT_TRANSACTION_TYPES.map((txType) => (
@@ -239,7 +237,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                 aria-label="Filter by investment account"
                 value={state.selectedAccountId}
                 onChange={(e) => onAccountFilterChange(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-xl text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer"
               >
                 <option value="ALL">All Accounts</option>
                 {accounts.map((a) => (
@@ -254,7 +252,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                 aria-label="Filter by instrument"
                 value={state.selectedInstrumentId}
                 onChange={(e) => onInstrumentFilterChange(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-xl text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer max-w-[220px]"
+                className="px-3 py-1.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/[0.08] rounded-[4px] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500/50 cursor-pointer max-w-[220px]"
               >
                 <option value="ALL">All Instruments</option>
                 {instruments.map((inst) => (
@@ -453,7 +451,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                               <button
                                 type="button"
                                 onClick={() => onRequestReverse(tx)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 border border-rose-200 dark:border-rose-500/20 transition-all cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-xs font-medium text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 border border-rose-200 dark:border-rose-500/20 transition-all cursor-pointer"
                                 title="Delete this transaction and reverse its cash & holding effects"
                               >
                                 <RotateCcw className="w-3 h-3" />
@@ -483,7 +481,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                     value={state.pageSize}
                     onChange={(e) => onPageSizeChange(Number(e.target.value) as InvestmentTxPageSize)}
                     disabled={state.isLoading}
-                    className="bg-white dark:bg-[#0F1118] border border-slate-200 dark:border-white/[0.08] text-xs text-slate-700 dark:text-slate-300 rounded-lg px-2 py-1.5 focus:outline-none cursor-pointer"
+                    className="bg-white dark:bg-[#0F1118] border border-slate-200 dark:border-white/[0.08] text-xs text-slate-700 dark:text-slate-300 rounded-[4px] px-2 py-1.5 focus:outline-none cursor-pointer"
                   >
                     {INVESTMENT_TX_PAGE_SIZE_OPTIONS.map((size) => (
                       <option key={size} value={size}>
@@ -506,7 +504,7 @@ export const InvestmentTransactionsLedgerContent: React.FC<
                     Previous
                   </Button>
 
-                  <span className="px-3 py-1.5 bg-white dark:bg-[#0F1118] border border-slate-200 dark:border-white/[0.08] rounded-lg font-mono text-slate-800 dark:text-slate-200">
+                  <span className="px-3 py-1.5 bg-white dark:bg-[#0F1118] border border-slate-200 dark:border-white/[0.08] rounded-[4px] font-mono text-slate-800 dark:text-slate-200">
                     Page {state.page} of {state.totalPages}
                   </span>
 

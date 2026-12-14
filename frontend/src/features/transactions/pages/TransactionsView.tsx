@@ -9,6 +9,7 @@ import { Badge } from '../../../components/common/Badge.tsx';
 import { Input } from '../../../components/common/Input.tsx';
 import { Select } from '../../../components/common/Select.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { ConfirmationModal } from '../../../components/common/ConfirmationModal.tsx';
 import { TransactionModal } from '../components/TransactionModal.tsx';
@@ -282,49 +283,42 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   return (
     <div className="space-y-6 text-left pb-12">
       {/* Top Banner & Quick Action Buttons */}
-      <Card variant="default" padding="lg" radius="3xl" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Ledger & Cashflow History
-          </span>
-          <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight mt-1">
-            Transactions
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            ACID-compliant double-entry ledger tracking all inflows, outflows, and account transfers
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            onClick={() => handleAddNew('INCOME')}
-            size="sm"
-            variant="glass"
-            leftIcon={<ArrowDownLeft className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-            className="border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 min-h-[44px] sm:min-h-[38px]"
-          >
-            + Income
-          </Button>
-          <Button
-            onClick={() => handleAddNew('EXPENSE')}
-            size="sm"
-            variant="glass"
-            leftIcon={<ArrowUpRight className="w-4 h-4 text-rose-600 dark:text-rose-400" />}
-            className="border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 min-h-[44px] sm:min-h-[38px]"
-          >
-            + Expense
-          </Button>
-          <Button
-            onClick={() => handleAddNew('TRANSFER')}
-            size="sm"
-            variant="glass"
-            leftIcon={<ArrowLeftRight className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />}
-            className="border-cyan-500/30 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/10 min-h-[44px] sm:min-h-[38px]"
-          >
-            Transfer
-          </Button>
-        </div>
-      </Card>
+      <PageHeroBanner
+        kicker="Ledger & Cashflow History"
+        title="Transactions"
+        subtitle="ACID-compliant double-entry ledger tracking all inflows, outflows, and account transfers."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              onClick={() => handleAddNew('INCOME')}
+              size="sm"
+              variant="heroPrimary"
+              leftIcon={<ArrowDownLeft className="w-4 h-4" />}
+              className="min-h-[40px] sm:min-h-[36px]"
+            >
+              + Income
+            </Button>
+            <Button
+              onClick={() => handleAddNew('EXPENSE')}
+              size="sm"
+              variant="heroGlass"
+              leftIcon={<ArrowUpRight className="w-4 h-4" />}
+              className="min-h-[40px] sm:min-h-[36px]"
+            >
+              + Expense
+            </Button>
+            <Button
+              onClick={() => handleAddNew('TRANSFER')}
+              size="sm"
+              variant="heroGlass"
+              leftIcon={<ArrowLeftRight className="w-4 h-4" />}
+              className="min-h-[40px] sm:min-h-[36px]"
+            >
+              Transfer
+            </Button>
+          </div>
+        }
+      />
 
       {/* Filters & Search Control Bar */}
       <Card variant="default" padding="none" radius="3xl" className="p-4 sm:p-5 space-y-4">
@@ -412,9 +406,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   setDatePreset(preset.id);
                   setCurrentPage(1);
                 }}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer min-h-[36px] sm:min-h-[28px] ${
+                className={`px-2.5 py-1 rounded-[4px] text-xs font-semibold transition-all cursor-pointer min-h-[36px] sm:min-h-[28px] ${
                   datePreset === preset.id
-                    ? 'bg-violet-600/15 text-violet-700 dark:text-violet-300 border border-violet-500/40 shadow-sm'
+                    ? 'bg-[#5B3BFF] text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#181B26]'
                 }`}
               >
@@ -433,7 +427,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   setSortBy(e.target.value as SortOption);
                   setCurrentPage(1);
                 }}
-                className="bg-white dark:bg-[#07080D] border border-slate-200 dark:border-white/[0.08] text-xs text-slate-800 dark:text-slate-200 rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-violet-500 cursor-pointer min-h-[36px] sm:min-h-[28px]"
+                className="bg-white dark:bg-[#07080D] border border-slate-200 dark:border-white/[0.08] text-xs text-slate-800 dark:text-slate-200 rounded-[4px] px-2.5 py-1.5 focus:outline-none focus:border-violet-500 cursor-pointer min-h-[36px] sm:min-h-[28px]"
               >
                 <option value="date_desc">Newest First</option>
                 <option value="date_asc">Oldest First</option>
@@ -574,7 +568,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         <td className="py-4 px-4 max-w-sm">
                           <div className="flex items-center gap-2.5">
                             <div
-                              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                              className={`w-7 h-7 rounded-[4px] flex items-center justify-center shrink-0 border ${
                                 isIncome
                                   ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                                   : isTransfer
@@ -622,7 +616,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         <td className="py-4 px-4 whitespace-nowrap">
                           {tx.categoryName ? (
                             <span
-                              className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium"
+                              className="inline-flex items-center px-2 py-0.5 rounded-[4px] text-[11px] font-medium"
                               style={{
                                 backgroundColor: `${tx.categoryColor || '#8B5CF6'}15`,
                                 color: tx.categoryColor || '#A78BFA',
@@ -660,7 +654,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                               type="button"
                               onClick={() => handleEdit(tx)}
                               disabled={isInvestmentLinked}
-                              className={`inline-flex items-center justify-center w-9 h-9 rounded-lg transition-colors ${
+                              className={`inline-flex items-center justify-center w-9 h-9 rounded-[4px] transition-colors ${
                                 isInvestmentLinked
                                   ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-50'
                                   : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-white dark:hover:bg-white/[0.06] cursor-pointer'
@@ -682,7 +676,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                               type="button"
                               onClick={() => handleRequestDelete(tx)}
                               disabled={isInvestmentLinked}
-                              className={`inline-flex items-center justify-center w-9 h-9 rounded-lg transition-colors ${
+                              className={`inline-flex items-center justify-center w-9 h-9 rounded-[4px] transition-colors ${
                                 isInvestmentLinked
                                   ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-50'
                                   : 'text-rose-500/80 hover:text-rose-600 hover:bg-rose-500/10 dark:text-rose-400/80 dark:hover:text-rose-400 cursor-pointer'

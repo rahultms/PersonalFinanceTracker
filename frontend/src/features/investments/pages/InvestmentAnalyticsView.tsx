@@ -27,6 +27,7 @@ import { Button } from '../../../components/common/Button.tsx';
 import { Select } from '../../../components/common/Select.tsx';
 import { Badge } from '../../../components/common/Badge.tsx';
 import { Card } from '../../../components/common/Card.tsx';
+import { PageHeroBanner } from '../../../components/common/PageHeroBanner.tsx';
 import { Tooltip } from '../../../components/common/Tooltip.tsx';
 import { EmptyState } from '../../../components/common/EmptyState.tsx';
 import { useToast } from '../../../components/common/Toast.tsx';
@@ -256,74 +257,62 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
   return (
     <div className="space-y-6">
       {/* 1. Page Header & Global Controls */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-violet-500/10 border border-violet-500/20 text-violet-600 dark:text-violet-400">
-              <BarChart3 className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-                Investment Analytics
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Time-weighted performance, asset distribution, return decomposition, and cash flows.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Global Filter Bar */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Account Filter */}
-          <div className="w-48">
-            <Select
-              id="analytics-account-select"
-              value={selectedAccountId}
-              onChange={(e) => setSelectedAccountId(e.target.value)}
-              className="text-xs py-1.5"
-            >
-              <option value="ALL">All Accounts</option>
-              {accounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.name} ({acc.platform})
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          {/* Period Selector Chips */}
-          <div className="flex items-center bg-slate-100 dark:bg-[#0F1118] p-1 rounded-xl border border-slate-200/90 dark:border-white/[0.08]">
-            {PERIOD_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                id={`period-chip-${opt.value}`}
-                onClick={() => setSelectedPeriod(opt.value)}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                  selectedPeriod === opt.value
-                    ? 'bg-violet-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/[0.04]'
-                }`}
+      <PageHeroBanner
+        kicker="Portfolio Telemetry & Attribution"
+        title="Investment Analytics"
+        subtitle="Time-weighted performance, asset distribution, return decomposition, and cash flows."
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Account Filter */}
+            <div className="w-44">
+              <select
+                id="analytics-account-select"
+                value={selectedAccountId}
+                onChange={(e) => setSelectedAccountId(e.target.value)}
+                className="w-full px-3 py-1.5 rounded-[4px] bg-[#0F1118]/35 text-white border border-white/20 text-xs font-medium focus:outline-none focus:border-white/50 cursor-pointer backdrop-blur-sm"
               >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+                <option value="ALL" className="text-slate-900 bg-white">All Accounts</option>
+                {accounts.map((acc) => (
+                  <option key={acc.id} value={acc.id} className="text-slate-900 bg-white">
+                    {acc.name} ({acc.platform})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {/* Refresh Button */}
-          <Button
-            id="analytics-refresh-btn"
-            variant="outline"
-            size="sm"
-            onClick={() => loadData(true)}
-            disabled={isRefreshing}
-            leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />}
-            className="cursor-pointer"
-          >
-            Refresh
-          </Button>
-        </div>
-      </div>
+            {/* Period Selector Chips */}
+            <div className="flex items-center bg-[#0F1118]/30 p-1 rounded-[4px] border border-white/20 backdrop-blur-sm">
+              {PERIOD_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  id={`period-chip-${opt.value}`}
+                  onClick={() => setSelectedPeriod(opt.value)}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
+                    selectedPeriod === opt.value
+                      ? 'bg-white text-[#5B3BFF] shadow-sm'
+                      : 'text-white/80 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Refresh Button */}
+            <Button
+              id="analytics-refresh-btn"
+              variant="heroPrimary"
+              size="sm"
+              onClick={() => loadData(true)}
+              disabled={isRefreshing}
+              leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />}
+              className="cursor-pointer"
+            >
+              Refresh
+            </Button>
+          </div>
+        }
+      />
 
       {/* 2. Top Metric Cards Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -722,12 +711,12 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
             </div>
 
             {/* Sub-tab switcher */}
-            <div className="flex items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-xl border border-slate-200/90 dark:border-white/[0.08]">
+            <div className="flex items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-[4px] border border-slate-200/90 dark:border-white/[0.08]">
               <button
                 onClick={() => setAllocationTab('type')}
-                className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                className={`px-3 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
                   allocationTab === 'type'
-                    ? 'bg-cyan-600 text-white shadow-sm'
+                    ? 'bg-[#5B3BFF] text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
@@ -735,9 +724,9 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
               </button>
               <button
                 onClick={() => setAllocationTab('account')}
-                className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                className={`px-3 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
                   allocationTab === 'account'
-                    ? 'bg-cyan-600 text-white shadow-sm'
+                    ? 'bg-[#5B3BFF] text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
@@ -745,9 +734,9 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
               </button>
               <button
                 onClick={() => setAllocationTab('instrument')}
-                className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                className={`px-3 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
                   allocationTab === 'instrument'
-                    ? 'bg-cyan-600 text-white shadow-sm'
+                    ? 'bg-[#5B3BFF] text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
@@ -863,10 +852,10 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
 
           <div className="flex flex-wrap items-center gap-2">
             {/* View filter */}
-            <div className="flex items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-xl border border-slate-200/90 dark:border-white/[0.08]">
+            <div className="flex items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-[4px] border border-slate-200/90 dark:border-white/[0.08]">
               <button
                 onClick={() => setPerformerTab('top')}
-                className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                className={`px-3 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
                   performerTab === 'top'
                     ? 'bg-emerald-600 text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -876,7 +865,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
               </button>
               <button
                 onClick={() => setPerformerTab('bottom')}
-                className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                className={`px-3 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
                   performerTab === 'bottom'
                     ? 'bg-rose-600 text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -886,9 +875,9 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
               </button>
               <button
                 onClick={() => setPerformerTab('all')}
-                className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                className={`px-3 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
                   performerTab === 'all'
-                    ? 'bg-violet-600 text-white shadow-sm'
+                    ? 'bg-[#5B3BFF] text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
@@ -897,10 +886,10 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
             </div>
 
             {/* Sort toggle */}
-            <div className="flex items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-xl border border-slate-200/90 dark:border-white/[0.08]">
+            <div className="flex items-center bg-slate-100 dark:bg-white/[0.04] p-1 rounded-[4px] border border-slate-200/90 dark:border-white/[0.08]">
               <button
                 onClick={() => setPerformerSort('return')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                className={`px-2.5 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
                   performerSort === 'return'
                     ? 'bg-white text-slate-900 border border-slate-200 shadow-xs dark:bg-[#1E2235] dark:text-white dark:border-white/[0.1]'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
@@ -910,7 +899,7 @@ export const InvestmentAnalyticsView: React.FC<InvestmentAnalyticsViewProps> = (
               </button>
               <button
                 onClick={() => setPerformerSort('gain')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                className={`px-2.5 py-1 text-xs font-semibold rounded-[4px] transition-all cursor-pointer ${
                   performerSort === 'gain'
                     ? 'bg-white text-slate-900 border border-slate-200 shadow-xs dark:bg-[#1E2235] dark:text-white dark:border-white/[0.1]'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
